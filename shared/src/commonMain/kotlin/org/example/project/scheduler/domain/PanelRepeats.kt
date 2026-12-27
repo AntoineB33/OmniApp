@@ -18,7 +18,7 @@ import org.example.project.scheduler.state.SchedulerState
  * later one is DERIVED here, for whatever window is asked about — the fill's, the recurrence bars', the calendar's —
  * and never stored or synced — less the pattern's exceptions (`docs/scheduler_input_requirements.md`: an occurrence
  * dragged or edited by hand leaves the pattern, [org.example.project.scheduler.model.PanelRepeat.skipped]), and less what the
- * blocks newer than the pattern take of them ([TimelineLevels.occurrences]: `docs/scheduler/scheduler_requirements.md`, *"the newer
+ * blocks newer than the pattern take of them ([TimelineLevels.occurrences]: `docs/scheduler/scheduler requirements.md`, *"the newer
  * one wins"*). They are the one funnel for "where does this pattern put its occurrences", so the plan,
  * the breaks and the calendar cannot disagree about it.
  */
@@ -33,7 +33,9 @@ object PanelRepeats {
     private const val PIECE_SEPARATOR: String = "@"
 
     /** Whether [panel] is a derived occurrence of a repeating panel, or a piece of one. */
-    fun isOccurrence(panel: TaskPanel): Boolean = panel.id.startsWith(OCCURRENCE_ID_PREFIX)
+    fun isOccurrence(panel: TaskPanel): Boolean = isOccurrenceId(panel.id)
+
+    fun isOccurrenceId(id: String): Boolean = id.startsWith(OCCURRENCE_ID_PREFIX)
 
     /** The id of occurrence [k] of the pattern the panel [baseId] carries. */
     fun idOf(baseId: String, k: Long): String = "$OCCURRENCE_ID_PREFIX$baseId/$k"

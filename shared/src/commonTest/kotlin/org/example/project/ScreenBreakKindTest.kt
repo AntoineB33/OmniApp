@@ -14,7 +14,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **Who may be in a screen break** (`docs/scheduler/default_scheduler_rules_english.md`, 2026-12-25): *""20s break" → "looking 20 feet
+ * **Who may be in a screen break** (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-25): *""20s break" → "looking 20 feet
  * away""*, *"“5min break” → "looking 20 feet away""*, *"“15min break” → "looking 20 feet away""* and *""looking 20 feet away" → no
  * "exhausting the eyes""*. A break refuses who needs the eyes, all along, and nobody else: a task that needs none is in it, and
  * *"Minimize "inactivity" as much as possible"* puts it there.
@@ -39,21 +39,15 @@ class ScreenBreakKindTest {
         )
 
     @Test
-    fun each_break_carries_the_kind_of_its_role() {
-        val panels = SchedulerDomain.screenBreakPanels(SchedulerDomain.DEFAULT_SCREEN_BREAKS, NOW, NOW + 6 * HOUR, frozen = anchoredRecord(NOW, SchedulerDomain.DEFAULT_SCREEN_BREAKS))
+    fun the_break_carries_its_kind_and_no_screen() {
+        val side = SchedulerDomain.DEFAULT_SCREEN_BREAKS.single()
+        val panels = SchedulerDomain.screenBreakPanels(listOf(side), NOW, NOW + 6 * HOUR, frozen = anchoredRecord(NOW))
         assertTrue(panels.isNotEmpty(), "the case needs breaks to be about")
-        val kinds = panels.associate { it.title to it.restrictiveKind }
-        val byDuration = SchedulerDomain.DEFAULT_SCREEN_BREAKS.sortedBy { it.durationMillis }
-        assertEquals(PeriodKinds.BREAK_20S, kinds[byDuration[0].title], "the 20 s is a kind like any other (2026-10-03)")
-        assertEquals(PeriodKinds.BREAK_5MIN, kinds[byDuration[1].title])
-        assertEquals(PeriodKinds.BREAK_15MIN, kinds[byDuration[2].title])
-        // Each is one span of its own length, and brings "looking 20 feet away", which brings "no screen".
-        for (side in SchedulerDomain.DEFAULT_SCREEN_BREAKS) {
-            assertTrue(panels.filter { it.title == side.title }.all { it.endEpochMillis - it.startEpochMillis == side.durationMillis })
+        for (p in panels) {
+            assertEquals(PeriodKinds.BREAK_5MIN, p.restrictiveKind)
+            assertEquals(side.durationMillis, p.endEpochMillis - p.startEpochMillis)
         }
-        for (kind in PeriodKinds.BREAK_KINDS) {
-            assertEquals(setOf(kind, PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_SCREEN), PeriodKindConfig.DEFAULT.kindsOf(kind))
-        }
+        for (kind in PeriodKinds.BREAK_KINDS) assertEquals(setOf(kind, PeriodKinds.NO_SCREEN), PeriodKindConfig.DEFAULT.kindsOf(kind))
     }
 
     @Test
@@ -83,7 +77,7 @@ class ScreenBreakKindTest {
         val stretch = state.tasks.values.single { it.title == "Stretch" }.id
         val panels = SchedulerDomain.fillSchedule(state, NOW, horizonMillis = NOW + 8 * HOUR, frozenBreaks = anchoredRecord(NOW))
         val bands = panels.filter { it.screenBreak && it.endEpochMillis <= NOW + 8 * HOUR }
-        assertTrue(bands.count { it.restrictiveKind == PeriodKinds.BREAK_20S } > 5, "the case needs 20s breaks: ${bands.map { it.title }}")
+        assertTrue(bands.count { it.restrictiveKind == PeriodKinds.BREAK_5MIN } > 4, "the case needs breaks: ${bands.map { it.title }}")
         for (band in bands) {
             val inside = panels.filter { it.auto && it.taskId != null && it.startEpochMillis < band.endEpochMillis && it.endEpochMillis > band.startEpochMillis }
             assertEquals(setOf(stretch), inside.map { it.taskId!! }.toSet(), "in the ${band.title} at +${(band.startEpochMillis - NOW) / MIN}min")
@@ -99,14 +93,14 @@ class ScreenBreakKindTest {
     fun a_task_told_to_keep_out_of_a_break_does() {
         var state = screenWorkAndStretch()
         val stretch = state.tasks.values.single { it.title == "Stretch" }.id
-        state = SchedulerReducer.reduce(state, SchedulerIntent.SetTaskResilience(stretch, PeriodKinds.BREAK_20S, 0.0))
+        state = SchedulerReducer.reduce(state, SchedulerIntent.SetTaskResilience(stretch, PeriodKinds.BREAK_5MIN, 0.0))
         val panels = SchedulerDomain.fillSchedule(state, NOW, horizonMillis = NOW + 8 * HOUR, frozenBreaks = anchoredRecord(NOW))
-        val lookAways = panels.filter { it.restrictiveKind == PeriodKinds.BREAK_20S }
-        assertTrue(lookAways.isNotEmpty())
-        for (band in lookAways) {
+        val breaks = panels.filter { it.restrictiveKind == PeriodKinds.BREAK_5MIN }
+        assertTrue(breaks.isNotEmpty())
+        for (band in breaks) {
             assertTrue(
                 panels.none { it.auto && it.taskId != null && it.startEpochMillis < band.endEpochMillis && it.endEpochMillis > band.startEpochMillis },
-                "nobody may be in the 20s break at +${(band.startEpochMillis - NOW) / MIN}min",
+                "nobody may be in the break at +${(band.startEpochMillis - NOW) / MIN}min",
             )
         }
     }

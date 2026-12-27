@@ -2,13 +2,7 @@ package org.example.project
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import org.example.project.scheduler.engine.SchedulerEngine
-import org.example.project.scheduler.domain.SchedulerDomain
-import org.example.project.scheduler.model.ScreenBreak
-import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.persistence.SchedulerStateCodec
 import org.example.project.scheduler.platform.VoiceCue
 import org.example.project.scheduler.platform.VoiceUtterance
@@ -94,89 +88,6 @@ class NotificationLogTest {
         val old = NotificationLogEntry(1L, "Task to do now", "Write the report")
         assertEquals(VoiceUtterance.forNotification("Task to do now", "Write the report"), old.utterance)
         assertEquals(null, old.copy(spoken = "").utterance, "a silent one replays nothing")
-    }
-
-    /**
-     * PRD §15, end to end through the engine's cue sweep: the 20 s look-away posts a notification when it
-     * BEGINS and another when it ENDS. The two halves are wired differently (the start comes off a
-     * [SchedulerDomain.CueKind.LookAwayStart] crossing, the end off the resume armed in `pendingEnds`), so
-     * the pure-function test above is not enough — this drives the real loop across both boundaries.
-     */
-    @Test
-    fun a_20s_look_away_notifies_at_its_start_and_at_its_end() = runTest {
-        val start = 5L * 24 * 60 * 60 * 1_000
-        val scheduler = testScheduler
-        val clock = object : AppClock {
-            override fun nowMillis(): Long = start + scheduler.currentTime
-        }
-        val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
-        // A fresh account holds one task, its first tree's (user rule 2026-11-16): its own "Task to do now" is not
-        // what this drives.
-        fun breakLog() = vm.state.value.notificationLog.filter { it.title != "Task to do now" }
-        val lookAway = ScreenBreak(
-            title = "look 20 feet away",
-            intervalMillis = 20 * 60_000L,
-            durationMillis = 20_000L,
-        )
-        // The last 20 s break ended nineteen minutes before the start: the rules count the next one from it
-        // (default_scheduler_rules.md places none without one).
-        val history = anchoredRecord(start - 19 * 60_000L, listOf(lookAway))
-        val engine = SchedulerEngine(
-            vm = vm,
-            clock = clock,
-            scope = backgroundScope,
-            screenActive = { true },
-            speak = {},
-            frozenBreakStore = object : org.example.project.scheduler.persistence.FrozenScreenBreakStore {
-                override fun loadFrozenScreenBreaks() = history
-                override fun saveFrozenScreenBreaks(
-                    added: List<org.example.project.scheduler.domain.BankedBreak>,
-                    untilMillis: Long,
-                    lineMillis: Long,
-                    pruneBeforeMillis: Long,
-                    removed: List<org.example.project.scheduler.domain.BankedBreak>,
-                    machine: org.example.project.scheduler.domain.BreakMachine.State?,
-                ) {}
-            },
-        )
-        vm.dispatch(SchedulerIntent.SetScreenBreaks(listOf(lookAway)))
-        // No sleep window: a night is a rest stretch and would bar the first break for hours, putting the
-        // instant to cross far outside the sweep's freshness budget. The rule itself is tested in
-        // [DynamicPeriodsTest]; what this drives is the engine's two boundaries.
-        vm.dispatch(SchedulerIntent.SetSleepSchedule(SleepSchedule(sleepDurationMinutes = 0), todayEpochDay = 5L))
-        engine.start()
-        runCurrent()
-        assertTrue(breakLog().isEmpty(), "nothing is announced before the break is due")
-        // The instant to cross is the break's DUE — where the recurrence bars put it. It is not where the
-        // period ends up sitting: the engine runs in `t_p` mode 1 here (`screenActive = { true }`, no pause),
-        // and mode 1 pushes a period the line has swept onto the line, so the drawn period has no crossable
-        // start at all. The due is the fixed instant, and it is what the sweep keys on.
-        val firstStart =
-            SchedulerDomain.screenBreakOccurrencesBetween(
-                vm.state.value.screenBreaks, start, start + 24 * 60 * 60_000L, nowMillis = start, frozen = history,
-            ).minOfOrNull { it.startEpochMillis }
-        assertNotNull(firstStart)
-        assertTrue(firstStart > start, "the first break must be ahead of the line for the sweep to cross it")
-        // Advanced in seconds rather than in one leap: the sweep judges a crossing by its REAL age, and a
-        // single 200-second jump would read as slept-through and be swallowed by design.
-        repeat(((firstStart - start) / 1000 + 2).toInt()) {
-            advanceTimeBy(1000)
-            runCurrent()
-        }
-        assertEquals(
-            listOf("look 20 feet away"),
-            breakLog().map { it.message },
-            "the break's start posts a notification",
-        )
-        assertEquals(VoiceCue.LookAway, breakLog().single().cue, "logged with its recording")
-
-        advanceTimeBy(20_001) // cross the break's end
-        runCurrent()
-        assertEquals(
-            listOf("look 20 feet away", "Resume your work"),
-            breakLog().map { it.message },
-            "the break's end posts one too",
-        )
     }
 
     @Test

@@ -30,7 +30,7 @@ import org.example.project.ui.ShownActions
 import org.jetbrains.skia.Bitmap
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *Colors*: *"Everything that must appear over a background that has the color of a
+ * `docs/scheduler/calendar requirements.md` § *Colors*: *"Everything that must appear over a background that has the color of a
  * task must get the color that is the best possible color to be readable over this background."* A day drawn headlessly, one block
  * in the colour of its task all the way through what is seen of it, and over it, one after the other, what the column draws there:
  * the now line, a period and its name, a break and its name, the user's actions. What each adds inside the block is black or

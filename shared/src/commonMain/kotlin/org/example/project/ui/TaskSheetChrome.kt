@@ -216,6 +216,9 @@ internal fun Modifier.nestingGuideLines(depth: Int, step: Dp, firstX: Dp, above:
         }
     }
 
+/** What the arrow of a row opens instead of the row's sub-list under it ([org.example.project.scheduler.domain.SearchDomain.Config.expandInPopup]); null: that. */
+internal val LocalExpandedPopup = androidx.compose.runtime.compositionLocalOf<(@Composable () -> Unit)?> { null }
+
 /**
  * The expand/collapse arrow at the head of a task-sheet row — a fixed 20 dp box either way, so rows with and
  * without children still align their text at the same x.
@@ -233,6 +236,14 @@ internal fun TaskSheetExpandArrow(
      */
     background: Color? = null,
 ) {
+    // User 2026-12-27: where the window shows a row's sub-list in a pop-up window, that window hangs from the arrow.
+    val popup = LocalExpandedPopup.current
+    if (popup != null && hasChildren) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalExpandedPopup provides null) {
+            HoverPopupRow(popup = popup, opensOnHover = false) { TaskSheetExpandArrow(true, false, {}, color, background) }
+        }
+        return
+    }
     Box(
         modifier = Modifier
             .size(20.dp)

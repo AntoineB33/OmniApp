@@ -1169,7 +1169,7 @@ def main_layer6():
 # ---------------------------------------------------------------- timed.py (the default rules' constructs)
 
 TIMED_OUT = OUT.parent / "timed-rules-golden.json"
-DEFAULT_RULES = Path(__file__).resolve().parent.parent / "docs/scheduler/default_scheduler_rules.md"
+DEFAULT_RULES = Path(__file__).resolve().parent.parent / "docs/scheduler/default constraints and optimization goals.md"
 TASKS = ["task A", "task B"]
 TREE_RULES = ['"task A" → no "no screen"', '"task B" 80% → no "task A" or "task A" 20%']
 FORMAL_TEXTS = [
@@ -1335,7 +1335,7 @@ def main_timed():
 
     cases = [default_case() for _ in range(CASES // 2)] + [extra_case() for _ in range(CASES // 3)]
     # Two fixed cases (2026-12-06), after the random ones so these keep their draws. The rules hold all at once: a
-    # 15min break moved to the start of a short lock removes the 5min break moved there before it (consequences.md:
+    # 15min break moved to the start of a short lock removes the 5min break moved there before it (consequences.md, removed 2026-12-27:
     # "A 15min break moved to p removes any 5min break at p"). "where possible" places the hour before bed only where
     # it can be chosen: not where the user removed the "no screen" it requires.
     lock = ["no computer unlocked", "no phone unlocked"]

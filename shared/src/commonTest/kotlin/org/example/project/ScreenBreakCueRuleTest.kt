@@ -29,11 +29,7 @@ class ScreenBreakCueRuleTest {
 
     private val pose5 =
         ScreenBreak("take a 5min pose", intervalMillis = 60 * MIN, durationMillis = 5 * MIN, restBreak = true)
-    private val pose15 =
-        ScreenBreak("take a 15min pose", intervalMillis = 120 * MIN, durationMillis = 15 * MIN, restBreak = true)
-    private val lookAway =
-        ScreenBreak("look 20 feet away", intervalMillis = 20 * MIN, durationMillis = 20_000L)
-    private val breaks = listOf(lookAway, pose5, pose15)
+    private val breaks = listOf(pose5)
 
     /** The transitions a line at a screen crosses over `(from, to]`, from a machine rested at [NOW]. */
     private fun events(from: Long, to: Long): List<BreakMachine.Event> {
@@ -61,7 +57,7 @@ class ScreenBreakCueRuleTest {
     )
 
     @Test
-    fun a_look_away_cue_fires_at_the_instant_the_line_entered_it() {
+    fun a_cue_fires_at_the_instant_the_line_entered_the_break() {
         // What the app SAYS and what it banks are one transition of the break machine: the line entering the break.
         val to = NOW + 6 * HOUR
         var record: FrozenScreenBreaks? = anchoredRecord(NOW, breaks)
@@ -70,14 +66,9 @@ class ScreenBreakCueRuleTest {
             record = SchedulerDomain.stepScreenBreaks(breaks, record, t, emptyList(), DynamicPeriods.MODE_AT_SCREEN).record
             t += 7 * SEC
         }
-        val longer = record!!.breaks.filter { it.label != DynamicPeriods.LABEL_20S }
-        val alone = record.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= NOW }
-        // (a longer break is looking 20 feet away for more than 20 seconds: none is due in it)
-        assertTrue(alone.none { b -> longer.any { it.startMillis <= b.startMillis && b.startMillis < it.endMillis } })
-        val banked = alone.map { it.startMillis }
-        val fired = crossings(NOW, to).filter { it.kind == SchedulerDomain.CueKind.LookAwayStart }.map { it.instant }
-        assertTrue(banked.isNotEmpty(), "the case needs look-aways to be about")
-        assertEquals(banked, fired, "every look-away the line entered is announced, and every one announced was entered")
+        val banked = record!!.breaks.filter { it.startMillis >= NOW }.map { it.startMillis }
+        assertTrue(banked.size >= 5, "the case needs breaks to be about: $banked")
+        assertEquals(banked, crossings(NOW, to).map { it.instant }, "every break the line entered is announced, and every one announced was entered")
     }
 
     @Test
@@ -128,12 +119,8 @@ class ScreenBreakCueRuleTest {
     }
 
     @Test
-    fun the_look_away_is_announced_with_its_resume_instant_and_survives_the_switch_being_off() {
-        // PRD §7: turning the automatic schedule off silences the poses (nothing is being scheduled to pause
-        // from) but not the 20-second look-away, which is about the user's eyes.
-        val to = NOW + 3 * HOUR
-        val off = crossings(NOW, to, automatic = false)
-        assertTrue(off.isNotEmpty() && off.all { it.kind == SchedulerDomain.CueKind.LookAwayStart })
-        for (c in off) assertEquals(c.instant + lookAway.durationMillis, c.endInstant)
+    fun the_switch_being_off_silences_the_break() {
+        // PRD §7: nothing is being scheduled to pause from.
+        assertTrue(crossings(NOW, NOW + 3 * HOUR, automatic = false).isEmpty())
     }
 }

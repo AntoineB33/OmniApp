@@ -3,7 +3,7 @@ package org.example.project.scheduler.domain
 import org.example.project.scheduler.model.TaskId
 
 /**
- * The scheduler's three inputs, as `docs/scheduler/scheduler_requirements.md` names them: a **task** of the rule state, a
+ * The scheduler's three inputs, as `docs/scheduler/scheduler requirements.md` names them: a **task** of the rule state, a
  * **pre-placed** block, and a **restrictive period** read as every task's multiplier. The score that is computed
  * over them is [ScoreModel]; the search for its best continuation is [ScheduleOptimizer]; the driver OmniApp's
  * calendar fill hands its world to is [ScheduleFill].
@@ -74,7 +74,7 @@ data class PlanBlock(val taskId: TaskId?, val startMillis: Long, val endMillis: 
  * **One of [tasks] must be there, so nobody else may** (a [PeriodKinds.ONLY_TASKS] period): what the plan reads of an
  * element that is on the line without being laid itself — a block of a task that has sub-tasks (`docs/general/default
  * behaviors.md`: *"A -> B or C"*, and a sibling of A can't overlap with A), or what a rule of the user's requires
- * ([UserRules]). Which of them runs, and in what order, is the score's to choose (`scheduler_requirements.md`: *"The or
+ * ([UserRules]). Which of them runs, and in what order, is the score's to choose (`scheduler requirements.md`: *"The or
  * tie-breaker is overridden by optimization goals"*).
  *
  * [inside]: the kinds of period the rule itself puts them in (`"gym" → "Read"`): said by the user in so many words, so a
@@ -127,7 +127,7 @@ data class PlanWindow(
          *
          * [only]: what must be there, each asked in turn ([OnlyTasks]) — it leaves its own tasks as they are and refuses
          * the others. **Where none of its tasks may run it refuses nobody**: what cannot be met there constrains nothing
-         * there, and *"minimize inactivity"* comes before every other goal (`default_scheduler_rules_english.md`). So it
+         * there, and *"minimize inactivity"* comes before every other goal (`default constraints and optimization goals.md`). So it
          * never decides whether somebody may run, only who.
          *
          * [without]: the tasks that may not be there at all ([RestrictivePeriod.without]).

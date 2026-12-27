@@ -810,7 +810,7 @@ fun SearchWindow(
     var expandedTasks by remember { mutableStateOf(splits?.expandedResults.orEmpty().map { TaskId(it) }.toSet()) }
     var expandedAdded by remember { mutableStateOf(splits?.expandedAdded.orEmpty().map { TaskId(it) }.toSet()) }
     var expandedElements by remember { mutableStateOf(splits?.expandedElements.orEmpty()) }
-    val visibleExpandedElements = if (config.showExpandedChildren) expandedElements else emptySet()
+    val visibleExpandedElements = if (config.showExpandedChildren && !config.expandInPopup) expandedElements else emptySet()
     val toggleElement: (String) -> Unit = { key -> expandedElements = if (key in expandedElements) expandedElements - key else expandedElements + key }
     // Anomaly 2026-11-05: the children under an element's arrow are selected as the rows are ([ElementChildSelection]).
     val childSelection = section.children
@@ -1020,21 +1020,21 @@ fun SearchWindow(
             state.categories.map { it.id to it.title } to listed.map { of(resultKey(it)) }
         }
     val navigation: SearchDomain.NavigationTree? =
-        remember(listed, config.navigationTree, config.categoryTree, query, config.extraQueries, arranging, categoriesCarried) {
+        remember(listed, config.navigationTree, config.categoryTree, config.categoryOrder, state.planResources, query, config.extraQueries, arranging, categoriesCarried) {
             val typed = query.isNotBlank() || config.extraQueries.any { it.isNotBlank() }
             when {
                 !layable -> null
-                config.categoryTree -> SearchDomain.categoryTreeOf(state, listed, flat = typed)
+                config.categoryTree -> SearchDomain.categoryTreeOf(state, listed, flat = typed, order = config.categoryOrder)
                 config.navigationTree && !typed -> SearchDomain.navigationTreeOf(state, listed)
                 else -> null
             }
         }
     // Laid out by categories, no row opens on its own children ([SearchDomain.categoryTreeOf]).
     val byCategory = config.categoryTree && navigation != null
-    val taskTreesShown = config.showExpandedChildren && !byCategory
+    val taskTreesShown = config.showExpandedChildren && !config.expandInPopup && !byCategory
     val typeRows = navigation?.rowsOf.orEmpty()
     val results: List<SearchDomain.Result> =
-        navigation?.roots ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
+        config.treeRoot?.let { navigation?.rowsOf?.get(it).orEmpty() } ?: navigation?.roots ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
     val count = results.size
     // PRD §5: a frame's selected row lives in the state, by its result key, so `Alt+←` can put it back. A key not among the
     // results (another question, a thing deleted) selects none of them: the keys start at the first row.
@@ -2147,7 +2147,8 @@ fun SearchWindow(
                     // look different. The copy is never in Edit Mode or in the min-time input — one field a session.
                     val taskRow: @Composable (Int, SearchDomain.TaskResult, Boolean) -> Unit = { index, result, headOnly ->
                         val pick = picker?.let { p -> Modifier.pickOnClick { if (p.canPick) p.onPick(result.taskId) } } ?: Modifier
-                        Box(pick) {
+                        val under = expandedPopup(state, config, SearchDomain.taskKey(result.taskId), SearchDomain.taskKey(result.taskId), typeRows, windows, claudeLogs)
+                        Box(pick) { androidx.compose.runtime.CompositionLocalProvider(LocalExpandedPopup provides under) {
                         SearchTaskRow(
                             state = state,
                             result = result,
@@ -2158,7 +2159,7 @@ fun SearchWindow(
                             inSelection = rowInSelection(index),
                             editing = !headOnly && editingTaskId == result.taskId,
                             editDraft = editDraft,
-                            expanded = result.taskId in expandedTasks,
+                            expanded = result.taskId in expandedTasks && !config.expandInPopup,
                             showExpandedChildren = config.showExpandedChildren,
                             opens = !byCategory,
                             priorities = priorities,
@@ -2215,7 +2216,7 @@ fun SearchWindow(
                                 }
                             },
                         )
-                        }
+                        } }
                     }
                     val arrange = remember(listState) { ArrangeState(listState) }
                     run {
@@ -2538,7 +2539,7 @@ fun SearchWindow(
                                 // A picker's creation row makes the cell's new task at one click, as a task row picks.
                                 // User rule 2026-11-21: an option with a pop-up of its own shows it while hovered.
                                 is SearchDomain.ItemResult -> {
-                                // calendar_requirements.md § drag in the calendar: P's rows wear their check box and their arrow
+                                // calendar requirements.md § drag in the calendar: P's rows wear their check box and their arrow
                                 // while its configuration has the display mode "user drag on calendar option" on.
                                 val dragRowsBare = options?.dragOnCalendar == true && !config.userDragOnCalendarOption
                                 val hoverPopup = options?.hoverPopup?.takeIf { !dragRowsBare }?.invoke(result.id)
@@ -2552,12 +2553,13 @@ fun SearchWindow(
                                     // User rule 2026-11-12: a drop-down's option — ticked or picked at a click.
                                     val option = options
                                     val selectAll = result.id == SearchDomain.SELECT_ALL_OPTION
-                                    ItemResultRow(
+                                    val under = if (option != null) null else expandedPopup(state, config, resultKey(result), SearchDomain.nodeKeyOf(result), typeRows, windows, claudeLogs)
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalExpandedPopup provides under) { ItemResultRow(
                                         outlined = rowOutlined,
                                         kindWidth = resultKindWidth,
                                         item = result,
                                         categories = elementCategories[resultKey(result)].orEmpty(),
-                                        expanded = elementKey in expandedElements,
+                                        expanded = elementKey in expandedElements && !config.expandInPopup,
                                         onToggleExpand = { toggleElement(elementKey) },
                                         showArrow = typeRows[SearchDomain.nodeKeyOf(result)]?.isEmpty() != true,
                                         query = query,
@@ -2632,7 +2634,7 @@ fun SearchWindow(
                                                 )
                                             }
                                         } else null,
-                                    )
+                                    ) }
                                     if (elementKey in visibleExpandedElements) {
                                         ElementChildren(
                                             SearchDomain.nodeKeyOf(result), RESULT_SURFACE, 1, setOf(resultKey(result)), state, windows, schedulerRuns, claudeLogs,
@@ -3259,7 +3261,7 @@ class SearchOptions(
      */
     val under: ((String) -> (@Composable () -> Unit)?)? = null,
     /**
-     * `calendar_requirements.md` § *drag in the calendar*: these are the rows of P, what a press on the calendar could drag —
+     * `calendar requirements.md` § *drag in the calendar*: these are the rows of P, what a press on the calendar could drag —
      * their check boxes and arrows ([checked], [hoverPopup]) are drawn while the list's configuration has the display mode
      * "user drag on calendar option" on ([SearchDomain.Config.userDragOnCalendarOption]).
      */
@@ -5876,6 +5878,34 @@ private fun ElementChildren(
         }
         }
     }
+    }
+}
+
+/**
+ * User 2026-12-27 (`docs/general/window_row.md` § *Tree navigation*): **the pop-up window the arrow of the row [key] opens** in a window
+ * of [config] that expands its rows so ([SearchDomain.expandedPopupConfig]); null: it expands under the row.
+ */
+@Composable
+private fun expandedPopup(
+    state: SchedulerState, config: SearchDomain.Config, key: String, node: String, treeRows: Map<String, List<SearchDomain.Result>>,
+    windows: List<SearchDomain.WindowEntry>, claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog,
+): (@Composable () -> Unit)? {
+    if (!config.expandInPopup || !config.showExpandedChildren) return null
+    val inTree = node in treeRows
+    return {
+        LocalEmbeddedSearch.current?.let { search ->
+            val opened = remember(config, key, node, inTree) { SearchDomain.expandedPopupConfig(state, config, key, node, inTree, claudeLogs) }
+            var shown by remember(opened) { mutableStateOf(opened) }
+            val id = embeddedSearchId("under:$node")
+            var parts by rememberKeptParts(id, SearchSplits(headerRemoved = true, actionsRemoved = true, addedRemoved = true))
+            RegisterEmbeddedSearch(id, "under the row", shown, open = true, saved = false, set = { shown = it }, parts = parts)
+            search(
+                EmbeddedSearchRequest(
+                    config = shown, onConfigChange = { shown = it }, onDrop = null, splits = parts, onSplitsChange = { parts = it }, openedConfig = opened,
+                ),
+                Modifier.popupSize(contextSize("Children search")),
+            )
+        }
     }
 }
 

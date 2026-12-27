@@ -7,7 +7,7 @@ import org.example.project.scheduler.engine.PROGRESSIVE_PACE_MILLIS
 import org.example.project.scheduler.engine.pacedStepSearchMillis
 
 /**
- * `docs/scheduler/scheduler_requirements.md` R91: *"When the user defines a set of rules that makes it difficult for the
+ * `docs/scheduler/scheduler requirements.md` R91: *"When the user defines a set of rules that makes it difficult for the
  * two schedulers to satisfy those paces, then those two paces are modified accordingly. The default set of rules must
  * abide by those two paces."*
  *

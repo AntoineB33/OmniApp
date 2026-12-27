@@ -10,11 +10,8 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import org.example.project.scheduler.domain.PeriodKindConfig
 import org.example.project.scheduler.domain.PeriodKinds
-import org.example.project.scheduler.domain.RestrictivePeriod
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.TaskId
-import org.example.project.scheduler.model.TaskPanel
-import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.persistence.SchedulerStateCodec
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
@@ -25,9 +22,9 @@ import org.example.project.scheduler.state.SchedulerState
  *
  * The wind-down used to be a hard-coded extension of the sleep obstacle — a second mechanism for "where may
  * this task run", which is exactly what the resilience model exists to prevent (docs/invariants/scheduler.md). It is now one
- * restrictive period of one built-in KIND ([PeriodKinds.BEFORE_BED]), and it refuses what the user's rules say it does
- * (`docs/scheduler/default_scheduler_rules_english.md`, 2026-12-25): *""1h before bed" → "looking 20 feet away""*, *""looking 20 feet
- * away" → no "exhausting the eyes""* — who needs the eyes, and nobody else.
+ * restrictive period of one built-in KIND ([PeriodKinds.BEFORE_BED]), called "relaxing without screen", and it refuses every task
+ * (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-27: *"T → no "relaxing without screen""*, a default constraint
+ * of each task) but those the user let into it.
  */
 class BeforeBedPeriodTest {
     private val tz = TimeZone.UTC
@@ -50,11 +47,10 @@ class BeforeBedPeriodTest {
     // ----- the kind ------------------------------------------------------------------------------
 
     @Test
-    fun before_bed_is_a_built_in_kind_that_turns_away_who_needs_the_eyes() {
+    fun before_bed_is_a_built_in_kind_that_turns_every_task_away() {
         assertTrue(PeriodKinds.BEFORE_BED in PeriodKinds.BUILT_IN)
-        // By the "no screen" it brings, not by itself.
-        assertEquals(1.0, PeriodKinds.defaultResilience(PeriodKinds.BEFORE_BED))
-        // Editable, unlike "no task allowed": "not before bed" is a value a task may hold.
+        assertEquals(0.0, PeriodKinds.defaultResilience(PeriodKinds.BEFORE_BED))
+        // Editable, unlike "no task allowed": a default a task may be given another value than.
         assertTrue(PeriodKinds.isResilienceEditable(PeriodKinds.BEFORE_BED))
         // Not the user's, so it can be neither defined again nor deleted — like the two the README names.
         assertFalse(PeriodKinds.isUserDefined(PeriodKinds.BEFORE_BED))
@@ -67,76 +63,14 @@ class BeforeBedPeriodTest {
     }
 
     @Test
-    fun every_before_bed_period_is_also_a_no_screen_period() {
-        // The user's rule: "Everytime there is 'before bed' restrictive period, there is also 'no screen'
-        // period" — since 2026-12-25 through "looking 20 feet away" — a COMPANION of the kind by default, not a companion panel. And
-        // (2026-09-18) "no screen" is by default NOT accompanied by the two layer periods, so the hour asserts no layer.
+    fun neither_the_hour_nor_the_night_brings_a_period_of_another_kind() {
         val config = PeriodKindConfig.DEFAULT
-        val away = setOf(PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_SCREEN)
-        assertEquals(away, config.impliedKinds(PeriodKinds.BEFORE_BED))
-        assertEquals(emptySet(), config.assertedLayers(PeriodKinds.BEFORE_BED))
-        // ...but it is not a no-screen period BY NAME: the bars read the implied period rather than a second answer off the kind.
+        for (kind in listOf(PeriodKinds.BEFORE_BED, PeriodKinds.SLEEP, PeriodKinds.NO_SCREEN, PeriodKinds.INACTIVITY, "deep focus")) {
+            assertEquals(emptySet(), config.impliedKinds(kind), kind)
+            assertEquals(emptySet(), config.assertedLayers(kind), kind)
+        }
         assertFalse(PeriodKinds.isLayerKind(PeriodKinds.BEFORE_BED))
         assertFalse(PeriodKinds.coversNoScreen(PeriodKinds.BEFORE_BED))
-        // `sleep` implies it too (2026-09-18): a night is the plainest stretch there is of nobody being at a
-        // screen, and the hour of wind-down leading into it already said so. `inactivity` and an account's own
-        // kind do NOT — they say the timeline is empty there, which is a different fact.
-        assertEquals(away, config.impliedKinds(PeriodKinds.SLEEP))
-        assertEquals(setOf(PeriodKinds.NO_SCREEN), config.impliedKinds(PeriodKinds.LOOKING_AWAY))
-        listOf(PeriodKinds.NO_SCREEN, PeriodKinds.INACTIVITY, "deep focus").forEach {
-            assertEquals(emptySet(), config.impliedKinds(it), it)
-        }
-    }
-
-    @Test
-    fun the_wind_down_hour_carries_its_no_screen_period_and_both_layers() {
-        // The no-screen period the scheduler reads over the next before-bed hour — and, the wind-down hour and the
-        // night being the user's own Sleep schedule, the default rule "when no screen then (no computer unlocked or not
-        // on a computer) and (no phone unlocked or not on a phone)" (2026-10-01) hatches both layers over it.
-        val now = utc(2024, 1, 1, 10, 0)
-        val panels = SchedulerDomain.fillSchedule(sleeping(), now, tz)
-        val windDowns = panels.filter { it.id.startsWith(SchedulerDomain.BEFORE_BED_PANEL_ID_PREFIX) }
-        assertTrue(windDowns.isNotEmpty())
-        val spans = windDowns.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }.sortedBy { it.startEpochMillis }
-        // The hour runs straight into the §17 window it is measured back from, and a sleep window implies a
-        // no-screen period of its own (2026-09-18), so the hatch over the pair is ONE stretch per night —
-        // wind-down start to wake — not the hour alone. Two abutting statements of "nobody is at a screen"
-        // are one statement, which is the same merge every other layer reading takes.
-        val sleeps = panels.filter { it.restrictiveKind == PeriodKinds.SLEEP }
-            .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-        assertTrue(sleeps.isNotEmpty(), "the fixture sleeps")
-        val hatched = SchedulerDomain.mergeOccupied(spans + sleeps)
-        val config = PeriodKindConfig.DEFAULT
-        SchedulerDomain.ActivityLayer.entries.forEach { layer ->
-            assertEquals(hatched, SchedulerDomain.assertedLayerRanges(panels, layer, config), "$layer hatch")
-        }
-        assertEquals(hatched, SchedulerDomain.assertedNoScreenRanges(panels, config))
-        // …and each night's hatch really does start at the wind-down hour rather than at bedtime.
-        spans.forEach { hour ->
-            assertTrue(
-                hatched.any { it.startEpochMillis == hour.startEpochMillis && it.endEpochMillis > hour.endEpochMillis },
-                "the hour at ${hour.startEpochMillis} must open a stretch that outlasts it: $hatched",
-            )
-        }
-        val implied = SchedulerDomain.companionPeriods(
-            panels.filter { it.isRestrictivePeriod && !it.screenBreak }.map {
-                RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, it.restrictiveKind, it.title)
-            },
-            config,
-        )
-        assertEquals(setOf(PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_SCREEN), implied.map { it.kind }.toSet())
-        for ((kind, periods) in implied.groupBy { it.kind }) {
-            assertEquals(hatched, periods.map { TaskTimeRange(it.startMillis, it.endMillis) }.sortedBy { it.startEpochMillis }, kind)
-        }
-        // restrictivePeriodsOf (the display's and the cue's environment) carries the three kinds over the hour, and the two layers.
-        val periods = SchedulerDomain.restrictivePeriodsOf(windDowns, config)
-        spans.forEach { span ->
-            val here = periods.filter { it.startMillis == span.startEpochMillis && it.endMillis == span.endEpochMillis }
-            assertEquals(
-                setOf(PeriodKinds.BEFORE_BED, PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_SCREEN, PeriodKinds.NO_COMPUTER_UNLOCKED, PeriodKinds.NO_PHONE_UNLOCKED),
-                here.map { it.kind }.toSet(),
-            )
-        }
     }
 
     @Test
@@ -175,7 +109,7 @@ class BeforeBedPeriodTest {
 
     @Test
     fun the_period_is_the_hour_ending_at_each_bedtime() {
-        // Default schedule: wake 07:30, 8h30 in bed -> bedtime 23:00, so the wind-down is [22:00, 23:00).
+        // Default schedule: "sleep" from 22:50 to 6:50, so the wind-down is [21:50, 22:50).
         val now = utc(2024, 1, 1, 10, 0)
         val to = now + 3L * 24 * HOUR_MS
         val windDowns = SchedulerDomain.beforeBedPanels(SchedulerDomain.DEFAULT_SLEEP, now, to, tz)
@@ -183,8 +117,8 @@ class BeforeBedPeriodTest {
         val nights = SchedulerDomain.sleepPanels(SchedulerDomain.DEFAULT_SLEEP, now, to, tz)
             .sortedBy { it.startEpochMillis }
         assertTrue(windDowns.isNotEmpty())
-        assertEquals(utc(2024, 1, 1, 22, 0), windDowns.first().startEpochMillis)
-        assertEquals(utc(2024, 1, 1, 23, 0), windDowns.first().endEpochMillis)
+        assertEquals(utc(2024, 1, 1, 21, 50), windDowns.first().startEpochMillis)
+        assertEquals(utc(2024, 1, 1, 22, 50), windDowns.first().endEpochMillis)
         // One per night, each ending exactly where that night begins.
         assertEquals(nights.map { it.startEpochMillis }, windDowns.map { it.endEpochMillis })
         windDowns.forEach {
@@ -203,7 +137,7 @@ class BeforeBedPeriodTest {
         val panels =
             SchedulerDomain.beforeBedPanels(SchedulerDomain.DEFAULT_SLEEP, now, utc(2024, 1, 1, 22, 30), tz)
         assertEquals(1, panels.size)
-        assertEquals(utc(2024, 1, 1, 22, 0), panels.first().startEpochMillis)
+        assertEquals(utc(2024, 1, 1, 21, 50), panels.first().startEpochMillis)
     }
 
     @Test
@@ -222,7 +156,7 @@ class BeforeBedPeriodTest {
     // ----- what the fill does with it ------------------------------------------------------------
 
     @Test
-    fun the_fill_lays_the_period_and_places_no_task_that_needs_the_eyes_in_it() {
+    fun the_fill_lays_the_period_and_places_no_task_in_it() {
         val now = utc(2024, 1, 1, 10, 0)
         val panels = SchedulerDomain.fillSchedule(sleeping(), now, tz)
         val windDowns = panels.filter { it.restrictiveKind == PeriodKinds.BEFORE_BED }
@@ -239,7 +173,7 @@ class BeforeBedPeriodTest {
     }
 
     @Test
-    fun a_task_that_needs_no_screen_goes_on_through_the_wind_down_unless_told_not_to() {
+    fun a_task_goes_on_through_the_wind_down_only_when_told_to() {
         val (base, solo) = soloTask()
         val offScreen = SchedulerReducer.reduce(base, SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0))
             .copy(sleep = SchedulerDomain.DEFAULT_SLEEP)
@@ -249,31 +183,8 @@ class BeforeBedPeriodTest {
             val first = assertNotNull(panels.filter { it.restrictiveKind == PeriodKinds.BEFORE_BED }.minByOrNull { it.startEpochMillis })
             return panels.any { it.auto && it.taskId == solo && it.startEpochMillis < first.endEpochMillis && it.endEpochMillis > first.startEpochMillis }
         }
-        assertTrue(worksBeforeBed(offScreen), "it does not need the eyes, which is all the hour is about")
-        assertFalse(worksBeforeBed(SchedulerReducer.reduce(offScreen, SchedulerIntent.SetTaskResilience(solo, PeriodKinds.BEFORE_BED, 0.0))), "the user's word")
-    }
-
-    @Test
-    fun an_on_screen_task_resilient_to_before_bed_is_still_kept_out_by_its_no_screen_period() {
-        val (base, solo) = soloTask()
-        val state = SchedulerReducer
-            .reduce(base, SchedulerIntent.SetTaskResilience(solo, PeriodKinds.BEFORE_BED, 1.0))
-            .copy(sleep = SchedulerDomain.DEFAULT_SLEEP)
-        assertTrue(state.tasks[solo]!!.onScreen)
-        val now = utc(2024, 1, 1, 10, 0)
-        val panels = SchedulerDomain.fillSchedule(state, now, tz)
-        val windDowns = panels.filter { it.restrictiveKind == PeriodKinds.BEFORE_BED }
-        assertTrue(windDowns.isNotEmpty())
-        fun inside(p: TaskPanel, w: TaskPanel) = p.auto && p.startEpochMillis < w.endEpochMillis && p.endEpochMillis > w.startEpochMillis
-        // The calendar: a wind-down hour still ahead reads whole — its no-screen period keeps the on-screen task out.
-        val drawn = drawnAt(panels, now)
-        windDowns.forEach { w ->
-            assertTrue(
-                drawn.none { inside(it, w) },
-                "an on-screen task was drawn in the no-screen period the wind-down hour carries",
-            )
-        }
-        assertTrue(panels.none { inside(it, windDowns.first()) && it.taskId == solo }, "nor planned there")
+        assertFalse(worksBeforeBed(offScreen), "a default constraint of every task, on the screen or not")
+        assertTrue(worksBeforeBed(SchedulerReducer.reduce(offScreen, SchedulerIntent.SetTaskResilience(solo, PeriodKinds.BEFORE_BED, 1.0))), "the user's word")
     }
 
     @Test

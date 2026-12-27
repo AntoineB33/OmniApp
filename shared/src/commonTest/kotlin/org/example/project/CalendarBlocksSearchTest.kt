@@ -109,12 +109,12 @@ class CalendarBlocksSearchTest {
     @Test
     fun a_period_picked_in_the_element_window_spans_its_own_length() {
         val s = account()
-        val picked = CalendarElements.Draft(kind = CalendarElements.Kind.RestrictivePeriod, periodKind = PeriodKinds.BREAK_15MIN)
+        val picked = CalendarElements.Draft(kind = CalendarElements.Kind.RestrictivePeriod, periodKind = PeriodKinds.BREAK_5MIN)
         val draft = CalendarElements.seeded(
             picked, at, panelSpanMillis = 0L, noScreenResilience = null, newAlarm = s.newAlarmDefaults,
-            periodSpanMillis = SearchDomain.periodOwnLength(s, PeriodKinds.BREAK_15MIN),
+            periodSpanMillis = SearchDomain.periodOwnLength(s, PeriodKinds.BREAK_5MIN),
         )
-        assertEquals(at + 15 * 60_000L, draft.endMillis)
+        assertEquals(at + 5 * 60_000L, draft.endMillis)
         val other = picked.copy(periodKind = PeriodKinds.NO_SCREEN)
         val plain = CalendarElements.seeded(
             other, at, panelSpanMillis = 0L, noScreenResilience = null, newAlarm = s.newAlarmDefaults,

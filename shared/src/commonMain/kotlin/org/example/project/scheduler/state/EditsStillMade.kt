@@ -14,7 +14,7 @@ import org.example.project.scheduler.model.TaskTimeRange
 
 /**
  * **What the edits still made say of the blocks the user placed**, read from the history.
- * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept in the order they were made,
+ * `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits, kept in the order they were made,
  * minus those the user decided to permanently delete."* A window's Ctrl+Z walks that window's own edits, and a device's its own,
  * so the edit a step takes out — or puts back — may have others after it. Each block it touches is then where the last of the
  * edits still made put it, and each other thing of it (its percentage, its pins, its categories…) is what the last that said it

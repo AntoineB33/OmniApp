@@ -30,7 +30,7 @@ interface InputActivity {
 val LocalInputActivity = staticCompositionLocalOf<InputActivity?> { null }
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *User actions on devices*: *"User actions on devices of the account are shown
+ * `docs/scheduler/calendar requirements.md` § *User actions on devices*: *"User actions on devices of the account are shown
  * as little horizontal lines on the left border of the calendar column"* — the engine's ([AccountActions]: this device's
  * and its peers'), and what this device's [recorder] kept from before, where it was associated with the account.
  */

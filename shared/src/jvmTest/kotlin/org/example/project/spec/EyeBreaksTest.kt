@@ -14,160 +14,190 @@ import org.example.project.spec.EyesRulesOracle.Kind
 import org.example.project.spec.EyesRulesOracle.Line
 import org.example.project.spec.EyesRulesOracle.Span
 
-/** [EyeBreaks] held against [EyesRulesOracle], which shares no code with it, on random lines. */
+/** [EyeBreaks] held against [EyesRulesOracle], which shares no code with it: on lines worked out by hand, and on random ones. */
 class EyeBreaksTest {
     companion object {
         private const val MIN = 60_000L
         private const val HOUR = 60 * MIN
 
         internal fun clock(x: Long) = x.floorDiv(1000).let { "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) } + x.mod(1000L).let { if (it == 0L) "" else ".%03d".format(it) }
-        internal val kinds = mapOf(DynamicPeriods.LABEL_20S to Kind.B20, DynamicPeriods.LABEL_5MIN to Kind.B5, DynamicPeriods.LABEL_15MIN to Kind.B15)
-        private val labels = kinds.entries.associate { (l, k) -> k to l }
         internal val modes = mapOf(
-            LineMode.NoBreak to EyesRulesOracle.Mode.NO_BREAK, LineMode.NotRestingWhenUnlocked to EyesRulesOracle.Mode.NOT_RESTING_WHEN_UNLOCKED,
-            LineMode.LookingWhenLocked to EyesRulesOracle.Mode.LOOKING_WHEN_LOCKED, LineMode.RestingWhenLocked to EyesRulesOracle.Mode.RESTING_WHEN_LOCKED,
+            LineMode.IntensiveWhenScreenOn to EyesRulesOracle.Mode.INTENSIVE_WHEN_SCREEN_ON, LineMode.ReadingABook to EyesRulesOracle.Mode.READING_A_BOOK,
+            LineMode.LessIntensiveWhenScreenOn to EyesRulesOracle.Mode.LESS_INTENSIVE_WHEN_SCREEN_ON, LineMode.LessIntensive to EyesRulesOracle.Mode.LESS_INTENSIVE,
             LineMode.Inactivity to EyesRulesOracle.Mode.INACTIVITY,
         )
 
         private fun span(s: Span) = DynamicPeriods.Span(s.start, s.end)
-        private fun of(b: EyesRulesOracle.Break) = EyeBreaks.Break(labels.getValue(b.kind), b.span.start, b.span.end)
 
         /** What the app's code reads of the judge's [line], the modes given as the app writes them. */
-        internal fun read(line: Line, passed: List<EyeBreaks.Passed>): EyeBreaks.Line = EyeBreaks.Line(
+        internal fun read(line: Line, passed: List<EyeBreaks.Passed> = emptyList()): EyeBreaks.Line = EyeBreaks.Line(
             around = EyeBreaks.Around(
                 rests = EyesRulesOracle.merge(line.resting + line.sleeps + line.beforeBeds).map(::span),
-                looking = EyesRulesOracle.merge(line.looking + line.beforeBeds).map(::span),
                 sleeps = EyesRulesOracle.merge(line.sleeps).map(::span),
+                less = EyesRulesOracle.merge(line.less).map(::span),
             ),
-            breaks = (line.breaks + line.begun).map(::of),
+            breaks = line.breaks.map { EyeBreaks.Break(DynamicPeriods.LABEL_5MIN, it.span.start, it.span.end) },
             actions = line.actions,
             passed = passed,
-            refusedAtChip = passed.filter { it.startMillis <= line.now && line.now < it.endMillis }.flatMap { p -> kinds.keys.filter { ChipMode.refuses(p.mode, it) } }.toSet(),
-            specs = EyeBreaks.DEFAULT.map { s ->
-                s.copy(
-                    refused = EyesRulesOracle.merge(line.refused.filter { it.first == kinds.getValue(s.label).label }.map { it.second }).map(::span),
-                    placed = line.placed.filter { it.kind == kinds.getValue(s.label) }.map { span(it.span) },
-                )
-            },
+            refusedAtChip = if (passed.any { it.startMillis <= line.now && line.now < it.endMillis && ChipMode.refusesEveryBreak(it.mode) }) setOf(DynamicPeriods.LABEL_5MIN) else emptySet(),
+            specs = EyeBreaks.DEFAULT.map { s -> s.copy(refused = EyesRulesOracle.merge(line.refused.filter { it.first == Kind.B5.label }.map { it.second }).map(::span), placed = line.placed.map { span(it.span) }) },
         )
 
         internal fun told(line: Line): String = listOf(
-            "now ${clock(line.now)}", "breaks " + line.breaks.map { it.kind.name + " " + told(it.span) }, "begun " + line.begun.map { it.kind.name + " " + told(it.span) },
-            "resting " + line.resting.map(::told), "looking " + line.looking.map(::told),
+            "now ${clock(line.now)}", "breaks " + line.breaks.map { told(it.span) }, "resting " + line.resting.map(::told), "less " + line.less.map(::told),
             "sleeps " + line.sleeps.map(::told) + " beds " + line.beforeBeds.map(::told), "acts " + line.actions.map(::clock), "refused " + line.refused.map { it.first + " " + told(it.second) },
-            "placed " + line.placed.map { it.kind.name + " " + told(it.span) }, "modes " + line.modes.map { told(it.span) + " eyes " + it.eyes + (if (it.looking) " looking" else "") + " refuses " + it.refuses },
+            "placed " + line.placed.map { told(it.span) }, "modes " + line.modes.map { told(it.span) + " eyes " + it.eyes + " less " + it.less },
         ).joinToString("\n   ")
 
-        private fun told(s: Span) = clock(s.start) + "-" + clock(s.end)
+        internal fun told(s: Span) = clock(s.start) + "-" + clock(s.end)
+
+        /** [line] with the breaks the app puts ahead on it. */
+        internal fun drawn(line: Line, passed: List<EyeBreaks.Passed> = emptyList()): Line =
+            line.copy(breaks = line.breaks + EyeBreaks.ahead(read(line, passed), line.now, line.until).map { EyesRulesOracle.Break(Kind.B5, Span(it.startMillis, it.endMillis)) })
     }
 
-    private val sleeps = List(4) { Span((it * 24 - 2) * HOUR, (it * 24 + 7) * HOUR) }
+    // (22:50 to 6:50, and the hour before)
+    private val sleeps = List(4) { Span((it * 24 - 2) * HOUR + 50 * MIN, (it * 24 + 6) * HOUR + 50 * MIN) }
     private val beds = sleeps.map { Span(it.start - HOUR, it.start) }
+    private val up = 6 * HOUR + 50 * MIN
 
-    /** What the modes on ask of the chip, as the app codes it and as the rules have it. */
+    private fun ahead(line: Line, passed: List<EyeBreaks.Passed> = emptyList()): List<String> {
+        val d = drawn(line, passed)
+        assertEquals(emptyList(), EyesRulesOracle.check(d), told(d))
+        return d.breaks.filter { it.span.start >= line.now }.map { told(it.span) }
+    }
+
+    /** What the modes on ask of the chip, as the app codes it and as the text has it. */
     @Test
     fun the_modes_ask_of_the_chip_what_the_rules_say() {
         fun orders(of: List<LineMode>): List<List<LineMode>> = listOf(emptyList<LineMode>()) + of.flatMap { m -> orders(of - m).map { it + m } }
-        for (on in orders(LineMode.entries).distinct()) for (unlocked in listOf(true, false)) {
-            val code = LineModes.atChip(on, unlocked)
-            val asked = EyesRulesOracle.atChip(on.map(modes::getValue), unlocked, Span(0, 1))
-            val said = "$on, unlocked $unlocked: $asked"
-            assertEquals(asked.eyes == true, ChipMode.usesEyes(code), said)
-            assertEquals(asked.eyes == false, ChipMode.restsEyes(code), said)
-            assertEquals(asked.looking, ChipMode.looksAway(code), said)
-            assertEquals(asked.refuses, kinds.filter { ChipMode.refuses(code, it.key) }.values.toSet(), said)
-            assertEquals(asked.refuses.size == 3, ChipMode.refusesEveryBreak(code), said)
+        for (on in orders(LineMode.entries).distinct()) for (screen in listOf(true, false)) {
+            val code = LineModes.atChip(on, screen)
+            val asked = EyesRulesOracle.atChip(on.map(modes::getValue), screen, Span(0, 1))
+            val said = "$on, a screen on $screen: $asked"
+            assertEquals(asked.eyes, ChipMode.usesEyes(code), said)
+            assertEquals(asked.less, ChipMode.lessIntensive(code), said)
+            // "away from screen and moving" → no screen task of either kind
+            assertEquals(asked.eyes, ChipMode.refusesEveryBreak(code), said)
             assertEquals(LineMode.Inactivity in on, ChipMode.noTask(code), said)
+            assertEquals(!screen, ChipMode.locked(code), said)
         }
+    }
+
+    /** Intensive work: 5 minutes an hour after the last ones. */
+    @Test
+    fun a_morning_at_a_screen() {
+        assertEquals(listOf("7:50:00-7:55:00", "8:55:00-9:00:00", "10:00:00-10:05:00"), ahead(Line(up, 11 * HOUR, sleeps = sleeps, beforeBeds = beds)).take(3))
+    }
+
+    /** Less intensive work: two breaks in every hour, evenly. */
+    @Test
+    fun a_morning_of_less_intensive_work() {
+        val l = Line(up, 11 * HOUR, sleeps = sleeps, beforeBeds = beds, less = listOf(Span(0, 24 * HOUR)))
+        assertEquals(listOf("7:17:30-7:22:30", "7:50:00-7:55:00", "8:22:30-8:27:30"), ahead(l).take(3))
+    }
+
+    /** Nobody needs a screen from 7:20 to 7:40: a break there costs nothing, the latest that does. */
+    @Test
+    fun a_break_goes_where_it_takes_no_time_from_a_task() {
+        assertEquals("7:35:00-7:40:00", ahead(Line(up, 11 * HOUR, sleeps = sleeps, beforeBeds = beds, resting = listOf(Span(7 * HOUR + 20 * MIN, 7 * HOUR + 40 * MIN)))).first())
+        // Four minutes of the five are spared too; one is not worth having all that follow half an hour sooner.
+        assertEquals("7:20:00-7:25:00", ahead(Line(up, 11 * HOUR, sleeps = sleeps, beforeBeds = beds, resting = listOf(Span(7 * HOUR + 20 * MIN, 7 * HOUR + 24 * MIN)))).first())
+        assertEquals("7:50:00-7:55:00", ahead(Line(up, 11 * HOUR, sleeps = sleeps, beforeBeds = beds, resting = listOf(Span(7 * HOUR + 20 * MIN, 7 * HOUR + 21 * MIN)))).first())
+    }
+
+    /** With no screen task ahead there is nothing to rest from. */
+    @Test
+    fun no_break_where_nothing_needs_one() {
+        assertEquals(emptyList(), ahead(Line(up, 20 * HOUR, sleeps = sleeps, beforeBeds = beds, resting = listOf(Span(-HOUR, 40 * HOUR)))))
+    }
+
+    /** An hour without one already: at once, and after the chip where the mode refuses it there. */
+    @Test
+    fun one_that_is_overdue_is_as_soon_as_it_can_be() {
+        val l = Line(9 * HOUR, 12 * HOUR, sleeps = sleeps, beforeBeds = beds)
+        assertEquals("9:00:00-9:05:00", ahead(l).first())
+        val on = LineModes.atChip(listOf(LineMode.IntensiveWhenScreenOn), unlocked = true)
+        val at = AtChip(Span(up, 9 * HOUR + 1), eyes = true)
+        assertEquals("9:00:00.001-9:05:00.001", ahead(l.copy(modes = listOf(at)), listOf(EyeBreaks.Passed(up, 9 * HOUR + 1, on))).first())
+        // The user forbade it for half an hour.
+        assertEquals("9:30:00-9:35:00", ahead(l.copy(refused = listOf(Kind.B5.label to Span(9 * HOUR, 9 * HOUR + 30 * MIN)))).first())
     }
 
     /** A line as it could be: its past, what the user did, what they forbade and placed, the modes the chip went through. */
     private fun random(r: Random): Pair<Line, List<EyeBreaks.Passed>> {
         val now = 7 * HOUR + r.nextLong(30 * HOUR)
         fun spans(n: Int, from: Long, to: Long, most: Int) = List(r.nextInt(n + 1)) { val a = from + r.nextLong((to - from) / 1000) * 1000; Span(a, a + (1 + r.nextInt(most * 60)) * 1000L) }
-        fun kind() = Kind.entries[r.nextInt(3)]
         val acts = List(r.nextInt(8)) { now - r.nextLong(if (r.nextBoolean()) 20 * MIN else 3 * HOUR) }.distinct().sorted()
         val went = ArrayList<Pair<AtChip, EyeBreaks.Passed>>()
         var from = now - r.nextLong(4 * HOUR)
         while (r.nextInt(3) > 0 && from < now) {
             val on = LineMode.entries.shuffled(r).take(r.nextInt(4))
-            val unlocked = r.nextInt(3) == 0
+            val screen = r.nextInt(3) == 0
             val to = if (r.nextInt(3) == 0) now + 1 else minOf(now + 1, from + 1 + r.nextLong(50 * MIN))
-            went += EyesRulesOracle.atChip(on.map(modes::getValue), unlocked, Span(from, to)) to EyeBreaks.Passed(from, to, LineModes.atChip(on, unlocked))
+            went += EyesRulesOracle.atChip(on.map(modes::getValue), screen, Span(from, to)) to EyeBreaks.Passed(from, to, LineModes.atChip(on, screen))
             from = to + r.nextLong(40 * MIN)
         }
-        val behind = List(r.nextInt(5)) { val k = kind(); val a = now - r.nextLong(3 * HOUR); EyesRulesOracle.Break(k, Span(a, a + if (r.nextInt(4) == 0) 1 + r.nextLong(k.length) else k.length)) }
-            .map { b -> val cut = acts.firstOrNull { b.span.start < it && it < b.span.end }; if (cut == null) b else b.copy(span = Span(b.span.start, cut)) }
+        val behind = List(r.nextInt(5)) { val a = now - 5 * MIN - r.nextLong(3 * HOUR); Span(a, a + if (r.nextInt(4) == 0) 1 + r.nextLong(5 * MIN) else 5 * MIN) }
+            .filter { b -> acts.none { b.start <= it && it < b.end } && went.none { (m, _) -> m.eyes && m.span.start < b.end && b.start < m.span.end } }
         return Line(
-            now = now, until = now + 14 * HOUR,
-            breaks = behind.filter { it.span.start <= now }.sortedBy { it.span.start },
+            now = now, until = now + 14 * HOUR, breaks = behind.map { EyesRulesOracle.Break(Kind.B5, it) }.sortedBy { it.span.start },
             sleeps = sleeps, beforeBeds = beds, actions = acts,
-            resting = spans(5, now - 3 * HOUR, now + 12 * HOUR, 40), looking = spans(2, now - 3 * HOUR, now + 12 * HOUR, 20),
-            refused = if (r.nextInt(3) == 0) spans(4, now - HOUR, now + 10 * HOUR, 40).map { kind().label to it } else emptyList(),
-            placed = if (r.nextInt(3) == 0) spans(3, now - 3 * HOUR, now + 10 * HOUR, 20).map { EyesRulesOracle.Break(kind(), it) } else emptyList(),
+            resting = spans(5, now - 3 * HOUR, now + 12 * HOUR, 40) + beds, less = spans(4, now - 3 * HOUR, now + 12 * HOUR, 200),
+            refused = if (r.nextInt(3) == 0) spans(4, now - HOUR, now + 10 * HOUR, 40).map { Kind.B5.label to it } else emptyList(),
+            placed = if (r.nextInt(3) == 0) spans(3, now - 3 * HOUR, now + 10 * HOUR, 20).map { EyesRulesOracle.Break(Kind.B5, it) } else emptyList(),
             modes = went.map { it.first },
         ) to went.map { it.second }
     }
 
     @Test
-    fun the_breaks_ahead_are_those_the_procedure_gives() {
-        val seeds = System.getProperty("omniapp.specSeed")?.toInt()?.let { it..it } ?: 1..(System.getProperty("omniapp.specSeeds")?.toInt() ?: 2_000)
-        val failed = ArrayList<String>()
-        for (seed in seeds) {
+    fun the_breaks_ahead_of_any_line_keep_the_goals() {
+        val seeds = System.getProperty("omniapp.specSeed")?.toInt()?.let { it..it } ?: 1..(System.getProperty("omniapp.specSeeds")?.toInt() ?: 1_000)
+        val failed = seeds.toList().parallelStream().map { seed ->
             val (line, passed) = random(Random(seed))
-            fun said(b: EyesRulesOracle.Break) = "${clock(b.span.start)}-${clock(b.span.end)} ${b.kind}"
-            val given = EyesRulesOracle.plan(line).map(::said)
-            val found = EyeBreaks.ahead(read(line, passed), line.now, line.until).map { said(EyesRulesOracle.Break(kinds.getValue(it.label), Span(it.startMillis, it.endMillis))) }
-            if (given.sorted() != found.sorted()) failed += "seed $seed: the rules' alone ${(given - found.toSet()).take(4)}, the app's alone ${(found - given.toSet()).take(4)}\n   ${told(line)}"
-        }
-        println("${seeds.count()} lines, ${failed.size} differ")
-        failed.take(4).forEach(::println)
-        assertTrue(failed.isEmpty(), "${failed.size} of ${seeds.count()} lines do not get the breaks the procedure gives; ${failed.firstOrNull()}")
+            val d = drawn(line, passed)
+            val wrong = EyesRulesOracle.check(d)
+            if (wrong.isEmpty()) "" else "seed $seed: ${wrong.take(3).map { it.rule + " " + clock(it.at) }}\n   ${told(d)}"
+        }.toList().filter { it.isNotEmpty() }
+        println("${seeds.count()} lines, ${failed.size} wrong")
+        failed.take(3).forEach(::println)
+        assertTrue(failed.isEmpty(), "${failed.size} of ${seeds.count()} lines; ${failed.joinToString("\n") { it.substringBefore("\n") }}\n${failed.joinToString("\n")}")
     }
 
-    /**
-     * `docs/scheduler/default_scheduler_rules_english.md`, *"Roll back check"*: `s` is *"≥ max(p, now)"*, and left out only *"if s=p and p is excluded
-     * from the continuous n stretch"*: in a rest that began left of the chip, the break begins at the chip.
-     */
+    /** At a screen all day but here and there: no way to put them lacks fewer hours, nor, lacking as few, takes less from the tasks. */
     @Test
-    fun a_break_moved_back_to_the_chip_begins_at_it() {
-        val action = 8 * HOUR
-        val now = action + 4 * MIN
-        // (due at 8:05, an hour after the last one ended)
-        fun five(rest: Span, acted: Boolean = true, refused: Span? = null): List<Pair<String, String>> {
-            val line = Line(
-                now, now + 30 * MIN, sleeps = sleeps, beforeBeds = beds, actions = if (acted) listOf(action) else emptyList(), resting = listOf(rest),
-                refused = listOfNotNull(refused?.let { Kind.B5.label to it }),
-                breaks = listOf(EyesRulesOracle.Break(Kind.B5, Span(7 * HOUR, 7 * HOUR + 5 * MIN)), EyesRulesOracle.Break(Kind.B20, Span(now - MIN, now - MIN + 20_000))),
-            )
-            val found = EyeBreaks.ahead(read(line, emptyList()), now, line.until).filter { it.label == DynamicPeriods.LABEL_5MIN }.map { clock(it.startMillis) to clock(it.endMillis) }
-            assertEquals(EyesRulesOracle.plan(line).filter { it.kind == Kind.B5 }.map { clock(it.span.start) to clock(it.span.end) }, found)
-            return found
+    fun no_other_way_to_put_them_is_better() {
+        var over = 0
+        var of = 0
+        var short = 0
+        var shortest = 0
+        for (seed in 1..300) {
+            val r = Random(seed)
+            val until = 330
+            fun some(n: Int, most: Int) = List(r.nextInt(n + 1)) { val a = 1 + r.nextInt(until); a until a + 1 + r.nextInt(most) }.flatten().toSet()
+            val resting = some(4, 25)
+            val refused = if (r.nextBoolean()) some(2, 80) else emptySet()
+            fun spans(of: Set<Int>) = EyesRulesOracle.merge(of.map { Span(it * MIN, (it + 1) * MIN) })
+            val line = Line(0, (until + 200) * MIN, sleeps = listOf(Span(-8 * HOUR, 0)), resting = spans(resting), refused = spans(refused).map { Kind.B5.label to it })
+            val starts = EyeBreaks.ahead(read(line), 0, (until + 1) * MIN).map { (it.startMillis / MIN).toInt() }
+            fun lacking(of: List<Int>): Int = (listOf(-5) + of).zip(of + (until + 1000)).sumOf { (a, b) -> (a + 5 until minOf(b, until - 60)).count { it !in resting && it + 60 < b } }
+            fun taken(of: List<Int>): Int = of.sumOf { s -> (s until s + 5).count { it !in resting } }
+            // (what is for the hours past the window is not of it)
+            val needed = starts.indices.map { starts.take(it) }.plusElement(starts).first { lacking(it) == lacking(starts) }
+            val (fewest, least) = EyesRulesOracle.least(until, resting, refused)
+            val lost = lacking(starts) - fewest
+            assertTrue(lost <= 5, "seed $seed: $lost more minutes whose hour has no break, at $starts, resting $resting, refused $refused")
+            val more = taken(needed) - least
+            assertTrue(more <= 5, "seed $seed: ${taken(needed)} minutes taken and not $least, at $needed, resting $resting, refused $refused")
+            over += more
+            short += lost
+            shortest += fewest
+            of += least
         }
-        assertEquals(listOf("8:04:00" to "8:09:00"), five(Span(action, action + 7 * MIN)))
-        // A rest that began otherwise has its first position in it.
-        assertEquals(listOf("8:04:00" to "8:09:00"), five(Span(action - 2 * MIN, action + 7 * MIN), acted = false))
-        // One that covers the whole break has it too.
-        assertEquals(listOf("8:04:00" to "8:09:00"), five(Span(action, action + 10 * MIN)))
-        // Cut by an edit of the user, it is there on both sides of it; not whole, it is asked for again where it ends.
-        assertEquals(
-            listOf("8:04:00" to "8:06:00", "8:07:00" to "8:09:00", "8:09:00" to "8:14:00"),
-            five(Span(action, action + 7 * MIN), refused = Span(action + 6 * MIN, action + 7 * MIN)),
-        )
-    }
-
-    /** Working on through a due 5min break: it starts again after each action, and is taken once left alone. */
-    @Test
-    fun a_break_is_pushed_on_while_the_user_acts() {
-        var line = Line(8 * HOUR, 9 * HOUR, sleeps = sleeps, beforeBeds = beds, breaks = listOf(EyesRulesOracle.Break(Kind.B20, Span(7 * HOUR + 50 * MIN, 7 * HOUR + 50 * MIN + 20_000))))
-        fun five() = EyeBreaks.ahead(read(line, emptyList()), line.now, line.now + MIN).filter { it.label == DynamicPeriods.LABEL_5MIN }
-        assertEquals("8:00:00", clock(five().single().startMillis))
-        for (m in 1..20) {
-            val at = 8 * HOUR + m * MIN
-            line = line.copy(now = at, actions = line.actions + at, breaks = line.breaks + EyesRulesOracle.Break(Kind.B5, Span(if (m == 1) at - MIN else at - MIN + 1, at)))
-            assertEquals(listOf(at + 1), five().map { it.startMillis })
-        }
-        line = line.copy(now = 8 * HOUR + 26 * MIN, breaks = line.breaks + EyesRulesOracle.Break(Kind.B5, Span(8 * HOUR + 20 * MIN + 1, 8 * HOUR + 25 * MIN + 1)))
-        assertEquals(emptyList(), five())
+        println("$over minutes more than the best there is, of $of; $short more whose hour has no break, of $shortest")
+        // (what the user forbade hours ahead would have the breaks before it a little sooner, one after the other: it is not looked for)
+        assertTrue(short * 100 <= shortest, "$short more minutes whose hour has no break, of $shortest")
+        // (each is put for what comes after it on average: a hundredth or so is what knowing the whole day would spare)
+        assertTrue(over * 50 <= of, "$over minutes more than the best there is, of $of")
     }
 }

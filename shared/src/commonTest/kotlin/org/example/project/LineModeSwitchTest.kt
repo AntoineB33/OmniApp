@@ -21,9 +21,8 @@ import org.example.project.scheduler.sync.SnapshotMerge
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/default_scheduler_rules_english.md`: *"By default: mode "not resting when unlocked" is off, mode "looking 20 feet
- * away when locked" is off, mode "resting when locked" is on"* — five modes the user switches on or off, each an edit of theirs
- * (`scheduler_requirements.md`: *"Edits from the user (including mode switches) win over what is on the line"*).
+ * `docs/scheduler/default constraints and optimization goals.md`: one mode on by default and four off, each the user's to switch, an edit of theirs
+ * (`scheduler requirements.md`: *"Edits from the user (including mode switches) win over what is on the line"*).
  */
 class LineModeSwitchTest {
     private val min = 60_000L
@@ -56,22 +55,22 @@ class LineModeSwitchTest {
     private fun on(state: SchedulerState, at: Long) = LineModes.onAt(state.modeSwitches, at)
 
     @Test
-    fun only_resting_when_locked_is_on_before_the_user_touches_them() {
+    fun only_intensive_when_screen_on_is_on_before_the_user_touches_them() {
         val state = SchedulerState.empty()
-        assertEquals(listOf(LineMode.RestingWhenLocked), on(state, t0))
-        assertEquals(ChipMode.NOTHING, SchedulerDomain.tpMode(state, anyDeviceUnlocked = true, nowMillis = t0))
-        assertEquals(ChipMode.NO_EYES or ChipMode.LOCKED, SchedulerDomain.tpMode(state, anyDeviceUnlocked = false, nowMillis = t0))
+        assertEquals(listOf(LineMode.IntensiveWhenScreenOn), on(state, t0))
+        assertEquals(ChipMode.INTENSIVE, SchedulerDomain.tpMode(state, anyDeviceUnlocked = true, nowMillis = t0))
+        assertEquals(ChipMode.NOTHING or ChipMode.LOCKED, SchedulerDomain.tpMode(state, anyDeviceUnlocked = false, nowMillis = t0))
     }
 
     @Test
     fun a_mode_is_as_the_user_switched_it_from_there_on_and_not_before() {
-        val state = SchedulerState.empty().switch(LineMode.NoBreak, true, t0 + hour).switch(LineMode.RestingWhenLocked, false, t0 + 2 * hour)
-        assertEquals(listOf(LineMode.RestingWhenLocked), on(state, t0 + hour - 1))
-        assertEquals(listOf(LineMode.RestingWhenLocked, LineMode.NoBreak), on(state, t0 + hour))
-        assertEquals(listOf(LineMode.NoBreak), on(state, t0 + 3 * hour))
+        val state = SchedulerState.empty().switch(LineMode.ReadingABook, true, t0 + hour).switch(LineMode.IntensiveWhenScreenOn, false, t0 + 2 * hour)
+        assertEquals(listOf(LineMode.IntensiveWhenScreenOn), on(state, t0 + hour - 1))
+        assertEquals(listOf(LineMode.IntensiveWhenScreenOn, LineMode.ReadingABook), on(state, t0 + hour))
+        assertEquals(listOf(LineMode.ReadingABook), on(state, t0 + 3 * hour))
         assertTrue(ChipMode.refusesEveryBreak(SchedulerDomain.tpMode(state, true, t0 + 3 * hour)))
         // (switched to what it is: nothing changes, and there is nothing to undo)
-        assertEquals(state, state.switch(LineMode.NoBreak, true, t0 + 3 * hour))
+        assertEquals(state, state.switch(LineMode.ReadingABook, true, t0 + 3 * hour))
     }
 
     @Test
@@ -88,24 +87,35 @@ class LineModeSwitchTest {
 
     @Test
     fun a_switch_is_saved_and_a_save_from_before_the_modes_has_the_ones_on_by_default() {
-        val state = SchedulerState.empty().switch(LineMode.NotRestingWhenUnlocked, true, t0).switch(LineMode.RestingWhenLocked, false, t0 + hour)
+        val state = SchedulerState.empty().switch(LineMode.LessIntensiveWhenScreenOn, true, t0).switch(LineMode.IntensiveWhenScreenOn, false, t0 + hour)
         val saved = SchedulerStateCodec.encode(state)
         assertEquals(state.modeSwitches, SchedulerStateCodec.decode(saved)!!.modeSwitches)
         val before = saved.replace(Regex(""","modeSwitches":\[[^]]*]"""), "")
         assertTrue(before != saved, "the field was found in the save")
-        assertEquals(listOf(LineMode.RestingWhenLocked), on(SchedulerStateCodec.decode(before)!!, t0 + 2 * hour))
+        assertEquals(listOf(LineMode.IntensiveWhenScreenOn), on(SchedulerStateCodec.decode(before)!!, t0 + 2 * hour))
+    }
+
+    /** A build before 2026-12-27 had other modes: its switches are dropped, and the rest of its save is read. */
+    @Test
+    fun a_save_of_an_older_build_loses_its_old_modes_and_nothing_else() {
+        val state = SchedulerState.empty().switch(LineMode.Inactivity, true, t0)
+        val old = listOf("noBreak", "notRestingWhenUnlocked", "lookingWhenLocked", "restingWhenLocked").joinToString(",") { """{"mode":"$it","on":true,"atMillis":$t0}""" }
+        val saved = SchedulerStateCodec.encode(state)
+        val before = saved.replace("\"modeSwitches\":[", "\"modeSwitches\":[$old,")
+        assertTrue(before != saved, "the field was found in the save")
+        assertEquals(state.modeSwitches, SchedulerStateCodec.decode(before)!!.modeSwitches)
     }
 
     @Test
     fun what_two_devices_switched_is_all_there() {
-        val base = SchedulerState.empty().switch(LineMode.NoBreak, true, t0)
-        val here = base.switch(LineMode.LookingWhenLocked, true, t0 + hour)
-        // (there, "no break" is taken back, and "resting when locked" switched off)
-        val there = r(base, SchedulerIntent.Undo).switch(LineMode.RestingWhenLocked, false, t0 + 2 * hour)
+        val base = SchedulerState.empty().switch(LineMode.ReadingABook, true, t0)
+        val here = base.switch(LineMode.LessIntensive, true, t0 + hour)
+        // (there, "reading a book" is taken back, and "intensive screen tasks when screen on" switched off)
+        val there = r(base, SchedulerIntent.Undo).switch(LineMode.IntensiveWhenScreenOn, false, t0 + 2 * hour)
         for ((a, b) in listOf(here to there, there to here)) {
             val merged = SnapshotMerge.mergeStates(base, a, b)
-            assertEquals(listOf(LineMode.RestingWhenLocked, LineMode.LookingWhenLocked), on(merged, t0 + hour))
-            assertEquals(listOf(LineMode.LookingWhenLocked), on(merged, t0 + 3 * hour))
+            assertEquals(listOf(LineMode.IntensiveWhenScreenOn, LineMode.LessIntensive), on(merged, t0 + hour))
+            assertEquals(listOf(LineMode.LessIntensive), on(merged, t0 + 3 * hour))
         }
     }
 
@@ -137,7 +147,7 @@ class LineModeSwitchTest {
             s.panels.filter(what).map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }.sortedBy { it.startEpochMillis }
         assertEquals(listOf(TaskTimeRange(t0 + hour, t0 + 2 * hour)), of(after) { it.restrictiveKind == PeriodKinds.INACTIVITY })
         assertEquals(listOf(TaskTimeRange(t0 - hour, t0 + hour), TaskTimeRange(t0 + 2 * hour, t0 + 3 * hour)), of(after) { it.taskId == work })
-        assertEquals(listOf(LineMode.RestingWhenLocked), on(after, t0 + 3 * hour))
+        assertEquals(listOf(LineMode.IntensiveWhenScreenOn), on(after, t0 + 3 * hour))
         now = t0 + 2 * hour + min
         val undone = r(after, SchedulerIntent.Undo)
         assertEquals(during.modeSwitches, undone.modeSwitches)
@@ -149,11 +159,22 @@ class LineModeSwitchTest {
 
     @Test
     fun each_mode_is_a_row_of_the_search_window_saying_where_it_stands() {
-        val state = SchedulerState.empty().switch(LineMode.NoBreak, true, t0)
+        val state = SchedulerState.empty().switch(LineMode.ReadingABook, true, t0)
         val rows = SearchDomain.results(state, setOf(SearchDomain.Kind.AppSetting), "mode").filterIsInstance<SearchDomain.ItemResult>()
         for (mode in LineMode.entries) {
             val row = rows.singleOrNull { it.name == "Mode \"${mode.title}\"" }
-            assertEquals(if (mode == LineMode.NoBreak || mode.onByDefault) "on" else "off", row?.detail, mode.title)
+            assertEquals(if (mode == LineMode.ReadingABook || mode.onByDefault) "on" else "off", row?.detail, mode.title)
         }
+    }
+
+    /** A stretch with every screen off is known by the account's pauses too: a break begun there is told at the return, whichever is read first. */
+    @Test
+    fun the_stretches_with_every_screen_off_are_among_what_the_modes_left() {
+        val off = org.example.project.scheduler.model.TaskTimeRange(100L, 200L)
+        val none = LineModes.switched(emptyList(), LineMode.IntensiveWhenScreenOn, false, 0L)
+        assertEquals(
+            listOf(org.example.project.scheduler.domain.BreakMachine.Rest(100L, 200L, org.example.project.scheduler.domain.ChipMode.NOTHING or org.example.project.scheduler.domain.ChipMode.LOCKED)),
+            LineModes.passed(none, listOf(off), 50L, 300L),
+        )
     }
 }

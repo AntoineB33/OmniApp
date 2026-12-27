@@ -87,7 +87,7 @@ class TimelineLevelsTest {
         assertEquals(listOf(h(10) to h(13)), back.spansOf(PeriodKinds.NO_SCREEN))
         val removed = SchedulerReducer.reduce(back, SchedulerIntent.RemoveTaskPanel(back.panels.single { it.taskId != null }.id))
         assertEquals(listOf(h(10) to h(14)), removed.spansOf(PeriodKinds.NO_SCREEN))
-        // (`calendar_requirements.md`: *"it actually doesn't remove B but places a period x"* — B alone is hidden, under x.)
+        // (`calendar requirements.md`: *"it actually doesn't remove B but places a period x"* — B alone is hidden, under x.)
         assertEquals(listOf(task.id), removed.hiddenPanels.map { it.id })
         // One unit each: Ctrl+Z walks the removal, then the drag back, back.
         val undone = SchedulerReducer.reduce(removed, SchedulerIntent.Undo)
@@ -114,7 +114,7 @@ class TimelineLevelsTest {
         val gone = SchedulerReducer.reduce(whole, SchedulerIntent.RemoveTaskPanel(whole.panels.single().id))
         assertEquals(listOf(task.id), gone.panels.filter { it.taskId != null }.map { it.id })
         assertEquals(listOf(h(10) to h(12)), gone.spansOfTask("A"))
-        // (`calendar_requirements.md`: the period removed leaves "x -> no B" over its stretch, which refuses no task.)
+        // (`calendar requirements.md`: the period removed leaves "x -> no B" over its stretch, which refuses no task.)
         assertEquals(listOf(h(9) to h(13)), gone.spansOf(PeriodKinds.noPeriodKind(PeriodKinds.INACTIVITY)))
     }
 
@@ -129,7 +129,7 @@ class TimelineLevelsTest {
         assertEquals(listOf(h(9) to h(12), h(12) to h(13)), after.spansOf(PeriodKinds.NO_SCREEN))
         assertTrue(after.panels.all(SchedulerDomain::isUserPlaced), "both are outlined as the user's")
         // The other period is whole underneath, but removing the edited one places "x -> no B" over 9h-12h
-        // (`calendar_requirements.md`), the newest edit: the other one stands only where x is not, 12h-13h.
+        // (`calendar requirements.md`), the newest edit: the other one stands only where x is not, 12h-13h.
         val gone = SchedulerReducer.reduce(after, SchedulerIntent.RemoveTaskPanel(edited.id))
         assertEquals(listOf(h(12) to h(13)), gone.spansOf(PeriodKinds.NO_SCREEN))
         assertEquals(listOf(h(9) to h(12)), gone.spansOf(PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN)))
@@ -202,7 +202,7 @@ class TimelineLevelsTest {
 
     @Test
     fun a_block_dragged_onto_one_placed_after_it_goes_over_it() {
-        // `docs/scheduler/scheduler_requirements.md`: "The line is computed from all the user's edits, kept in the order
+        // `docs/scheduler/scheduler requirements.md`: "The line is computed from all the user's edits, kept in the order
         // they were made … Where edits contradict each other … the newer one wins." A placed first, B placed after; A
         // dragged onto B is the newest edit, so A is shown and B hidden under it — and B is back once A leaves.
         val start = account().panel("A", h(14), h(15)).panel("B", h(10), h(12))

@@ -110,16 +110,17 @@ class UserJourneyTest {
         CalendarHorizonFixture.show(DAY)
         var s = account.state
         // The record of the breaks the line banked, stepped as the engine steps it (`SchedulerEngine.advanceBreaks`) and
-        // read by every re-plan: a pose the user took is on record, and bars the next one (default_scheduler_rules.md:
+        // read by every re-plan: a pose the user took is on record, and bars the next one (default constraints and optimization goals.md:
         // an hour after a 5min break). Without it a re-plan sees only the 5 minutes away, which bars nothing.
-        // It starts with one break of each kind at the first wake (`docs/scheduler/default_scheduler_rules.md` places none
+        // It starts with one break of each kind at the first wake (`docs/scheduler/default constraints and optimization goals.md` places none
         // without an earlier one to count from).
         var record: org.example.project.scheduler.domain.FrozenScreenBreaks? =
             org.example.project.anchoredRecord(T0 + 7 * HOUR, account.state.screenBreaks)
         var mode = DynamicPeriods.MODE_AT_SCREEN
         SchedulerReducer.frozenScreenBreaks = { record }
         fun stepBreaks() {
-            record = SchedulerDomain.stepScreenBreaks(s.screenBreaks, record, now, emptyList(), mode).record
+            val around = SchedulerDomain.breakEnvironment(s, now, now + HOUR, kotlinx.datetime.TimeZone.UTC, mode = mode, frozen = record)
+            record = SchedulerDomain.stepScreenBreaks(s.screenBreaks, record, now, around.periods, mode).record
         }
         now = T0 + 7 * HOUR // wakes up
         stepBreaks()
@@ -280,12 +281,8 @@ class UserJourneyTest {
 
         // --- 2. the eye rules, read off what was recorded on a screen.
         val screen = listOf("Applications", "Interview prep", "Spanish").flatMap { record(it) }
-        val (lookAway, lookAwayAt) = longestScreenBetweenRests(screen, 20_000L, from, until)
-        assertTrue(lookAway <= 20 * MIN + MIN, "${lookAway / MIN}min of screen without a 20s look-away from +${(lookAwayAt - T0) / MIN}min\n$report")
         val (pose5, pose5At) = longestScreenBetweenRests(screen, 5 * MIN, from, until)
         assertTrue(pose5 <= 60 * MIN + MIN, "${pose5 / MIN}min of screen without a 5-min pose from +${(pose5At - T0) / MIN}min\n$report")
-        val (pose15, pose15At) = longestScreenBetweenRests(screen, 15 * MIN, from, until)
-        assertTrue(pose15 <= 2 * HOUR + MIN, "${pose15 / MIN}min of screen without 15min away from +${(pose15At - T0) / MIN}min\n$report")
         // Not an empty case: the eyes rested 5 minutes or more many times a day, in a pose or — since the text of 2026-12-25 gives a
         // rest its break's place — while a task that does not need them ran.
         val rests = merged(screen).filter { it.startEpochMillis >= from }.zipWithNext { a, b -> b.startEpochMillis - a.endEpochMillis }.count { it in 5 * MIN until HOUR }

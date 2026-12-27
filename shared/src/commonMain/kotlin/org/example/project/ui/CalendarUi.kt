@@ -278,7 +278,7 @@ data class CalendarRecord(
      */
     val entryIds: List<String> = emptyList(),
     /**
-     * `docs/scheduler/calendar_requirements.md`: the categories the interval(s) of this block carry, by title
+     * `docs/scheduler/calendar requirements.md`: the categories the interval(s) of this block carry, by title
      * ([org.example.project.scheduler.model.TaskPanel.categoryIds]) — a label the hover bubble names.
      */
     val categories: List<String> = emptyList(),
@@ -401,7 +401,7 @@ data class PlacedRecord(
     /** PRD §8 same-task merge: every backing panel id of this (possibly merged) block. See [CalendarRecord.entryIds]. */
     val entryIds: List<String> = emptyList(),
     /**
-     * `docs/scheduler/calendar_requirements.md`: the categories the interval(s) of this block carry, by title
+     * `docs/scheduler/calendar requirements.md`: the categories the interval(s) of this block carry, by title
      * ([org.example.project.scheduler.model.TaskPanel.categoryIds]) — a label the hover bubble names.
      */
     val categories: List<String> = emptyList(),
@@ -463,7 +463,7 @@ data class PlacedRecord(
     /** ADR 0009: [endHour] follows the now-line on this day. See [startFollowsLine]. */
     val endFollowsLine: Boolean = false,
     /**
-     * `calendar_requirements.md` § *drag in the calendar* (the arrow's *"only move a part of it"*): this record is a PART
+     * `calendar requirements.md` § *drag in the calendar* (the arrow's *"only move a part of it"*): this record is a PART
      * of the interval it was cut from ([fullStartMillis]–[fullEndMillis] being the part), held to be moved alone — its
      * release leaves "x -> no A" where the part was and places the part as a block of its own ([calendarMoveOf]).
      */
@@ -1063,7 +1063,7 @@ private fun approxEq(a: Float, b: Float): Boolean = kotlin.math.abs(a - b) < 1e-
  * panel collapses back to one full-width slice. Pure, for unit testing independently of Compose. Keyed
  * by [calendarBlockKey].
  *
- * `docs/scheduler/calendar_requirements.md` § *width sharing*: where a percentage is stated
+ * `docs/scheduler/calendar requirements.md` § *width sharing*: where a percentage is stated
  * ([PlacedRecord.presence]), the block's width is that percentage; the ones with none share what is left. Blocks that
  * fit in 100 % together are side by side from the left; one that does not fit starts again from the left on the layer
  * above ([PanelSlice.layer]), the smaller over the bigger ([stackOrder]). Where it is cut so that what is under it
@@ -1107,7 +1107,7 @@ private class WidthPiece(val block: PlacedRecord, val x: Float, val width: Doubl
 private const val WIDTH_EPS = org.example.project.scheduler.domain.WidthShares.EPS
 
 /**
- * `calendar_requirements.md` § *width sharing*: *"the smaller one … is placed above the other one in the z axis"* — the
+ * `calendar requirements.md` § *width sharing*: *"the smaller one … is placed above the other one in the z axis"* — the
  * blocks from the lowest to the highest: the bigger percentage first, then the longer.
  */
 private val stackOrder: Comparator<PlacedRecord> =
@@ -1162,7 +1162,7 @@ internal fun piecesAbove(blocks: List<PlacedRecord>, layout: Map<String, List<Pa
 }
 
 /**
- * `calendar_requirements.md` § *width sharing*: a block placed above another starts *"below the title"* of the one under
+ * `calendar requirements.md` § *width sharing*: a block placed above another starts *"below the title"* of the one under
  * it and ends *"a bit before the end"* of it *"(or before if [it] is scheduled to end before)"*. **[layout] with every
  * block cut there**, [titleHours] being the height of the one under it's title and [tailHours] the bit of its end left
  * to see. Like the holes of a break ([layoutWithBreakHoles]) it is a drawing: the block keeps its bounds, and always
@@ -2186,8 +2186,8 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
         MenuControl.MuteAll -> switchRow(title ?: control.title, host.state.soundMuted, onChange = host.onSetSoundMuted)
         MenuControl.PopupsFarFromBottomRight ->
             switchRow(title ?: control.title, host.state.popupsFarFromBottomRight, onChange = host.onSetPopupsFarFromBottomRight)
-        MenuControl.ModeNoBreak, MenuControl.ModeNotRestingWhenUnlocked, MenuControl.ModeLookingWhenLocked,
-        MenuControl.ModeRestingWhenLocked, MenuControl.ModeInactivity,
+        MenuControl.ModeIntensiveWhenScreenOn, MenuControl.ModeReadingABook, MenuControl.ModeLessIntensiveWhenScreenOn,
+        MenuControl.ModeLessIntensive, MenuControl.ModeInactivity,
         -> control.mode?.let { mode ->
             switchRow(
                 title ?: control.title, org.example.project.scheduler.domain.LineModes.isOn(host.state.modeSwitches, mode),
@@ -2214,7 +2214,7 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
         // Sleep/Work toggle: "Sleep" when working (press it when going away), "Work" when sleeping.
         MenuControl.SleepWork ->
             MenuButton(label = title ?: if (host.sleeping) "Work" else "Sleep", active = host.sleeping, onClick = host.onToggleSleepWork)
-        // `docs/scheduler/scheduler_requirements.md`: "ping this time", which only places a "user action" at the current time.
+        // `docs/scheduler/scheduler requirements.md`: "ping this time", which only places a "user action" at the current time.
         MenuControl.Away ->
             MenuButton(
                 label = title ?: control.title, active = false, onClick = host.onPingThisTime,
@@ -3782,7 +3782,7 @@ internal fun historyEntryInfos(entry: FilteredHistoryEntry): List<HistoryInfo> =
                 HistoryInfo("Event", entry.entry.kind.label),
                 HistoryInfo("Time", formatHistoryTime(entry.entry.timeMillis)),
                 // The two parameters the returned rules are written against
-                // (`docs/scheduler/scheduler_requirements.md`): the same instruction list read at another position of
+                // (`docs/scheduler/scheduler requirements.md`): the same instruction list read at another position of
                 // the line, or at another mode, is a different schedule.
                 HistoryInfo("Now line", formatHistoryTime(entry.entry.nowMillis)),
                 HistoryInfo("Now-line mode", DynamicPeriods.modeLabel(entry.entry.tpMode)),
@@ -4705,7 +4705,7 @@ fun CalendarElementLocks(
 }
 
 /**
- * `docs/scheduler/scheduler_requirements.md`, user rule 2026-11-18: **`q`, the allocated resources quantity** — 0 spends nothing
+ * `docs/scheduler/scheduler requirements.md`, user rule 2026-11-18: **`q`, the allocated resources quantity** — 0 spends nothing
  * on the search (the fastest run, the least CPU), 1 every second the ten-second pace leaves each ten-minute step
  * ([org.example.project.scheduler.state.SchedulerState.planResources]). A number in [0, 1]; a text that is not one shows
  * the error state and writes nothing. It governs the NEXT step, never one already running.
@@ -4774,7 +4774,7 @@ private fun MinimumTimeWeightField(weight: Double, onChange: (Double) -> Unit, l
 }
 
 /**
- * **The user's rules** (`docs/scheduler/scheduler_requirements.md` R25–R49, `UserRules`): the set written in the formal
+ * **The user's rules** (`docs/scheduler/scheduler requirements.md` R25–R49, `UserRules`): the set written in the formal
  * syntax, edited as text and applied by its button — never while it is typed, since a half-written rule does not
  * parse. A set the app refuses is not applied: the notice says why, and the text stays as typed to be corrected.
  */
@@ -4820,7 +4820,7 @@ private class ScriptShown(state: org.example.project.scheduler.state.SchedulerSt
 }
 
 /**
- * **The generated script in force** (`docs/scheduler/scheduler_requirements.md`: *"The generated script is changed only when
+ * **The generated script in force** (`docs/scheduler/scheduler requirements.md`: *"The generated script is changed only when
  * the generator finds a new one or the user edits it"*), in the words of [org.example.project.scheduler.domain.ScriptInWords].
  * It follows the script and the chip until the user writes in it; what they changed of the text they were shown is then
  * done on the script in force, by its button. An edit the app refuses is not applied: the row it was made from says why,
@@ -6430,7 +6430,7 @@ private fun WeekView(
                     }
                 },
             )
-            // `calendar_requirements.md` § Drag in the calendar: the paused drag's message, where the pointer left it.
+            // `calendar requirements.md` § Drag in the calendar: the paused drag's message, where the pointer left it.
             val pausedDrag = LocalCalendarElementDrag.current
             pausedDrag.paused?.let { drag ->
                 PausedDragMessage(
@@ -7089,7 +7089,7 @@ private fun DayColumn(
         }
     }
     val currentReminderPlacements by rememberUpdatedState(reminderPlacements)
-    // `calendar_requirements.md` § drag in the calendar: what the press arbiter below reads, live like the rest.
+    // `calendar requirements.md` § drag in the calendar: what the press arbiter below reads, live like the rest.
     val currentDrawnPeriods by rememberUpdatedState(drawnPeriods)
     val currentSleepSegments by rememberUpdatedState(sleepSegments)
     // The height [record]'s title takes at its top, below the day's own date where it opens under it ([layoutWithStacks]).
@@ -7503,7 +7503,7 @@ private fun DayColumn(
                     }
                 }
             }
-            // `docs/scheduler/calendar_requirements.md` § drag in the calendar (user 2026-12-20): **the press arbiter.**
+            // `docs/scheduler/calendar requirements.md` § drag in the calendar (user 2026-12-20): **the press arbiter.**
             // A press asks what it could take hold of here — every bound and block under it ([dragEditsAt]) — before any
             // block's own gesture does, on the INITIAL pass. One thing (or one bound among blocks): it is dragged, and
             // where the block that would win the hit test is not that thing (a period's bound under a task panel), it is
@@ -7953,7 +7953,7 @@ private fun DayColumn(
             offset = heldMenuAt?.let { with(density) { DpOffset(it.x.toDp(), it.y.toDp()) } } ?: DpOffset.Zero,
             atPointer = true,
         )
-        // `calendar_requirements.md` § drag in the calendar: P, at the press that was ambiguous. Closed by a press outside
+        // `calendar requirements.md` § drag in the calendar: P, at the press that was ambiguous. Closed by a press outside
         // it, or Escape; what it said is in the drag already.
         val choice = dragChoice
         CalendarDragChoiceMenu(
@@ -8004,7 +8004,7 @@ private fun DayColumn(
         // input [overlapLayout] reads, so a cached answer can never be a stale one.
         // PRD §15 (user rule 2026-10-02): and a screen break cuts a HOLE in every task block it refuses —
         // in the drawing only ([layoutWithBreakHoles]), so the pieces are still one block to the hand.
-        // calendar_requirements.md § width sharing: and a block above another leaves its title and its end to see, which
+        // calendar requirements.md § width sharing: and a block above another leaves its title and its end to see, which
         // is a height of text — so it follows the zoom, where there is such a block at all ([panelLayout]).
         fun placed(records: List<PlacedRecord>) =
             panelLayout(records, screenBreakMarkers, refuses, hourHeight.value, { stackTitleHeight(it).value }, STACK_TAIL_DP.value)
@@ -8049,7 +8049,7 @@ private fun DayColumn(
             } else {
                 layout
             }
-        // calendar_requirements.md § Colors: the blocks as the background of what this column draws over them.
+        // calendar requirements.md § Colors: the blocks as the background of what this column draws over them.
         val backgrounds =
             if (previewActive) remember(liveRecords, liveLayout, taskColors) { TaskBackgrounds.of(liveRecords, liveLayout) { r -> r.taskId?.let { taskColors[it] } } }
             else remember(effRecords, layout, taskColors) { TaskBackgrounds.of(effRecords, layout) { r -> r.taskId?.let { taskColors[it] } } }
@@ -8546,7 +8546,7 @@ private fun DayColumn(
                             held = breakSegments.firstOrNull { it.records.singleOrNull()?.let(::calendarBlockKey) == key },
                             drag = periodDrag,
                             onDragChange = { periodDrag = it },
-                            // `docs/scheduler/calendar_requirements.md`: any block can be dragged, a break behind the
+                            // `docs/scheduler/calendar requirements.md`: any block can be dragged, a break behind the
                             // line or ahead of it — it becomes the user's period of its kind (`calendarMoveOf`). The
                             // break the line is in, or holds at itself, is the line's own.
                             movable = {
@@ -8681,7 +8681,7 @@ private fun DayColumn(
         // the hit test — it simply went under, while [CalendarBubbleSection.Kind] went on ranking it ABOVE
         // the break that was hiding it. That disagreement between the paint and the bubble is the whole bug,
         // and [CalendarOverlayLayer] is why it can only be fixed in one place now.
-        // `calendar_requirements.md` § *User actions on devices*: *"shown as little horizontal lines on the left border of
+        // `calendar requirements.md` § *User actions on devices*: *"shown as little horizontal lines on the left border of
         // the calendar column inside of it"* — one at each second the user acted on a device of the account
         // ([LocalAccountActions]), where this window shows them. Under the rings, the
         // chips and the tags, which stay the top-most. ONE node over the hours on screen, drawn in one pass and at most
@@ -8923,7 +8923,7 @@ private val DRAG_STICK_DP = 8.dp
 /** P closed by the very press that is on the calendar: that press still drags what P checked, if it comes this soon. */
 
 /**
- * `calendar_requirements.md` § *drag in the calendar*: **what a day column draws that the hand can hold, in its pixels** —
+ * `calendar requirements.md` § *drag in the calendar*: **what a day column draws that the hand can hold, in its pixels** —
  * every task panel by its slices (the break holes included, as drawn), every period box, the Sleep band; and the sides
  * between panels sharing the width ([weightHandles]). Read at a press only: never on a per-frame path.
  */
@@ -9561,7 +9561,7 @@ private fun panelBubbleSection(r: PlacedRecord, tz: TimeZone, times: String? = n
             r.inactivity -> CalendarBubbleSection.Kind.Inactivity
             else -> CalendarBubbleSection.Kind.Task
         }
-    // `calendar_requirements.md`: the categories this interval carries, under its times.
+    // `calendar requirements.md`: the categories this interval carries, under its times.
     val line = (times ?: placedTimeRange(r, tz)) + if (r.categories.isEmpty()) "" else "\n" + r.categories.joinToString(", ")
     return CalendarBubbleSection(kind, underHoverTitle(r), line, r.taskId)
 }
@@ -10126,7 +10126,7 @@ internal fun alarmBubbleSection(marker: PlacedRecord, tz: TimeZone): CalendarBub
 /**
  * PRD §8 calendar block — one interactive component for EVERY period (task record, scheduled "to do
  * now", or manual entry), drawn identically (same colour) with the same behaviour:
- *  - Press and drag → move (calendar_requirements.md § drag in the calendar, user 2026-12-20); committed once, on
+ *  - Press and drag → move (calendar requirements.md § drag in the calendar, user 2026-12-20); committed once, on
  *    release, via [onCommitBounds]. Where the press is ambiguous the day column opens P instead ([chooseDrag]).
  *    A second press released without a drag opens the editor.
  *  - Grab the top/bottom edge and drag → resize that edge, also committed via [onCommitBounds].
@@ -10173,7 +10173,7 @@ private fun CalendarPanelFace(
     val muted = record.noScreen || record.inactivity
     val hue = if (muted) CalColors.muted else taskColor ?: CalColors.event
     val onTask = taskColor != null && !muted
-    // calendar_requirements.md § width sharing: *"Every block has opacity 100%"* — the wash of a block its task gives no
+    // calendar requirements.md § width sharing: *"Every block has opacity 100%"* — the wash of a block its task gives no
     // colour is that colour ON the grid, opaque, so what it is drawn above does not show through it.
     val color = if (onTask) hue else hue.copy(alpha = 0.30f).compositeOver(MaterialTheme.colorScheme.background)
     CalendarBlockBody(
@@ -10358,7 +10358,7 @@ private fun CalendarBlock(
                             down.consume()
 
                             val secondPress = downUptime - lastTapUptime <= doubleTapWindowMs
-                            // calendar_requirements.md § drag in the calendar (user 2026-12-20): *"they can left-click the block and drag it while
+                            // calendar requirements.md § drag in the calendar (user 2026-12-20): *"they can left-click the block and drag it while
                             // keeping the mouse click pressed"* — a plain press-and-drag moves it (the double click it needed is gone); a second
                             // press released without a drag still opens its editor.
                             val mayDrag = true
@@ -10622,7 +10622,7 @@ private fun PeriodSegmentMarking(
 /**
  * PRD §8, user rule 2026-10-07 (*"Any block can be dragged"*): **the ONE gesture that moves or resizes a period-like
  * block** — a period's box, the Sleep band, a screen break's band. A move is a press held and dragged
- * (`calendar_requirements.md`, 2026-12-20); a resize starts at the first press on a grab strip, where the block is [resizable]. The held block is
+ * (`calendar requirements.md`, 2026-12-20); a resize starts at the first press on a grab strip, where the block is [resizable]. The held block is
  * reported through [onDragChange] (the column draws it where the hand has it, cut where the line leaves it, the
  * blocks it refuses retracted under it) and the release goes through [onCommitBounds], the blocks' one funnel.
  * Everything it reads is read live — the gesture outlives a zoom — and [enabled] is asked at each press.
@@ -10668,7 +10668,7 @@ private fun Modifier.periodBoxGesture(
             onResizingEdge(edge?.let(::panelResizeEdgeOf))
             down.consume()
             val secondPress = down.uptimeMillis - lastTapUptime <= doubleTapWindowMs
-            // calendar_requirements.md § drag in the calendar (user 2026-12-20): *"they can left-click the block and drag it while
+            // calendar requirements.md § drag in the calendar (user 2026-12-20): *"they can left-click the block and drag it while
             // keeping the mouse click pressed"* — a plain press-and-drag moves it (the double click it needed is gone); a second
             // press released without a drag still opens its editor.
             val mayDrag = true
@@ -10859,7 +10859,7 @@ private fun CalendarBlockBody(
     decor: PanelDecorPlacement? = null,
 ) {
     val shape = RoundedCornerShape(3.dp)
-    // User rule 2026-10-01, and calendar_requirements.md § width sharing: painted OPAQUE in [color].
+    // User rule 2026-10-01, and calendar requirements.md § width sharing: painted OPAQUE in [color].
     // Every block this draws is a TASK PANEL — it occupies the timeline, so it is tinted. A restrictive period
     // does not and is not: it never reaches this composable at all, being drawn by [PeriodSegmentMarking] as a
     // full-width box with a marking, an outline and no fill.
@@ -11132,7 +11132,7 @@ fun ManualEntryEditWindow(
      * where the README's "for each kind" lives.
      */
     noScreenResilienceForTaskId: (TaskId) -> Double? = { null },
-    /** `docs/scheduler/scheduler_requirements.md`: how often the block recurs, in days (0: it happens once) — [RepeatEveryField]. */
+    /** `docs/scheduler/scheduler requirements.md`: how often the block recurs, in days (0: it happens once) — [RepeatEveryField]. */
     initialRepeatDays: Int = 0,
     /** The pattern's exceptions, said under the field that states it ([PatternExceptionsNote]). */
     repeatExceptions: List<org.example.project.scheduler.domain.PatternExceptions.Entry> = emptyList(),

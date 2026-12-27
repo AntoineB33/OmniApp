@@ -24,7 +24,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import org.example.project.ui.GeneralMdMarks
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *Lock calendar window* (anomaly 2026-12-22: *"I click on the calendar and
+ * `docs/scheduler/calendar requirements.md` § *Lock calendar window* (anomaly 2026-12-22: *"I click on the calendar and
  * press space, but it doesn't lock to now..."*): on the real [App], the Calendar button's window scrolled away from the
  * now-line comes back to it on Space — after a click on the calendar, after one on a row of the window — and not while its
  * search bar is typed in.

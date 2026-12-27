@@ -45,10 +45,10 @@ import org.example.project.scheduler.ruleline.straightQuotes
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **The user's rules** (`docs/scheduler/scheduler_requirements.md` R25–R49, R53–R61, R64, R66, R71;
- * `default_scheduler_rules.md`'s `given: TreeRules, rules`; user 2026-12-07: *"Any rule in syntax"*).
+ * **The user's rules** (`docs/scheduler/scheduler requirements.md` R25–R49, R53–R61, R64, R66, R71;
+ * `default constraints and optimization goals.md`'s `given: TreeRules, rules`; user 2026-12-07: *"Any rule in syntax"*).
  *
- * `consequences.md` C32: the default rules stay on their fast hand-written engine ([BreakMachine], the fill), and the
+ * The default rules stay on their fast hand-written engine ([BreakMachine], the fill), and the
  * rules the user writes run on the formal one (`ruleline/Timed.kt`), unoptimized. This is the one bridge between the
  * two:
  *
@@ -75,6 +75,9 @@ object UserRules {
             "5min break" to PeriodKinds.BREAK_5MIN,
             "15min break" to PeriodKinds.BREAK_15MIN,
             "1h before bed" to PeriodKinds.BEFORE_BED,
+            // (as the default constraints name them since 2026-12-27: what is shown; those above are still read)
+            "away from screen and moving" to PeriodKinds.BREAK_5MIN,
+            "relaxing without screen" to PeriodKinds.BEFORE_BED,
             "not on computer" to PeriodKinds.NOT_ON_A_COMPUTER,
             "not on phone" to PeriodKinds.NOT_ON_A_PHONE,
         )
@@ -110,30 +113,38 @@ object UserRules {
     /**
      * [text] in the names of the app's line. `docs/scheduler/`'s **"exhausting the eyes"** is there wherever its period is
      * not ([PeriodKinds.NO_SCREEN], the app's name for `no "exhausting the eyes"`): `task A >0% → "exhausting the eyes"` is
-     * `"A" → no "no screen"`.
+     * `"A" → no "no screen"`. And in those of now, for a rule written with those of before ([FORMER_NAMES]).
      */
     private fun spelled(text: String): String {
-        val plain = straightQuotes(text)
-        if (EYES !in plain) return plain
+        var plain = straightQuotes(text)
+        for ((old, name) in FORMER_NAMES) if ("\"$old\"" in plain) plain = plain.replace("\"$old\"", "\"$name\"")
+        for (eyes in EYES) {
+            if ("\"$eyes\"" !in plain) continue
+            plain = plain
+                .replace(Regex("\\bno\\s+\"$eyes\"|\"$eyes\"\\s*0\\s*%"), "\"${PeriodKinds.NO_SCREEN}\"")
+                .replace(Regex("\"$eyes\"(\\s*(100\\s*%|>\\s*0\\s*%))?"), "(no \"${PeriodKinds.NO_SCREEN}\")")
+        }
         return plain
-            .replace(Regex("\\bno\\s+\"$EYES\"|\"$EYES\"\\s*0\\s*%"), "\"${PeriodKinds.NO_SCREEN}\"")
-            .replace(Regex("\"$EYES\"(\\s*(100\\s*%|>\\s*0\\s*%))?"), "(no \"${PeriodKinds.NO_SCREEN}\")")
     }
 
-    private const val EYES = "exhausting the eyes"
+    /** What the default constraints renamed on 2026-12-27; the 15min break went into the one there is. */
+    private val FORMER_NAMES = listOf("5min break" to "away from screen and moving", "15min break" to "away from screen and moving", "1h before bed" to "relaxing without screen")
+
+    /** What the user's documents call it: "exhausting the eyes" until 2026-12-27, "intensive screen tasks" since. */
+    private val EYES = listOf("exhausting the eyes", "intensive screen tasks")
 
     /** The modes the devices report, as a rule names them: one of the account is unlocked, or none is. */
     private const val UNLOCKED = "1"
     private const val LOCKED = "rest"
     private val DEVICES = listOf(UNLOCKED, LOCKED)
 
-    /** What `default_scheduler_rules_english.md` puts where a device of the account is unlocked. */
+    /** What `default constraints and optimization goals.md` puts where a device of the account is unlocked. */
     private val DEVICE_ELEMENTS = listOf("computer", "phone")
 
     /** What a rule may call a mode: those, and the user's own ([LineMode]). (Being in a break is none: a rule names the break.) */
     private val MODE_NAMES: Map<String, String> =
         LineMode.entries.associate { it.title to it.title } +
-            mapOf("unlocked so not resting" to LineMode.NotRestingWhenUnlocked.title, UNLOCKED to UNLOCKED, LOCKED to LOCKED, "${ChipMode.RESTING}" to LOCKED)
+            mapOf("unlocked so not resting" to LineMode.IntensiveWhenScreenOn.title, UNLOCKED to UNLOCKED, LOCKED to LOCKED, "${ChipMode.RESTING}" to LOCKED)
 
     /** The modes [rules] name. */
     private fun modesNamed(rules: TimedRules): List<String> = rules.modeRules.mapNotNull { it.mode }.map { MODE_NAMES[it] ?: it }.distinct()
@@ -206,7 +217,7 @@ object UserRules {
 
     private var parsed: Pair<String, TimedRules>? = null
 
-    /** What only `docs/scheduler/default_scheduler_rules.md` says, and defines at its head: no word of the syntax the user writes in. */
+    /** What only `docs/scheduler/default constraints and optimization goals.md` says, and defines at its head: no word of the syntax the user writes in. */
     private val DEFAULT_RULES_WORDS = Regex("""\b(allowed|ignoring|in\s+turn)\b""")
 
     private fun parse(formal: String): TimedRules =
@@ -431,8 +442,8 @@ object UserRules {
         private companion object {
             val NOTHING: List<Set<String>> = listOf(emptySet())
 
-            /** *"task A >0% → "exhausting the eyes""* and *""Inactivity" is where there is no task"* hold wherever a rule of the user's puts a task. */
-            val NEVER_LIFTED = setOf(PeriodKinds.NO_SCREEN, PeriodKinds.INACTIVITY)
+            /** What a break refuses, *""inactivity" → no task"* and *""sleep" → no task"* hold wherever a rule of the user's puts a task. */
+            val NEVER_LIFTED = setOf(PeriodKinds.NO_SCREEN, PeriodKinds.INACTIVITY, PeriodKinds.SLEEP)
         }
     }
 
@@ -1372,7 +1383,7 @@ object UserRules {
             }
             for ((name, where) in byRuns) for ((a, b) in on(where - required.where(name) - all(given[name]))) brought += RestrictivePeriod(a, b, kindOfElement(state, name)!!, name)
             for (name in refused.map { it.kind }.distinct()) {
-                // `no "B"`: the same period a removal leaves (`calendar_requirements.md`), refusing B alone.
+                // `no "B"`: the same period a removal leaves (`calendar requirements.md`), refusing B alone.
                 val kinds = kindOfElement(state, name)?.let { listOf(PeriodKinds.noPeriodKind(it)) } ?: tasks.of[name].orEmpty().map(PeriodKinds::noTaskKind)
                 for ((a, b) in on(refused.where(name))) for (k in kinds) periods += RestrictivePeriod(a, b, k, "no $name")
             }
@@ -1482,14 +1493,20 @@ object UserRules {
         /** Where they are in it. */
         fun before(cause: Break?, ask: Asked): IntervalSet = first(cause, ask).fold(IntervalSet.EMPTY) { a, b -> a or (b.on and ask.where) }
 
-        /** Where the break [firm] is asked because of cannot begin: from there on, until what keeps out of the line what it asks is passed ([Asks.endOf]). */
+        /**
+         * Where the break [firm] is asked because of cannot begin: around there, from where what it asks meets what keeps it out of the line
+         * ([Asks.startOf]) until that is passed ([Asks.endOf]). Both ways: a break that cannot be where it is due comes sooner.
+         */
         fun unfit(firm: Asks.Firm, asks: Asks): Break? {
             val cause = firm.cause ?: return null
             val first = first(cause, firm.ask)
             val lost = lengthMillis(firm.lost) > 0L
             if (!lost && first.isEmpty()) return null
             val passed = listOfNotNull(if (lost) asks.endOf(firm) else null, first.maxOfOrNull { it.hi }).max()
-            return Break(cause.kind, cause.lo, if (passed.isFinite) cause.lo + (passed - (firm.ask.where or firm.lost).inf()) else Pos.INF)
+            val whole = firm.ask.where or firm.lost
+            val met = listOfNotNull(if (lost) asks.startOf(firm) else null, first.minOfOrNull { it.lo }).min()
+            val from = if (met.isFinite && whole.sup().isFinite) minOf(cause.lo, cause.lo - (whole.sup() - met) + Pos.EPS) else cause.lo
+            return Break(cause.kind, from, if (passed.isFinite) cause.lo + (passed - whole.inf()) else Pos.INF)
         }
     }
 
@@ -1646,6 +1663,15 @@ object UserRules {
             val beyond = IntervalSet.of(Interval.of(last, line.until, true, false))
             val more = firm.ask.let { outOfReach(Asked(it.label, it.kind, it.value, beyond, beyond and line.keptOut(it.kind, it.value), it.by, it.place)) }
             return (more.intervals.firstOrNull { it.lo <= last + Pos.EPS }?.hi ?: last) + Pos.EPS
+        }
+
+        /** Where what keeps out the first of what [firm] asks begins, before the start of it too. */
+        fun startOf(firm: Firm): Pos {
+            val first = firm.lost.inf()
+            if (!first.isFinite || first > firm.ask.where.inf() && !firm.ask.where.isEmpty || first <= Pos.ZERO) return first
+            val before = IntervalSet.of(Interval.of(Pos.ZERO, first, true, false))
+            val more = firm.ask.let { outOfReach(Asked(it.label, it.kind, it.value, before, before and line.keptOut(it.kind, it.value), it.by, it.place)) }
+            return more.intervals.lastOrNull { it.hi + Pos.EPS >= first }?.lo ?: first
         }
 
         private val planned by lazy { SchedulerDomain.schedulableLeaves(tasks.state) }
@@ -1876,7 +1902,7 @@ object UserRules {
         }
 
         /**
-         * The breaks are placed by the stretches without "exhausting the eyes" (`default_scheduler_rules_english.md`), so by
+         * The breaks are placed by the stretches without "exhausting the eyes" (`default constraints and optimization goals.md`), so by
          * those a run of the plan brings (`"Read" → "no screen"`): where such a run moved, they would, and it with them. It
          * stays where it is too — but where it pulls a break back onto itself ([pulledBack]: the break's start, its end and
          * when it was due), which leaves it no room and the break no reason to be there: it is not there until the break is due.

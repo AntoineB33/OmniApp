@@ -20,7 +20,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"If the generator is called to run again while it is already running, the
+ * `docs/scheduler/scheduler requirements.md`: *"If the generator is called to run again while it is already running, the
  * previous run is cancelled and the new one starts"* — and the rules another device published, taken in, replace this
  * device's run. A fill already inside its reduction when that happens must not land over them: it finishes on its
  * thread, loses the compare-and-set to the adopted plan, and the view model reduces the same intent again — on the

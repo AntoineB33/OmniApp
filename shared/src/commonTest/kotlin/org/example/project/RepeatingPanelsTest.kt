@@ -221,7 +221,7 @@ class RepeatingPanelsTest {
             ).panels.single { it.id == "panel/0" }
         assertNull(once.repeat)
         // Deleting an occurrence is a removal exception: that one is gone, the pattern and every other one stay
-        // (user rule 2026-10-10), the first as any other. `calendar_requirements.md`: under the hood nothing is removed, a period
+        // (user rule 2026-10-10), the first as any other. `calendar requirements.md`: under the hood nothing is removed, a period
         // "x -> no B" stands over it — so it is back if that goes, and the pattern itself is not touched.
         val tz = TimeZone.currentSystemDefault()
         fun gone(state: SchedulerState): Set<Long> {

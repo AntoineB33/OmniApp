@@ -20,7 +20,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`, on the user's edits and the rules they wrote:
+ * `docs/scheduler/scheduler requirements.md`, on the user's edits and the rules they wrote:
  *
  * - *"Where edits contradict each other, **directly or through the rules**, the newer one wins. An older edit gives way
  *   only where, and as long as, it contradicts newer ones: when that contradiction disappears, it applies again."*

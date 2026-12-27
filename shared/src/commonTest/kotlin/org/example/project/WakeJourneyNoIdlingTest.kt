@@ -20,10 +20,10 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"If the program was put to sleep, when it wakes up, the chip is at the position it
+ * `docs/scheduler/scheduler requirements.md`: *"If the program was put to sleep, when it wakes up, the chip is at the position it
  * would have been if it had moved continuously while the program was asleep."*
  *
- * So the line walks the sleep in the mode it was in: by default "resting when locked" (`default_scheduler_rules_english.md`,
+ * So the line walks the sleep in the mode it was in: by default "resting when locked" (`default constraints and optimization goals.md`,
  * 2026-12-25), where nothing needs the eyes and the breaks due are taken. What needs no screen is done there. Nothing is searched on
  * the way, the instantaneous scheduler alone says who; the landing runs the generator.
  */
@@ -67,7 +67,7 @@ class WakeJourneyNoIdlingTest {
                 scope = CoroutineScope(Dispatchers.Unconfined),
                 screenActive = { true },
                 speak = {},
-                // One break of each kind ending where the sleep starts: what the rules count the next ones from.
+                // A break ending where the sleep starts: what the rules count the next ones from.
                 frozenBreakStore = object : org.example.project.scheduler.persistence.FrozenScreenBreakStore {
                     override fun loadFrozenScreenBreaks() = anchoredRecord(sleepStart)
                     override fun saveFrozenScreenBreaks(
@@ -102,12 +102,13 @@ class WakeJourneyNoIdlingTest {
         val st = vm.state.value
         val walk = st.tasks.values.single { it.title == "Walk" }
         val screen = st.tasks.values.single { it.title == "Screen" }
-        assertEquals(setOf(DynamicPeriods.LABEL_20S), engine.frozenBreaks.value!!.breaks.filter { it.startMillis > sleepStart && it.startMillis < NOW }.map { it.label }.toSet(), "the eyes rested all along: no longer break is due")
-        // What needs no eyes is done all along, what needs them is not.
-        assertEquals(emptyList(), screen.record.filter { it.endEpochMillis > sleepStart }, "what needs the eyes is not recorded")
-        val worked = SchedulerDomain.intersectRegions(walk.record, listOf(TaskTimeRange(sleepStart, NOW)))
-        assertEquals(listOf(TaskTimeRange(sleepStart, NOW)), SchedulerDomain.mergeOccupied(worked), "the sleep is walked")
+        assertEquals(setOf(DynamicPeriods.LABEL_5MIN), engine.frozenBreaks.value!!.breaks.filter { it.startMillis > sleepStart && it.startMillis < NOW }.map { it.label }.toSet(), "the plan carries on with every screen off, its breaks too")
+        // The plan is done all along: the one or the other, the one that needs no screen in the breaks.
+        val worked = SchedulerDomain.intersectRegions(SchedulerDomain.mergeOccupied(walk.record + screen.record), listOf(TaskTimeRange(sleepStart, NOW)))
+        assertEquals(listOf(TaskTimeRange(sleepStart, NOW)), worked, "the sleep is walked")
+        val breaks = engine.frozenBreaks.value!!.breaks.filter { it.startMillis >= sleepStart && it.endMillis <= NOW }.map { TaskTimeRange(it.startMillis, it.endMillis) }
+        assertEquals(emptyList(), SchedulerDomain.intersectRegions(SchedulerDomain.mergeOccupied(screen.record), breaks), "what needs a screen is in none")
         // …and the line lands at the screen.
-        assertTrue(engine.tpModeNow(NOW + MIN) == DynamicPeriods.MODE_AT_SCREEN, "${engine.frozenBreaks.value?.machine} ${engine.frozenBreaks.value?.breaks?.filter { it.startMillis >= NOW - 31 * HOUR }}")
+        assertTrue(engine.tpModeNow(NOW + MIN) == org.example.project.scheduler.domain.ChipMode.INTENSIVE, "${engine.frozenBreaks.value?.machine} ${engine.frozenBreaks.value?.breaks?.filter { it.startMillis >= NOW - 31 * HOUR }}")
     }
 }

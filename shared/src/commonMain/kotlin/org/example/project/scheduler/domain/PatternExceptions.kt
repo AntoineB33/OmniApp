@@ -109,7 +109,7 @@ object PatternExceptions {
     }
 
     /**
-     * The occurrences the user removed (`docs/scheduler/calendar_requirements.md`: a removal places a period "x -> no B"), by
+     * The occurrences the user removed (`docs/scheduler/calendar requirements.md`: a removal places a period "x -> no B"), by
      * their id: the nights and the periods before bed whose period x stands over all of them still, and the occurrences of what
      * repeats nothing shows of any more, one x of theirs at least being there.
      */

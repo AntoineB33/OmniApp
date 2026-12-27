@@ -163,32 +163,4 @@ class FrozenScreenBreaksTest {
         assertTrue(planned.isNotEmpty())
         assertEquals(planned, drawn, "the calendar draws the breaks the plan was built around")
     }
-
-    @Test
-    fun a_look_away_being_conducted_absorbs_the_one_falling_due_inside_it() {
-        // PRD §15 "Look away now": a look-away falling due while the conducted one runs joins it (the chain rule), and the
-        // next is barred for twenty minutes after it.
-        val t0 = 100 * DAY + 9 * HOUR
-        var frozen: FrozenScreenBreaks? = anchoredRecord(t0, breaks)
-        var now = t0
-        while (now < t0 + 20 * MIN - 10 * SEC) {
-            frozen = step(frozen, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
-            now += 5 * SEC
-        }
-        val press = now
-        val conducted = SchedulerDomain.conductScreenBreak(breaks, frozen, press, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
-        assertTrue(conducted.events.any { it is BreakMachine.Event.Started && it.conducted })
-        frozen = conducted.record
-        now += 5 * SEC
-        while (now <= t0 + 2 * HOUR) {
-            frozen = step(frozen, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
-            now += 5 * SEC
-        }
-        val banked = assertNotNull(frozen).breaks.filter { it.label == DynamicPeriods.LABEL_20S }
-        assertTrue(banked.none { it.startMillis < press + 20 * SEC && it.endMillis > press }, "no look-away banked over the conducted one")
-        assertTrue(
-            banked.none { it.startMillis >= press + 20 * SEC && it.startMillis < press + 20 * SEC + 20 * MIN },
-            "the conducted break bars the next look-away for twenty minutes: ${banked.map { (it.startMillis - press) / SEC }}",
-        )
-    }
 }

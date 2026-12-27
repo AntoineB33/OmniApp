@@ -45,6 +45,7 @@ import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.WellKnownIds
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerState
+import org.example.project.scheduler.state.planQ
 import org.example.project.scheduler.state.defaultSubtreeIsEmpty
 
 /**
@@ -1577,6 +1578,19 @@ object SearchDomain {
          */
         val categoryTree: Boolean = false,
         /**
+         * `docs/general/window_row.md` § *Tree navigation* (*"If the user wants another order, they can change it in the search
+         * configuration"*, [Setting.CategoryOrder]): **the categories of [categoryTree] one under the other in this order**, by
+         * [ElementTree.categoryKey], the highest first. Those not in it are where the app puts them.
+         */
+        val categoryOrder: List<String> = emptyList(),
+        /**
+         * The same section (*"expanding can display the sub-list under the row with an offset to the right, or show them in a pop-up
+         * window"*, [Setting.ExpandInPopup]): **a row's arrow opens its sub-list in a pop-up window** ([expandedPopupConfig]).
+         */
+        val expandInPopup: Boolean = false,
+        /** What such a pop-up of a tree's row lists: the rows under that one ([NavigationTree.rowsOf]). Of a pop-up alone, never stored. */
+        val treeRoot: String? = null,
+        /**
          * User rule 2026-11-12, a search configuration ([Setting.SearchSortsOnly]): **the section's search bar sorts,
          * and hides nothing** — the behaviour of 2026-10-11 ([sortedByActionSearch]: the groups never filtered, the
          * actions sorted inside them, the list back to its top). Off: it filters as a search does — an action listed
@@ -1632,7 +1646,7 @@ object SearchDomain {
          */
         val rightClickChecksAlone: Boolean = false,
         /**
-         * `docs/scheduler/calendar_requirements.md` § *drag in the calendar* (user 2026-12-20, [Setting.UserDragOnCalendarOption]):
+         * `docs/scheduler/calendar requirements.md` § *drag in the calendar* (user 2026-12-20, [Setting.UserDragOnCalendarOption]):
          * *"The search configuration of P enables the display mode 'user drag on calendar option', so each row has a check
          * box and an arrow."* — the display mode of the list of what a press on the calendar could drag: each row wears the
          * box that checks it and the arrow whose pop-up says more about it. On in P's own context ([ContextDomain]).
@@ -1880,6 +1894,8 @@ object SearchDomain {
                     showExpandedChildren = showExpandedChildren,
                     navigationTree = navigationTree,
                     categoryTree = categoryTree,
+                    categoryOrder = categoryOrder,
+                    expandInPopup = expandInPopup,
                     actionSearchSortsOnly = actionSearchSortsOnly,
                     menuCustomizing = menuCustomizing,
                     arranged = arranged,
@@ -2099,6 +2115,8 @@ object SearchDomain {
                     // Absent (stored before 2026-11-27): what the window's context gives ([CONFIGURATION_TREE_CONTEXT]: on).
                     navigationTree = stored.navigationTree ?: stored.context?.let { windowContextDefaults[it]?.navigationTree } ?: false,
                     categoryTree = stored.categoryTree,
+                    categoryOrder = stored.categoryOrder,
+                    expandInPopup = stored.expandInPopup,
                     actionSearchSortsOnly = stored.actionSearchSortsOnly,
                     menuCustomizing = stored.menuCustomizing,
                     arranged = stored.arranged,
@@ -3423,6 +3441,10 @@ object SearchDomain {
         NavigationTree(null, "Tree to navigate"),
         /** User 2026-12-22: the rows laid out by their categories, in place of parents and children ([Config.categoryTree]). */
         CategoryTree(null, "Tree by categories"),
+        /** User 2026-12-27: the order of that tree's categories ([Config.categoryOrder]). */
+        CategoryOrder(null, "Order of the categories"),
+        /** User 2026-12-27: where a row's arrow shows its sub-list ([Config.expandInPopup]). */
+        ExpandInPopup(null, "Expand in a pop-up window"),
         /** User rule 2026-11-12: the search bar sorts and hides nothing ([Config.actionSearchSortsOnly]). */
         SearchSortsOnly(null, "Search sorts, hides nothing"),
         /**
@@ -3569,7 +3591,7 @@ object SearchDomain {
         when {
             setting.sorts || setting == Setting.SearchSortsOnly -> SettingRole.Sort
             setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.ShowExpandedChildren ||
-                setting == Setting.NavigationTree || setting == Setting.CategoryTree -> SettingRole.Children
+                setting == Setting.NavigationTree || setting == Setting.CategoryTree || setting == Setting.CategoryOrder || setting == Setting.ExpandInPopup -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.UserDragOnCalendarOption || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
@@ -3621,6 +3643,7 @@ object SearchDomain {
             Setting.Size -> config.size
             Setting.RowLayout -> config.rowLayout
             Setting.ShowExpandedChildren -> config.showExpandedChildren
+            Setting.CategoryOrder -> config.categoryOrder
             Setting.RowText -> config.rowText
             Setting.PinnedRows -> config.pinned
             Setting.PinWhen -> config.pinWhen
@@ -3659,6 +3682,8 @@ object SearchDomain {
             Setting.ShowExpandedChildren.takeIf { config.showExpandedChildren },
             Setting.NavigationTree.takeIf { config.navigationTree },
             Setting.CategoryTree.takeIf { config.categoryTree },
+            Setting.CategoryOrder.takeIf { config.categoryOrder.isNotEmpty() },
+            Setting.ExpandInPopup.takeIf { config.expandInPopup },
             Setting.SearchSortsOnly.takeIf { !config.actionSearchSortsOnly },
             Setting.MenuCustomizing.takeIf { config.menuCustomizing },
             Setting.DropButtons.takeIf { config.dropButtons },
@@ -4083,7 +4108,7 @@ object SearchDomain {
             ),
             node(
                 "order", "Order", "The order of the rows: of every row, and by hand.",
-                Setting.SortResults, Setting.SearchSortsOnly, Setting.InvolvementOf, Setting.MenuCustomizing, Setting.Entries,
+                Setting.SortResults, Setting.SearchSortsOnly, Setting.InvolvementOf, Setting.CategoryOrder, Setting.MenuCustomizing, Setting.Entries,
             ),
             node(
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
@@ -4092,7 +4117,7 @@ object SearchDomain {
                 Setting.GroupByAddedElements, Setting.PinWhen, Setting.BarInEditMode, Setting.CheckBoxes, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
-                    Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.UserDragOnCalendarOption, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
+                    Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.UserDragOnCalendarOption, Setting.ButtonFollowsExpansion, Setting.ExpandInPopup, Setting.Entries, Setting.CompletionList,
                 ),
             ),
             node(
@@ -4576,6 +4601,10 @@ object SearchDomain {
                 "The rows laid out by their categories instead of by parents and children: a category opens on what is in it and " +
                     "on the categories under it. Each element is there once, in all the categories above it, with as few category " +
                     "rows as possible, so a category may stand at several places. While the bar holds text, every row flat."
+            Setting.CategoryOrder ->
+                "In \"Tree by categories\", the categories one under the other in this order: the shape, then the color, then the " +
+                    "size. Those not in it, and every one while it is empty, are where the app puts them to have as few category rows as possible."
+            Setting.ExpandInPopup -> "A row's arrow shows what is under it in a pop-up window. Off: under the row, shifted to the right."
             Setting.SearchSortsOnly -> "The actions section's bar sorts the actions and hides none."
             Setting.MenuCustomizing -> "A press selects a row and activates nothing; a held press drags the selected rows into the order kept."
             Setting.DropButtons -> "A button on every element to drop it from the list."
@@ -5039,6 +5068,9 @@ object SearchDomain {
         val navigationTree: Boolean? = null,
         /** New 2026-12-22: absent = off ([Config.categoryTree]). */
         val categoryTree: Boolean = false,
+        /** New 2026-12-27: absent = the app's order, and the sub-lists under their rows ([Config.categoryOrder], [Config.expandInPopup]). */
+        val categoryOrder: List<String> = emptyList(),
+        val expandInPopup: Boolean = false,
         val actionSearchSortsOnly: Boolean = true,
         val menuCustomizing: Boolean = false,
         /** New 2026-11-14: absent = no order dragged ([Config.arranged]). */
@@ -6574,11 +6606,11 @@ object SearchDomain {
          * ([AddedAction.DefaultSubtreeTree]).
          */
         DefaultSubtree("Default sub-tree"),
-        // The user's modes (`docs/scheduler/default_scheduler_rules_english.md`), each a switch.
-        ModeNoBreak("Mode \"no break\"", LineMode.NoBreak),
-        ModeNotRestingWhenUnlocked("Mode \"not resting when unlocked\"", LineMode.NotRestingWhenUnlocked),
-        ModeLookingWhenLocked("Mode \"looking 20 feet away when locked\"", LineMode.LookingWhenLocked),
-        ModeRestingWhenLocked("Mode \"resting when locked\"", LineMode.RestingWhenLocked),
+        // The user's modes (`docs/scheduler/default constraints and optimization goals.md`), each a switch.
+        ModeIntensiveWhenScreenOn("Mode \"intensive screen tasks when screen on\"", LineMode.IntensiveWhenScreenOn),
+        ModeReadingABook("Mode \"reading a book\"", LineMode.ReadingABook),
+        ModeLessIntensiveWhenScreenOn("Mode \"less intensive screen tasks when screen on\"", LineMode.LessIntensiveWhenScreenOn),
+        ModeLessIntensive("Mode \"less intensive screen tasks\"", LineMode.LessIntensive),
         ModeInactivity("Mode \"inactivity\"", LineMode.Inactivity),
     }
 
@@ -6605,10 +6637,10 @@ object SearchDomain {
             AddedAction.MemoryLimitsControl to AppSettingEntry.MemoryLimits,
             AddedAction.ServerControl to AppSettingEntry.Server,
             AddedAction.PopupsFarFromBottomRightControl to AppSettingEntry.PopupsFarFromBottomRight,
-            AddedAction.ModeNoBreakControl to AppSettingEntry.ModeNoBreak,
-            AddedAction.ModeNotRestingWhenUnlockedControl to AppSettingEntry.ModeNotRestingWhenUnlocked,
-            AddedAction.ModeLookingWhenLockedControl to AppSettingEntry.ModeLookingWhenLocked,
-            AddedAction.ModeRestingWhenLockedControl to AppSettingEntry.ModeRestingWhenLocked,
+            AddedAction.ModeIntensiveWhenScreenOnControl to AppSettingEntry.ModeIntensiveWhenScreenOn,
+            AddedAction.ModeReadingABookControl to AppSettingEntry.ModeReadingABook,
+            AddedAction.ModeLessIntensiveWhenScreenOnControl to AppSettingEntry.ModeLessIntensiveWhenScreenOn,
+            AddedAction.ModeLessIntensiveControl to AppSettingEntry.ModeLessIntensive,
             AddedAction.ModeInactivityControl to AppSettingEntry.ModeInactivity,
             AddedAction.DefaultSubtreeApplied to AppSettingEntry.DefaultSubtree,
             AddedAction.DefaultSubtreeTree to AppSettingEntry.DefaultSubtree,
@@ -6647,8 +6679,8 @@ object SearchDomain {
             AppSettingEntry.Sound -> "volume " + volumePercent(state.soundVolume) + " %"
             AppSettingEntry.Voice -> if (state.notificationVoiceEnabled) "on" else "off"
             AppSettingEntry.Notifications -> if (state.notificationsEnabled) "on" else "off"
-            AppSettingEntry.ModeNoBreak, AppSettingEntry.ModeNotRestingWhenUnlocked, AppSettingEntry.ModeLookingWhenLocked,
-            AppSettingEntry.ModeRestingWhenLocked, AppSettingEntry.ModeInactivity,
+            AppSettingEntry.ModeIntensiveWhenScreenOn, AppSettingEntry.ModeReadingABook, AppSettingEntry.ModeLessIntensiveWhenScreenOn,
+            AppSettingEntry.ModeLessIntensive, AppSettingEntry.ModeInactivity,
             -> if (setting.mode?.let { LineModes.isOn(state.modeSwitches, it) } == true) "on" else "off"
         }
 
@@ -7837,7 +7869,7 @@ object SearchDomain {
         BlockOpenBounds(null, "Open bounds (∞)"),
         BlockReminderTag(null, "Reminder tag"),
         /**
-         * `docs/scheduler/calendar_requirements.md`: *"Any interval of element can be associated with a category."* The
+         * `docs/scheduler/calendar requirements.md`: *"Any interval of element can be associated with a category."* The
          * categories the checked blocks carry ([org.example.project.scheduler.model.TaskPanel.categoryIds]), given or taken
          * off each ([SchedulerIntent.SetPanelsCategory]: the edit makes it the user's).
          */
@@ -8101,7 +8133,7 @@ object SearchDomain {
         CalendarScreenBreaks(Kind.Calendar, "Screen breaks"),
         CalendarPlanTimeLimit(Kind.Calendar, "Allocated resources (q)"),
         CalendarMinimumTimeWeight(Kind.Calendar, "Minimum time weight"),
-        /** The user's rules in the formal syntax (`docs/scheduler/scheduler_requirements.md` R25–R49, `UserRules`). */
+        /** The user's rules in the formal syntax (`docs/scheduler/scheduler requirements.md` R25–R49, `UserRules`). */
         CalendarRules(Kind.Calendar, "Rules"),
         /** The generated script that places what the calendar shows ahead of the now line, read and edited as text. */
         CalendarGeneratedScript(Kind.Calendar, "Generated script"),
@@ -8233,10 +8265,10 @@ object SearchDomain {
         ServerControl(Kind.AppSetting, "Server"),
         PopupsFarFromBottomRightControl(Kind.AppSetting, "Pop-ups far from the bottom right"),
         /** The user's modes ([AppSettingEntry.mode]), each a switch. */
-        ModeNoBreakControl(Kind.AppSetting, "Mode \"no break\""),
-        ModeNotRestingWhenUnlockedControl(Kind.AppSetting, "Mode \"not resting when unlocked\""),
-        ModeLookingWhenLockedControl(Kind.AppSetting, "Mode \"looking 20 feet away when locked\""),
-        ModeRestingWhenLockedControl(Kind.AppSetting, "Mode \"resting when locked\""),
+        ModeIntensiveWhenScreenOnControl(Kind.AppSetting, "Mode \"intensive screen tasks when screen on\""),
+        ModeReadingABookControl(Kind.AppSetting, "Mode \"reading a book\""),
+        ModeLessIntensiveWhenScreenOnControl(Kind.AppSetting, "Mode \"less intensive screen tasks when screen on\""),
+        ModeLessIntensiveControl(Kind.AppSetting, "Mode \"less intensive screen tasks\""),
         ModeInactivityControl(Kind.AppSetting, "Mode \"inactivity\""),
         /** User rule 2026-11-25: the default sub-tree's switch — applied to every new task or not. */
         DefaultSubtreeApplied(Kind.AppSetting, "Applied to new tasks"),
@@ -11262,7 +11294,7 @@ object SearchDomain {
      *
      * No other row opens on anything: parents and children are replaced. [flat] (a bar holds text): no category row either.
      */
-    fun categoryTreeOf(state: SchedulerState, rows: List<Result>, flat: Boolean = false): NavigationTree {
+    fun categoryTreeOf(state: SchedulerState, rows: List<Result>, flat: Boolean = false, order: List<String> = emptyList()): NavigationTree {
         val creations = rows.filter { it.kind == Kind.Creation }
         var elements = rows.filter { it.kind != Kind.Creation }
         val rowsOf = HashMap<String, List<Result>>()
@@ -11278,7 +11310,7 @@ object SearchDomain {
             .filterTo(HashSet()) { key -> (key !in used).also { if (it) used += carried.getValue(key) } }
         elements = elements.filter { row -> keyOf(row).let { it !in titles || (it in alone && it !in used) } }
         val byKey = elements.associateBy(::keyOf)
-        val nodes = CategoryDag.of(elements.associate { row -> keyOf(row).let { it to carried.getValue(it) } }, titles)
+        val nodes = CategoryDag.of(elements.associate { row -> keyOf(row).let { it to carried.getValue(it) } }, titles, order, CategoryDag.workFor(state.planQ()))
         val under = Array(nodes.size) { ArrayList<Int>() }
         nodes.forEachIndexed { i, node -> node.parents.forEach { under[it] += i } }
         val held = arrayOfNulls<Set<String>>(nodes.size)
@@ -11300,6 +11332,18 @@ object SearchDomain {
         val roots = byTitle(nodes.indices.filter { nodes[it].parents.isEmpty() }).map { rowOf(it, null) }
         return NavigationTree(creations + roots + elements.filter { carried.getValue(keyOf(it)).isEmpty() }, rowsOf)
     }
+
+    /**
+     * What the pop-up window a row's arrow opens in a window of [config] lists ([Config.expandInPopup]): the rows under it in the tree
+     * the window is laid out as, where [inTree] ([node] is the row's there), else the children of [key]. Its own rows open so too.
+     */
+    fun expandedPopupConfig(state: SchedulerState, config: Config, key: String, node: String, inTree: Boolean, claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY): Config =
+        if (inTree) config.copy(query = "", treeRoot = node)
+        else config.copy(
+            query = "", extraQueries = emptyList(), treeRoot = null, navigationTree = false, categoryTree = false, pinned = emptyList(), added = emptyList(),
+            kinds = ElementTree.childrenOf(state, key, claudeLogs).mapNotNullTo(LinkedHashSet()) { ElementTree.kindOf(it) },
+            filters = Filters(childrenOf = setOf(key)),
+        )
 
     /** The kinds of what can be on the calendar at an instant — what the calendar's "edit…" lists. */
     val CALENDAR_AT_KINDS: Set<Kind> = setOf(Kind.Task, Kind.RestrictivePeriod, Kind.Reminder, Kind.Alarm, Kind.Timer)
@@ -11781,7 +11825,7 @@ object SearchDomain {
 
     /**
      * The length ONE added element has of its own, or null where it has none:
-     *  - a screen break: as long as its name implies (`docs/scheduler/scheduler_requirements.md`: *"A screen break period lasts
+     *  - a screen break: as long as its name implies (`docs/scheduler/scheduler requirements.md`: *"A screen break period lasts
      *    as long as its name implies"*) — the 5- and 15-minute ones; a 20-second one is shorter than the shortest
      *    block the calendar lays, so it has none;
      *  - a task: its minimum execution time, which is the length a panel of it is meant to reach;
@@ -11989,7 +12033,7 @@ object SearchDomain {
     }
 
     /**
-     * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **the past runs of
+     * `calendar requirements.md`: *"Any interval of element can be associated with a category"* — **the past runs of
      * [owners]' tasks** (each task's record) over `[fromMillis, untilMillis]`: an interval of the line the user can take
      * as theirs and label ([blockAdoptIntent]). Named by the task and the span ([recordOf]).
      */
@@ -12002,7 +12046,7 @@ object SearchDomain {
         }
 
     /**
-     * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **the screen breaks of
+     * `calendar requirements.md`: *"Any interval of element can be associated with a category"* — **the screen breaks of
      * [owners]' kinds** the calendar draws over `[fromMillis, untilMillis]`: those the line banked ([frozen]'s record) and
      * those its walk lays ahead of [nowMillis], read through the calls the calendar draws them with
      * ([SchedulerDomain.breakEnvironment], [SchedulerDomain.screenBreakPanels]). Taken as the user's where they stand
@@ -12040,7 +12084,7 @@ object SearchDomain {
     }
 
     /**
-     * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **the Inactivity bands
+     * `calendar requirements.md`: *"Any interval of element can be associated with a category"* — **the Inactivity bands
      * the calendar draws** ([bands]: read off what it draws on the days it shows, the one place they are worked out),
      * when [owners] holds the "inactivity" element. Taken as the user's where they stand ([blockAdoptIntent]: an
      * Inactivity period the user placed over the band). Named by the span ([inactivityOf]).
@@ -12098,7 +12142,7 @@ object SearchDomain {
     const val PATTERN_BREAK_REACH_MILLIS: Long = 31L * 86_400_000L
 
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
+     * `docs/scheduler/calendar requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
      * blue"* — so an interval the generated script placed can be edited too, and **the blocks of [owners] the script
      * placed** are listed beside the user's: a task's runs ahead of the line (bounded by the plan's reach), and what the
      * user's rules require: the periods, and the tasks they put behind the chip. Edited (moved, given a category…) one is the
@@ -12299,7 +12343,7 @@ object SearchDomain {
     }
 
     /**
-     * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **what takes [block]
+     * `calendar requirements.md`: *"Any interval of element can be associated with a category"* — **what takes [block]
      * out of its rule where it stands**, when the state holds no panel of it: a night of the Sleep schedule or its hour
      * before bed is the user's period there ([SchedulerIntent.PlaceDerivedPeriod] over its own span, as a drag of it
      * dispatches, [blockEditIntent]). Null for anything else: a later occurrence of a repeating block is named by its own
@@ -12380,7 +12424,7 @@ object SearchDomain {
     }
 
     /**
-     * **What takes [blocks] off the calendar**: `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at
+     * **What takes [blocks] off the calendar**: `docs/scheduler/calendar requirements.md`: *"If the user wants to remove B at
      * [20, 70], under the hood it actually doesn't remove B but places a period x outlined in blue with 'x -> no B'"* — B a
      * panel, an occurrence of a repeating one, the work done, a night of the Sleep schedule or its period before bed, a screen
      * break, an empty stretch ([SchedulerIntent.RemoveTaskPanels], one unit). An isolated ring's row is deleted (the rule it

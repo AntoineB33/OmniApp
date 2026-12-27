@@ -99,7 +99,7 @@ class ServerQuotaTest {
             repeat(3) {
                 if (desktop.active) desktop.pushLogs(logs.entry(30 * 1024 / 180))
                 scenario.pass(20_000L)
-                // `calendar_requirements.md` § *User actions on devices*: an action every second the device is used.
+                // `calendar requirements.md` § *User actions on devices*: an action every second the device is used.
                 val until = t0 + testScheduler.currentTime
                 for (device in listOf(desktop, phone)) if (device.active) for (s in 19 downTo 0) device.engine.userAction(until - s * 1_000L)
             }

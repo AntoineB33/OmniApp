@@ -202,7 +202,7 @@ internal fun CalendarBlocksEditor(
 }
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: an interval of an element has a percentage — the one of a task's block, as
+ * `docs/scheduler/scheduler requirements.md`: an interval of an element has a percentage — the one of a task's block, as
  * a number out of 100; empty where none is stated ([org.example.project.scheduler.model.TaskPanel.presence]).
  */
 @Composable
@@ -313,7 +313,7 @@ internal fun CalendarBlockFields(
 }
 
 /**
- * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **the Inactivity bands
+ * `calendar requirements.md`: *"Any interval of element can be associated with a category"* — **the Inactivity bands
  * among [drawn]**, what the calendar draws: a band no panel holds (one the user placed is listed as theirs), whole
  * ([PlacedRecord.fullStartMillis]: a band crossing midnight is one), never one open-ended into the past ("∞", its start
  * is no instant).

@@ -11,7 +11,7 @@ import org.example.project.scheduler.model.TaskPanel
 
 /**
  * 2026-10-08: the set of rules output, pasted to an outside reader, was found not to satisfy
- * `docs/scheduler/scheduler_requirements.md` on four counts — every one of them the WORDING of the output. This is the wording.
+ * `docs/scheduler/scheduler requirements.md` on four counts — every one of them the WORDING of the output. This is the wording.
  */
 class ScheduleRulesOutputTest {
     private val MIN = 60_000L
@@ -58,7 +58,7 @@ class ScheduleRulesOutputTest {
     fun a_line_standing_in_a_20s_break_is_said_to_be_on_a_break() {
         val lookAway = pause(PeriodKinds.BREAK_20S, "look 20 feet away", -18_500L, 1_500L)
         val panels = listOf(lookAway, run("auto/0", a, "Write", 1_500L, 30 * MIN, alternative = null))
-        // The modes have names, no numbers (`default_scheduler_rules_english.md`, 2026-12-25): the head says them in words.
+        // The modes have names, no numbers (`default constraints and optimization goals.md`, 2026-12-25): the head says them in words.
         fun saidOf(mode: Int) = "now-line mode: ${DynamicPeriods.modeLabel(mode)};"
         val rules = SchedulerDomain.describeScheduleRules(panels, NOW, tpMode = DynamicPeriods.MODE_AT_SCREEN)
         assertTrue(rules[0].startsWith(saidOf(DynamicPeriods.MODE_ON_BREAK)), rules[0])

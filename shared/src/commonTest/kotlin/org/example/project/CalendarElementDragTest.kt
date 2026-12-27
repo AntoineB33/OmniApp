@@ -188,7 +188,7 @@ class CalendarElementDragTest {
     }
 
     /**
-     * `docs/scheduler/calendar_requirements.md`: each position of the mouse removes A where it no longer is. A block a
+     * `docs/scheduler/calendar requirements.md`: each position of the mouse removes A where it no longer is. A block a
      * column holds remembers every span it stood on since the press, where it rested included, and what lies between
      * two positions read one after the other (the pointer went through it), until it is let go.
      */

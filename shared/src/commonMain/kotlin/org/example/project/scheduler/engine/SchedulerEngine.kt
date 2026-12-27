@@ -121,7 +121,7 @@ private const val LOOK_AWAY_START_FRESH_MILLIS: Long = 2_000
 private const val RESCHEDULE_DEBOUNCE_MILLIS: Long = 1_000
 
 /**
- * `docs/scheduler/scheduler_requirements.md` § *anticipating changes*: the `q` from which a device with high resources
+ * `docs/scheduler/scheduler requirements.md` § *anticipating changes*: the `q` from which a device with high resources
  * anticipates a held block's moves whatever they cost. Above every automatic `q` ([DevicePlanResources.MAX_AUTO]): only a
  * `q` the user raised is "high".
  */
@@ -179,7 +179,7 @@ internal fun progressiveStageCapMillis(
 /**
  * `docs/scheduler_score.md` § *Degradation*: the search time a step covering [spanMillis] may spend — what the pace
  * leaves after this device's measured cost of the step's own passes ([planHoursPerSecond]; unmeasured, a second),
- * capped at [PROGRESSIVE_STAGE_SEARCH_MILLIS] — and `docs/scheduler/scheduler_requirements.md`, user rule 2026-11-18: **`q` of
+ * capped at [PROGRESSIVE_STAGE_SEARCH_MILLIS] — and `docs/scheduler/scheduler requirements.md`, user rule 2026-11-18: **`q` of
  * it**: 0 searches nothing (the fastest run, the least CPU), 1 every millisecond the pace leaves
  * ([org.example.project.scheduler.state.SchedulerState.planResources]). The pace itself is never given up: a step is
  * published within the ten seconds whatever `q` is. Below 1, the search gives back what it does not use: it stops once
@@ -581,7 +581,7 @@ class SchedulerEngine(
     // PRD §8: this device's own "not unlocked" history over a window (defaults to the platform reader; `null` = the
     // log could not be read). The one reader of it here: the no-screen evidence scan and the restart catch-up's modes.
     private val lockedIntervalsQuery: (Long, Long) -> List<DeviceSleepGap>? = ::deviceLockedIntervals,
-    // `docs/scheduler/scheduler_requirements.md` (2026-12-19): the stretches this device's OS recorded it unlocked are
+    // `docs/scheduler/scheduler requirements.md` (2026-12-19): the stretches this device's OS recorded it unlocked are
     // activity of the account it was associated with then ([recordOsUnlocks]). Off by default so a test engine never
     // asks the OS; the app's engines turn it on.
     private val recordOsUnlocks: Boolean = false,
@@ -593,7 +593,7 @@ class SchedulerEngine(
     private val sleepScanCheckpoint: SleepScanCheckpointStore? = null,
     // PRD §8/§15: LOCAL-ONLY store for the "I'm away" spells an older build recorded ([declaredAwaySpans]), read and never written. Null: none.
     private val declaredAwayStore: DeclaredAwayStore? = null,
-    // `docs/scheduler/scheduler_requirements.md`: the last "user action" on this device in `(from, until)` that no event told
+    // `docs/scheduler/scheduler requirements.md`: the last "user action" on this device in `(from, until)` that no event told
     // the engine of ([userAction]) — the phone's other apps, which only its usage history knows. Asked once, when a break is
     // about to count as taken ([actionToApply]), never polled. Null where every action is told (Windows).
     private val lastActionBetween: ((Long, Long) -> Long?)? = null,
@@ -786,6 +786,9 @@ class SchedulerEngine(
     // Where the next break a mode refuses at the chip falls due ([advanceBreaks]): it is pushed on from there, and the plan, laid
     // around it, is laid again.
     private var refusedDueMillis: Long = Long.MAX_VALUE
+
+    // The user was told of the break that is due while the mode refuses it: once, until it is no longer due or one was cut.
+    private var dueTold = false
 
     /**
      * Bumped when the break machine is re-armed from OUTSIDE the cue sweep ([rebuildBreaksFromHistory]): the sweep
@@ -993,7 +996,7 @@ class SchedulerEngine(
 
     /**
      * **The walk through the stretch the app was closed, as a calculation behind the display** (2026-12-11;
-     * `docs/scheduler/scheduler_requirements.md` l. 3, 86, 114, 126).
+     * `docs/scheduler/scheduler requirements.md` l. 3, 86, 114, 126).
      *
      * l. 3: the chip is where it would have been had it moved while the program slept — at the clock. l. 86: the line
      * at the chip is then the instantaneous scheduler's to answer, at once. l. 114: every calculation but the rules
@@ -1529,7 +1532,7 @@ class SchedulerEngine(
 
     // ---- § *frozen past*: the Sleep period the line crossed ---------------------------------------------------------
     //
-    // `default_scheduler_rules.md`: `kept: "sleep"`; the line behind the chip never changes. So a Sleep period the line
+    // `default constraints and optimization goals.md`: `kept: "sleep"`; the line behind the chip never changes. So a Sleep period the line
     // crosses stays behind it as the period it was, whatever the devices did meanwhile: a "user action" in it is a point
     // ([userAction]), not the end of the night.
 
@@ -1591,7 +1594,7 @@ class SchedulerEngine(
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"'user action' is at the now line chip if and only if the user is doing
+     * `docs/scheduler/scheduler requirements.md`: *"'user action' is at the now line chip if and only if the user is doing
      * an action on a device logged in this account, or uses the 'ping this time' button"*. **The user acted, now** — told
      * by the platform's own input events (never polled) and by the button. Any thread, at any rate: where the line is in
      * no rest it changes nothing and costs a look at the break machine; in one, the last action is kept and applied at the
@@ -1604,7 +1607,7 @@ class SchedulerEngine(
     }
 
     /**
-     * `docs/scheduler/calendar_requirements.md` § *User actions on devices*: where the user acted on the devices of the
+     * `docs/scheduler/calendar requirements.md` § *User actions on devices*: where the user acted on the devices of the
      * account — this one as they act, the others as a reconcile brings their rows. What the calendar draws, and what the
      * past is walked again with ([replayPastBreaks]).
      */
@@ -1875,7 +1878,7 @@ class SchedulerEngine(
      * debug leap jumped the clock over it.
      *
      * *"If the program was put to sleep, when it wakes up, the chip is at the position it would have been if it had moved
-     * continuously while the program was asleep"* (`scheduler_requirements.md`): the line walks it over the plan in force, in the
+     * continuously while the program was asleep"* (`scheduler requirements.md`): the line walks it over the plan in force, in the
      * modes that are on, the device locked but where its OS recorded it [unlocked] ([machineMode]). What another device did
      * there corrects it when its rows are read ([replayPastBreaks]).
      */
@@ -1986,7 +1989,7 @@ class SchedulerEngine(
     private fun planJourney(lineMillis: Long, journeyEndMillis: Long): Boolean {
         val state = vm.state.value
         if (!state.automaticSchedule || !state.script.runsAgainOnModeChange) return false
-        if (!org.example.project.scheduler.domain.UserRules.readTheMode(state) && !SchedulerDomain.hasLeafOffScreen(state)) return false
+        if (!org.example.project.scheduler.domain.UserRules.readTheMode(state) && !SchedulerDomain.hasLeafOffScreen(state) && SchedulerDomain.lessIntensiveTasks(state).isEmpty()) return false
         if (journeyPlansCostMillis > JOURNEY_PLANS_COST_MILLIS) return false
         val mark = TimeSource.Monotonic.markNow()
         val cap = minOf(journeyEndMillis + SchedulerDomain.PROGRESSIVE_FIRST_STAGE_MILLIS, lineMillis + JOURNEY_PLAN_STEP_MILLIS)
@@ -2388,7 +2391,7 @@ class SchedulerEngine(
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*, *"Delays in syncing between devices can modify
+     * `docs/scheduler/scheduler requirements.md`: *"one line per account"*, *"Delays in syncing between devices can modify
      * data retroactively"*. **The breaks behind the line from [fromMillis] are walked again from what every device
      * shares** ([SchedulerDomain.replayScreenBreaks]: the state's periods and the account's [pauses], nothing this
      * device observed alone), so every device holds the same past once it holds the same inputs. The record is
@@ -2416,7 +2419,7 @@ class SchedulerEngine(
                         val periods = SchedulerDomain.breakEnvironment(state, now, now + SchedulerDomain.SCHEDULE_GOAL_FLOOR_MILLIS, tz, mode = mode, frozen = r, tasks = emptyList()).periods
                         val around = org.example.project.scheduler.domain.BreakMachine.aroundOf(periods)
                         val specs = SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks, periods)
-                        return listOf(DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN).map { org.example.project.scheduler.domain.BreakMachine.dueOf(m, it, around, specs) }
+                        return listOf(org.example.project.scheduler.domain.BreakMachine.dueOf(m, DynamicPeriods.LABEL_5MIN, around, specs))
                     }
                     movedAhead = ahead(before) != ahead(walked.record)
                 }
@@ -2529,7 +2532,7 @@ class SchedulerEngine(
             val around = org.example.project.scheduler.domain.BreakMachine.aroundOf(SchedulerDomain.livedEnvironment(state, acted.first(), until, tz, record))
             val rests =
                 SchedulerDomain.mergeOccupied(
-                    (around.rests + around.looking + around.sleeps).map { TaskTimeRange(it.startMillis, it.endMillis) } +
+                    (around.rests + around.sleeps).map { TaskTimeRange(it.startMillis, it.endMillis) } +
                         record.breaks.map { TaskTimeRange(it.startMillis, it.endMillis) } + record.withoutEyesUpTo(until),
                 )
             var next = 0
@@ -2661,7 +2664,7 @@ class SchedulerEngine(
                 !pulled && vm.state.value.automaticSchedule &&
                     SchedulerDomain.firstSecondsGapFillable(vm.state.value, clock.nowMillis(), tpModeNow())
             if (!owedNow) {
-                // `docs/scheduler/scheduler_requirements.md` (2026-12-06): *"As soon as $i_c$ has a schedule that is
+                // `docs/scheduler/scheduler requirements.md` (2026-12-06): *"As soon as $i_c$ has a schedule that is
                 // obviously wrong or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts. When it
                 // runs, it almost instantly publishes a generated script so that $i_r$ has a scheduler that … satisfies
                 // docs\scheduler\\"*. The rules just changed, so the plan in force may no longer satisfy them: the
@@ -2704,7 +2707,7 @@ class SchedulerEngine(
     private var planGeneration: Long = 0L
 
     /**
-     * The instantaneous scheduler on its own (`docs/scheduler/scheduler_requirements.md`, *There are two schedulers*):
+     * The instantaneous scheduler on its own (`docs/scheduler/scheduler requirements.md`, *There are two schedulers*):
      * the next ten seconds, the plan in force kept where it is still legal ([SchedulerIntent.RefreshSchedule.keepPrevious]),
      * no search. A run of the big scheduler asked afterwards abandons it like any other run in flight.
      */
@@ -2737,7 +2740,7 @@ class SchedulerEngine(
     private var storedRun: PlanInput? = null
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"The rules generator must be able to resume its run after a program
+     * `docs/scheduler/scheduler requirements.md`: *"The rules generator must be able to resume its run after a program
      * sleep"* — the run that was in flight when the program slept, held at [wakeGate] while the line is walked through
      * the sleep, and resumed where the line lands ([resumeAfterSleep]). Null when no run slept.
      */
@@ -2863,7 +2866,7 @@ class SchedulerEngine(
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md` § *anticipating changes*: *"if the user drags this block, instead of
+     * `docs/scheduler/scheduler requirements.md` § *anticipating changes*: *"if the user drags this block, instead of
      * launching both schedulers in a rafal, reacting to every new position of task A, it already knows what is the best
      * schedule as the block moves"* — **the generated script parameterized by the position of the held block.**
      *
@@ -3101,7 +3104,7 @@ class SchedulerEngine(
     /**
      * The stored state: its sets of rules are applied to it ([runPlan]) and, where this device leads, published.
      *
-     * `docs/scheduler/scheduler_requirements.md`: *"When the rules generator starts, it takes a snapshot of the current
+     * `docs/scheduler/scheduler requirements.md`: *"When the rules generator starts, it takes a snapshot of the current
      * state of the line and the chip's position, and uses it to compute the generated script"* and *"when a new
      * generated script is published, it is applied and doesn't revert the display"* (`docs/invariants/scheduler.md`
      * § *The run's snapshot*). The instant scheduler's ten seconds are laid on the live state (an instantaneous
@@ -3235,7 +3238,7 @@ class SchedulerEngine(
         // is returned and the first 10 seconds are definitive."* — the FIRST act of every run from scratch: ten
         // seconds of rules, no search. Every stage after it extends it.
         //
-        // `docs/scheduler/scheduler_requirements.md` (2026-12-06): *"$t_{def}$ is initialized to $t_{start}$ + 10s … The
+        // `docs/scheduler/scheduler requirements.md` (2026-12-06): *"$t_{def}$ is initialized to $t_{start}$ + 10s … The
         // big scheduler doesn't change the schedule in [now; $t_{def}$]"*. So EVERY run from scratch starts with the
         // instantaneous scheduler's ten seconds, and the big scheduler's steps extend from there: where the plan in
         // force is still legal over them it is kept as it is ([SchedulerIntent.RefreshSchedule.keepPrevious]); where it
@@ -3450,7 +3453,7 @@ class SchedulerEngine(
     /**
      * Take the elected device's rules in: what this device's own re-plan would have been, without the search.
      *
-     * The run in flight is ABANDONED, not only cancelled (`docs/scheduler/scheduler_requirements.md`: *"the previous
+     * The run in flight is ABANDONED, not only cancelled (`docs/scheduler/scheduler requirements.md`: *"the previous
      * run is cancelled"*): a fill already inside its reduction finishes on the plan thread, loses the compare-and-set
      * to the adopted rules, and the view model reduces its intent again — on the adopted rules. Only the generation
      * stops that second reduction (`AdoptionAbandonsTheRunInFlightTest`, 2026-12-06).
@@ -3764,8 +3767,7 @@ class SchedulerEngine(
     private fun nextBreaks(inputs: BreakInputs): List<Long?>? =
         _frozenBreaks.value?.machine?.let { m ->
             val ahead = org.example.project.scheduler.domain.BreakMachine.predict(m, m.atMillis + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS, inputs.around, inputs.specs)
-            listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
-                .map { l -> ahead.firstOrNull { it.label == l && it.startMillis > m.atMillis }?.startMillis }
+            listOf(ahead.firstOrNull { it.startMillis > m.atMillis }?.startMillis)
         }
 
     /**
@@ -3809,7 +3811,7 @@ class SchedulerEngine(
         breaksPlanned = null
         if (landing || !state.script.runsAgainOnModeChange) return
         val letIn = chip.noTask(was) && !chip.noTask(mode)
-        if (letIn || chip.restsEyes(was) != chip.restsEyes(mode) && !chip.noTask(mode) && SchedulerDomain.hasLeafOffScreen(state)) {
+        if (letIn || SchedulerDomain.tasksOfMode(state, was) != SchedulerDomain.tasksOfMode(state, mode) || chip.restsEyes(was) != chip.restsEyes(mode) && !chip.noTask(mode) && SchedulerDomain.hasLeafOffScreen(state)) {
             requestReschedule(local = true)
             return
         }
@@ -3819,7 +3821,7 @@ class SchedulerEngine(
         }
         val after = nextBreaks(breakInputsAt(at, mode))
         if (before == null || after == null || before == after) return
-        if (before.drop(1) != after.drop(1)) requestReschedule() else repairNow()
+        requestReschedule()
     }
 
     /**
@@ -3925,9 +3927,23 @@ class SchedulerEngine(
         // (nobody sees the plan before a device is unlocked, but where a task that needs no screen goes on)
         if (refused.isNotEmpty() && !walking && (unlockedAt(machine.atMillis) || SchedulerDomain.hasLeafOffScreen(vm.state.value))) {
             org.example.project.scheduler.domain.BreakMachine.predict(machine, machine.atMillis + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS, inputs.around, inputs.specs)
-                .firstOrNull { it.label in refused && it.startMillis > machine.atMillis + 1 }?.let { refusedDueMillis = it.startMillis }
+                .firstOrNull { it.label in refused }?.let { next ->
+                    if (next.startMillis > machine.atMillis + 1) {
+                        refusedDueMillis = next.startMillis
+                        dueTold = false
+                    } else if (!dueTold && unlockedAt(machine.atMillis)) {
+                        dueTold = true
+                        tellDue(org.example.project.scheduler.domain.BreakMachine.Event.Due(next.label, machine.atMillis), machine.baseMode)
+                    }
+                }
         }
         nextBreakTriggerMillis = minOf(org.example.project.scheduler.domain.BreakMachine.nextEventMillis(machine, inputs.around, inputs.specs) ?: Long.MAX_VALUE, refusedDueMillis)
+    }
+
+    /** A break is due that the mode at the chip refuses (a screen is on, by default): queued for the cue sweep like what the machine did. */
+    private fun tellDue(due: org.example.project.scheduler.domain.BreakMachine.Event.Due, mode: Int) {
+        pendingBreakCues += due to mode
+        Diagnostics.log("screen break: ${breakEventLabel(due)} (mode $mode)")
     }
 
     /** The break machine moved to the line over [inputs]: what was there until now. */
@@ -3964,20 +3980,6 @@ class SchedulerEngine(
         return maxOf(told, runCatching { ask(ending.minOf { it.startMillis }, minOf(now, ending.maxOf { it.endMillis })) }.getOrNull() ?: told)
     }
 
-    /**
-     * PRD §15 **"Look away now"**: the conducted 20 s break starts on the machine the line carries
-     * ([SchedulerDomain.conductScreenBreak]) — a look-away falling due while it runs joins it rather than being laid
-     * over it, and it bars the next one for twenty minutes.
-     */
-    private fun conductBreak(now: Long) {
-        val mode = machineMode(now)
-        val inputs = breakInputsAt(now, mode)
-        val record = _frozenBreaks.value
-        val step = SchedulerDomain.conductScreenBreak(vm.state.value.screenBreaks, record, now, inputs.periods, mode)
-        commitBreakStep(record, step, now, mode)
-        armBreaks(step.record.machine, inputs)
-    }
-
     /** A step of the break machine made the record: published, persisted, and its transitions queued for the cues. */
     private fun commitBreakStep(
         previous: org.example.project.scheduler.domain.FrozenScreenBreaks?,
@@ -3988,6 +3990,7 @@ class SchedulerEngine(
         // A break an action cut and the rules placed again is still the break due at its first start, all the server asks
         // (`overdue_break_at_last_beat`): nothing to publish, or each key pressed through a due break would be a request.
         if (step.events.isEmpty() || step.events.any { it !is org.example.project.scheduler.domain.BreakMachine.Event.Cut && !(it is org.example.project.scheduler.domain.BreakMachine.Event.Started && it.again) }) presenceDirty = true
+        if (step.events.any { it is org.example.project.scheduler.domain.BreakMachine.Event.Cut }) dueTold = false
         if (step.events.isNotEmpty()) {
             val floor = now - PENDING_CUE_REACH_MILLIS
             pendingBreakCues.removeAll { it.first.atMillis < floor }
@@ -4109,6 +4112,7 @@ class SchedulerEngine(
             is org.example.project.scheduler.domain.BreakMachine.Event.Started ->
                 "${e.label} entered ${Diagnostics.formatInstant(e.startMillis)}–${Diagnostics.formatInstant(e.endMillis)}" +
                     if (e.conducted) " (conducted)" else ""
+            is org.example.project.scheduler.domain.BreakMachine.Event.Due -> "${e.label} due ${Diagnostics.formatInstant(e.atMillis)}, refused by the mode"
             is org.example.project.scheduler.domain.BreakMachine.Event.Ended -> "${e.label} ended ${Diagnostics.formatInstant(e.endMillis)}"
             is org.example.project.scheduler.domain.BreakMachine.Event.Cut ->
                 "${e.label} cut by ${if (e.byMode) "a mode" else "a user action"} ${Diagnostics.formatInstant(e.atMillis)}"
@@ -4324,7 +4328,7 @@ class SchedulerEngine(
 
 
     /**
-     * **The runs the script in force asks for at the chip's position** (`docs/scheduler/scheduler_requirements.md`): *"if
+     * **The runs the script in force asks for at the chip's position** (`docs/scheduler/scheduler requirements.md`): *"if
      * the chip is at or after X, then run the generator again"* — where what it placed gets short, later the lower `q`
      * is ([SchedulerDomain.nextRunAfterMillis]), or at once where the run that published it goes on (a program that
      * stopped in the middle of one resumes it here); and the script at the absolute start, *"only an instruction to run
@@ -4835,7 +4839,7 @@ class SchedulerEngine(
      *
      * **The period is written AT THE PRESS** ([SchedulerIntent.RecordConductedBreak]), on [press, press + 20 s]: the
      * press is the user's edit, and the line is modified only by the user, the mode rules, the generated script and the
-     * memory limit managers (`docs/scheduler/scheduler_requirements.md`). Until 2026-12-04 it was written once the
+     * memory limit managers (`docs/scheduler/scheduler requirements.md`). Until 2026-12-04 it was written once the
      * break ended, by the engine, into the past — and an interrupted run left no trace. Now a newer press replaces
      * the one it interrupts (the reducer), and a run the app stopped in stays: the chip went on through it.
      *
@@ -4858,7 +4862,7 @@ class SchedulerEngine(
 
     fun restartLookAway() {
         val st = vm.state.value
-        val lookAway = lookAwayBreak(st) ?: return
+        val lookAway = SchedulerDomain.LOOK_AWAY
         stopSpeech()
         pendingEnds = emptySet()
         manualLookAwayJob?.cancel()
@@ -4867,9 +4871,7 @@ class SchedulerEngine(
             // it runs out into (PRD §15), so the window is measured before the cue rather than after it, and
             // `resumeAt` is re-read from the clock below so the recorded occurrence is unchanged.
             val startedAt = clock.nowMillis()
-            // The break machine the line carries starts it: a look-away falling due while it runs joins it.
-            conductBreak(startedAt)
-            // The press IS the user's edit (`docs/scheduler/scheduler_requirements.md`: the line is modified only by
+            // The press IS the user's edit (`docs/scheduler/scheduler requirements.md`: the line is modified only by
             // the user, the mode rules, the generated script and the memory limit managers): the break is put on the
             // line at once, on [press, press + 20 s], ahead of the chip — never written into the past once it ended.
             // A newer press replaces the one it interrupts (the reducer); the app stopping mid-run leaves it there,
@@ -4936,13 +4938,12 @@ class SchedulerEngine(
      * Two chords post no receipt where their action is already seen landing (user rule 2026-10-03) — the very
      * thing the receipt exists to give the others:
      *  - [GlobalShortcut.PickTask]: the task picker opens at the pointer, in front of whatever window the user is in;
-     *  - [GlobalShortcut.LookAwayNow], whenever a look-away break exists: [restartLookAway] posts the break's own
-     *    "Screen break" notification at once, so a receipt would be a second pop-up for one press. With none
-     *    configured that press does nothing at all, and the receipt is the only sign it arrived — so it stays.
+     *  - [GlobalShortcut.LookAwayNow]: [restartLookAway] posts the break's own "Screen break" notification at once, so a
+     *    receipt would be a second pop-up for one press.
      */
     fun announceShortcutReceived(shortcut: GlobalShortcut) {
         if (shortcut == GlobalShortcut.PickTask) return
-        if (shortcut == GlobalShortcut.LookAwayNow && lookAwayBreak(vm.state.value) != null) return
+        if (shortcut == GlobalShortcut.LookAwayNow) return
         // The chord the ACCOUNT is bound to, not the one the enum ships with (PRD §7: the
         // keyboard-shortcuts window can rebind these three). A receipt naming a chord the user does not
         // have would be worse than none — it is the one line they check when a press seems to go nowhere.
@@ -4955,12 +4956,6 @@ class SchedulerEngine(
             spoken = SpokenMessages.shortcutReceipt(shortcut, vm.state.value.notificationsEnabled),
         )
     }
-
-    /** PRD §15: the look-away break a manual "Look away now" runs — the one lookup both the press and its receipt read. */
-    private fun lookAwayBreak(
-        st: org.example.project.scheduler.state.SchedulerState,
-    ): org.example.project.scheduler.model.ScreenBreak? =
-        st.screenBreaks.firstOrNull { !it.restBreak }
 
     // PRD §15 device-sleep gaps: after a sleep is detected, query the OS sleep/wake log off-thread for the
     // EXACT interval(s) of the pause that was just missed and record them into the LOCAL gaps store. No
@@ -5010,7 +5005,7 @@ class SchedulerEngine(
     private val osUnlockReading = kotlinx.coroutines.sync.Mutex()
 
     /**
-     * `docs/scheduler/scheduler_requirements.md` (2026-12-19): *"If the app looks at the records of locks and unlocks of
+     * `docs/scheduler/scheduler requirements.md` (2026-12-19): *"If the app looks at the records of locks and unlocks of
      * the device, and for each period no device associated with the account at that time was unlocked, there is a no
      * "exhausting the eyes" period."* The stretches the OS recorded this device unlocked since the last read (the first
      * read reaches back over the derive's horizon) are kept as its activity rows, under
@@ -5271,7 +5266,7 @@ class SchedulerEngine(
          */
         internal fun restedAway(lockedMode: Int, fiveMin: Long?, fifteenMin: Long?): NextBreakState {
             val chip = org.example.project.scheduler.domain.ChipMode
-            return if (chip.restsEyes(lockedMode)) NextBreakState(fiveMin, fifteenMin) else NextBreakState(null, null)
+            return if (!chip.refusesEveryBreak(lockedMode)) NextBreakState(fiveMin, fifteenMin) else NextBreakState(null, null)
         }
 
         /**

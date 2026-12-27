@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *Colors*: *"Everything that must appear over a background that has the color of a
+ * `docs/scheduler/calendar requirements.md` § *Colors*: *"Everything that must appear over a background that has the color of a
  * task must get the color that is the best possible color to be readable over this background."* **The blocks of a day column as
  * the background of what the column draws over them** — the now line, the user's actions, the names of the periods, the breaks:
  * each stretch of it over a block is in the ink of that block ([TaskPalette.foreground]), and the rest keeps its own colour

@@ -312,7 +312,7 @@ class SchedulerCalendarTest {
         assertEquals(1, SchedulerDomain.groupSameTaskPanelsForDisplay(added.panels).size)
         val newest = added.panels.single { it.id != "panel/0" }
         val removed = SchedulerReducer.reduce(added, SchedulerIntent.RemoveTaskPanel(newest.id))
-        // `calendar_requirements.md`: the removal places "x -> no A" over the removed block; the neighbour is untouched.
+        // `calendar requirements.md`: the removal places "x -> no A" over the removed block; the neighbour is untouched.
         assertEquals(s.panels, removed.panels.filterNot { it.restrictiveKind == PeriodKinds.noTaskKind(a) })
         assertEquals(listOf(30 * MIN to 60 * MIN), removed.panels.filter { it.restrictiveKind == PeriodKinds.noTaskKind(a) }.map { it.startEpochMillis to it.endEpochMillis })
     }
@@ -419,7 +419,7 @@ class SchedulerCalendarTest {
         )
         val removed = SchedulerReducer.reduce(s, SchedulerIntent.RemoveTaskPanels(listOf("auto/0", "auto/1")))
         assertTrue(removed.panels.none { it.taskId != null })
-        // `calendar_requirements.md`: each removed block leaves "x -> no A" over its span.
+        // `calendar requirements.md`: each removed block leaves "x -> no A" over its span.
         assertEquals(
             listOf(0L to 45 * MIN, 45 * MIN to 90 * MIN),
             removed.panels.filter { it.restrictiveKind == PeriodKinds.noTaskKind(a) }.map { it.startEpochMillis to it.endEpochMillis }.sortedBy { it.first },
@@ -987,7 +987,7 @@ class SchedulerCalendarTest {
             assertEquals(5 * MIN, first.endEpochMillis - first.startEpochMillis)
             assertTrue(first.startEpochMillis > start, "the period is ahead of the line, never on it")
 
-            // `docs/scheduler/scheduler_requirements.md` mode 1: a POSE the line reaches is dragged. The 20 s break is not — the line
+            // `docs/scheduler/scheduler requirements.md` mode 1: a POSE the line reaches is dragged. The 20 s break is not — the line
             // enters it, in mode 3. The bar labels are positional, so this account's single break stands in the
             // shortest-of-three role and is that one: the line walks into it, and it has not moved.
             val inside = first.startEpochMillis + 10_000L

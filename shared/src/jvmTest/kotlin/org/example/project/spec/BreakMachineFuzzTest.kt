@@ -9,89 +9,87 @@ import org.example.project.scheduler.domain.BreakMachine.Event
 import org.example.project.scheduler.domain.LineMode
 import org.example.project.scheduler.domain.LineModes
 import org.example.project.spec.EyeBreaksTest.Companion.clock
-import org.example.project.spec.EyeBreaksTest.Companion.kinds
 import org.example.project.spec.EyeBreaksTest.Companion.modes
 import org.example.project.spec.EyesRulesOracle.Kind
 import org.example.project.spec.EyesRulesOracle.Line
 import org.example.project.spec.EyesRulesOracle.Span
 
 /**
- * **A day lived at random through [BreakMachine]** — the user acting here and there, the devices locked and unlocked, the modes
- * switched — is the day [EyesRulesOracle] lives, and what is ahead at its end is what it gives from there: the machine keeps only
- * what a rule can still read.
+ * **A day lived at random through [BreakMachine]** — the user acting here and there, screens on and off, the modes switched — and what
+ * is ahead at its end, held against [EyesRulesOracle]: the machine keeps only what a goal can still read.
  */
 class BreakMachineFuzzTest {
     private val min = 60_000L
     private val hour = 60 * min
-    private val sleeps = List(6) { Span((it * 24 - 2) * hour, (it * 24 + 7) * hour) }
+    private val sleeps = List(6) { Span((it * 24 - 2) * hour + 50 * min, (it * 24 + 6) * hour + 50 * min) }
     private val beds = sleeps.map { Span(it.start - hour, it.start) }
+    private val up = 7 * hour
 
     /** The chip's mode from [start] on, up to the next. */
-    private class Turn(val start: Long, val on: List<LineMode>, val unlocked: Boolean)
+    private class Turn(val start: Long, val on: List<LineMode>, val screen: Boolean)
 
     private fun live(seed: Int): String? {
         val r = Random(seed)
-        val from = 7 * hour
-        val to = from + 2 * hour + r.nextLong(18 * hour)
-        fun spans(n: Int, most: Int) = List(r.nextInt(n + 1)) { val a = from + r.nextLong((to + 2 * hour - from) / 1000) * 1000; Span(a, a + (1 + r.nextInt(most * 60)) * 1000L) }
-        fun kind() = Kind.entries[r.nextInt(3)]
+        val to = up + 2 * hour + r.nextLong(18 * hour)
+        fun spans(n: Int, most: Int) = List(r.nextInt(n + 1)) { val a = up + r.nextLong((to + 2 * hour - up) / 1000) * 1000; Span(a, a + (1 + r.nextInt(most * 60)) * 1000L) }
         val turns = ArrayList<Turn>()
-        var at = from
+        var at = up
         while (at < to) {
-            // (most of the time a day of the default modes: a device unlocked, then none)
+            // (most of the time a day of the default modes: a screen on, then none)
             val usual = r.nextInt(3) > 0
-            turns += Turn(at, if (usual) listOf(LineMode.RestingWhenLocked) else LineMode.entries.shuffled(r).take(r.nextInt(4)), if (usual) turns.size % 2 == 0 else r.nextBoolean())
+            turns += Turn(at, if (usual) listOf(LineMode.IntensiveWhenScreenOn) else LineMode.entries.shuffled(r).take(r.nextInt(4)), if (usual) turns.size % 2 == 0 else r.nextBoolean())
             at += 1 + r.nextLong(if (r.nextInt(3) == 0) 6 * hour else 50 * min)
         }
-        val acts = (List(r.nextInt(60)) { from + 1 + r.nextLong(to - from) } + turns.map { it.start }.filter { it > from && r.nextInt(3) == 0 }).filter { it < to }.distinct().sorted()
+        val acts = List(r.nextInt(60)) { up + 1 + r.nextLong(to - up) }.filter { it < to }.distinct().sorted()
         val line = Line(
-            now = from, until = to, sleeps = sleeps, beforeBeds = beds, resting = spans(3, 40), looking = spans(1, 20),
-            refused = if (r.nextInt(3) == 0) spans(2, 40).map { kind().label to it } else emptyList(),
-            placed = if (r.nextInt(3) == 0) spans(3, 20).filter { it.start > from }.map { EyesRulesOracle.Break(kind(), it) } else emptyList(),
+            now = up, until = to, sleeps = sleeps, beforeBeds = beds, resting = spans(3, 40) + beds, less = spans(2, 200),
+            refused = if (r.nextInt(3) == 0) spans(2, 40).map { Kind.B5.label to it } else emptyList(),
+            placed = if (r.nextInt(3) == 0) spans(3, 20).filter { it.start > up }.map { EyesRulesOracle.Break(Kind.B5, it) } else emptyList(),
         )
-        val read = EyeBreaksTest.read(line, emptyList())
+        val read = EyeBreaksTest.read(line)
         val (around, specs) = read.around to read.specs
 
-        var s = BreakMachine.initial(from)
+        var s = BreakMachine.initial(up)
         val events = ArrayList<Event>()
-        val steps = (turns.map { it.start to it } + acts.map { it to null } + List(20) { from + r.nextLong(to - from) to Unit } + (to to Unit)).sortedBy { it.first }
+        val steps = turns.map { it.start to it } + acts.map { it to null } + List(20) { up + r.nextLong(to - up) to Unit } + (to to Unit)
         for ((t, what) in steps.sortedWith(compareBy({ it.first }, { if (it.second is Turn) 0 else 1 }))) s = when (what) {
-            is Turn -> BreakMachine.switchMode(BreakMachine.advance(s, t, around, specs, events), LineModes.atChip(what.on, what.unlocked), events)
+            is Turn -> BreakMachine.switchMode(BreakMachine.advance(s, t, around, specs, events), LineModes.atChip(what.on, what.screen), events)
             null -> BreakMachine.act(s, t, around, specs, events)
             else -> BreakMachine.advance(s, t, around, specs, events)
         }
-        val lived = LinkedHashMap<Pair<String, Long>, Long>()
-        val open = LinkedHashMap<Pair<String, Long>, Long>()
+        val lived = LinkedHashMap<Long, Long>()
+        val open = LinkedHashMap<Long, Long>()
         for (e in events) when (e) {
-            is Event.Started -> if (!e.byUser) { lived[e.label to e.startMillis] = e.endMillis; open[e.label to e.startMillis] = e.endMillis }
-            is Event.Cut -> { lived[e.label to e.startMillis] = e.atMillis; open.remove(e.label to e.startMillis) ?: return "seed $seed: $e, which was not entered" }
-            is Event.Ended -> if (!e.byUser) { val end = open.remove(e.label to e.startMillis); if (end != null && end != e.endMillis) return "seed $seed: $e, but it was to end at $end" }
+            is Event.Started -> if (!e.byUser) { lived[e.startMillis] = e.endMillis; open[e.startMillis] = e.endMillis }
+            is Event.Cut -> { lived[e.startMillis] = e.atMillis; open.remove(e.startMillis) ?: return "seed $seed: $e, which was not entered" }
+            is Event.Ended -> if (!e.byUser) { val end = open.remove(e.startMillis); if (end != null && end != e.endMillis) return "seed $seed: $e, but it was to end at $end" }
+            is Event.Due -> return "seed $seed: $e is the engine's to say"
         }
-        val inside = BreakMachine.activesOf(s).filter { !it.byUser }.associate { (it.label to it.startMillis) to it.endMillis }
+        val inside = BreakMachine.activesOf(s).filter { !it.byUser }.associate { it.startMillis to it.endMillis }
         if (open != inside) return "seed $seed: what the events say is not what the line is in: ${open - inside.keys} / ${inside - open.keys}"
 
-        val went = turns.mapIndexed { k, t -> EyesRulesOracle.atChip(t.on.map(modes::getValue), t.unlocked, Span(t.start, turns.getOrNull(k + 1)?.start ?: (to + 1))) }
-        val judged = EyesRulesOracle.live(line, to, acts, went)
-        fun told(k: Kind, a: Long, b: Long) = "${clock(a)}-${clock(b)} $k"
-        val given = judged.breaks.filter { it.span.length > 0 }.map { told(it.kind, it.span.start, it.span.end) }.distinct()
-        val drawn = lived.filter { (k, end) -> end > k.second && k.second < to }.map { (k, end) -> told(kinds.getValue(k.first), k.second, end) }
-        fun said() = "\n   turns " + turns.joinToString { clock(it.start) + " " + it.on.joinToString("+") { m -> m.name } + (if (it.unlocked) " unlocked" else " locked") } + "\n   " + EyeBreaksTest.told(line.copy(actions = acts)) + "\n   to ${clock(to)}"
-        if (given.toSet() != drawn.toSet()) return "seed $seed lived: the rules' alone ${(given - drawn.toSet()).take(4)}, the machine's alone ${(drawn - given.toSet()).take(4)}" + said()
-        val ahead = judged.copy(until = to + 5 * hour)
-        val wanted = (EyesRulesOracle.plan(ahead) + ahead.begun + ahead.breaks.filter { it.span.end > to }).map { told(it.kind, it.span.start, it.span.end) }.toSet()
-        val predicted = BreakMachine.predict(s, to + 5 * hour, around, specs).map { told(kinds.getValue(it.label), it.startMillis, it.endMillis) }.toSet()
-        if (wanted != predicted) return "seed $seed ahead: the rules' alone ${(wanted - predicted).take(4)}, the machine's alone ${(predicted - wanted).take(4)}" + said()
-        return null
+        val went = turns.mapIndexed { k, t -> EyesRulesOracle.atChip(t.on.map(modes::getValue), t.screen, Span(t.start, turns.getOrNull(k + 1)?.start ?: (to + 1))) }
+        fun breaks(l: Map<Long, Long>) = l.filter { it.value > it.key }.map { EyesRulesOracle.Break(Kind.B5, Span(it.key, it.value)) }
+        fun said(d: Line) = "\n   turns " + turns.joinToString { clock(it.start) + " " + it.on.joinToString("+") { m -> m.name } + (if (it.screen) " on" else " off") } + "\n   " + EyeBreaksTest.told(d)
+        // Entered where no mode, nor any action, was.
+        val behind = line.copy(now = to, until = to + 14 * hour, breaks = breaks(lived), actions = acts, modes = went)
+        for (b in behind.breaks) {
+            went.firstOrNull { it.eyes && it.span.start < b.span.end && b.span.start < minOf(it.span.end, to) }?.let { return "seed $seed: in the break of ${clock(b.span.start)} a mode refuses it" + said(behind) }
+            acts.firstOrNull { b.span.start <= it && it < b.span.end }?.let { return "seed $seed: an action in the break of ${clock(b.span.start)}" + said(behind) }
+        }
+        val ahead = BreakMachine.predict(s, behind.until, around, specs).filter { it.startMillis !in lived }.associate { it.startMillis to it.endMillis }
+        val drawn = behind.copy(breaks = behind.breaks + breaks(ahead))
+        val wrong = EyesRulesOracle.check(drawn)
+        return if (wrong.isEmpty()) null else "seed $seed ahead: ${wrong.take(3).map { it.rule + " " + clock(it.at) }}" + said(drawn)
     }
 
     @Test
-    fun the_machine_lives_the_day_the_rules_give() {
-        val first = System.getProperty("omniapp.specFirst")?.toInt() ?: 1
-        val seeds = System.getProperty("omniapp.specSeed")?.toInt()?.let { it..it } ?: first until first + (System.getProperty("omniapp.specSeeds")?.toInt() ?: 300)
+    fun the_machine_lives_a_day_that_keeps_the_goals() {
+        val seeds = System.getProperty("omniapp.specSeed")?.toInt()?.let { it..it } ?: 1..(System.getProperty("omniapp.specSeeds")?.toInt() ?: 300)
         val failed = seeds.toList().parallelStream().map { live(it).orEmpty() }.filter { it.isNotEmpty() }.toList()
-        println("${seeds.count()} days, ${failed.size} differ")
+        println("${seeds.count()} days, ${failed.size} wrong")
         failed.take(4).forEach(::println)
-        assertTrue(failed.isEmpty(), "${failed.size} of ${seeds.count()} days are not lived as the rules give them; ${failed.firstOrNull()}")
+        assertTrue(failed.isEmpty(), "${failed.size} of ${seeds.count()} days; ${failed.firstOrNull()}")
     }
 
     /** However far the line goes in one step, and wherever it stops on the way, it lives the same. */

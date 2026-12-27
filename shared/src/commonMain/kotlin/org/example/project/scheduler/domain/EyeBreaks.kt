@@ -1,37 +1,33 @@
 package org.example.project.scheduler.domain
 
-import org.example.project.scheduler.domain.DynamicPeriods.LABEL_15MIN
-import org.example.project.scheduler.domain.DynamicPeriods.LABEL_20S
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_5MIN
 import org.example.project.scheduler.domain.DynamicPeriods.Span
 import org.example.project.scheduler.domain.DynamicPeriods.Spec
 
 /**
- * `docs/scheduler/default_scheduler_rules_english.md` as the user rewrote it on 2026-12-25 — its *"procedural description of the
- * result"*: **where the three screen breaks fall from the chip on**, read from what is on the line and nothing else. The one place
- * it is applied; [BreakMachine] moves the line over it.
+ * **Where the screen breaks fall from the chip on**: the two goals under *"Screen breaks"* of
+ * `docs/scheduler/default constraints and optimization goals.md` (the user's, 2026-12-27), read from what is on the line and nothing
+ * else. The one place they are applied; [BreakMachine] moves the line over it. A break is 5 minutes of *"away from screen and
+ * moving"*.
  *
- * Each step finds the smallest `s` each of the three cases gives ([Walk.due]), moves it to where the rest it is in began (*"Roll
- * back check"*, [Walk.movedBack]), and puts the break of the one that is then the lowest. What is drawn ahead is what the chip will leave as it moves on, as long as nothing
- * happens that it could not know of.
- *
- * - **"exhausting the eyes" is where something puts it**: every other place is a rest ([Around.rests]), whoever runs there.
- * - **`i`** is the end of the last stretch that counts, begun at or before `s`: an older one has it in `(i, s]`.
- * - **`s` excluded**: a position is a millisecond, so it is the one right after what refuses the break by itself — a "user action",
- *   or a mode where the chip is ([Walk.excluded]). Nothing is moved back then. A break moved back to where a rest began right after
- *   an action begins right after it too (*"If `s`=`p` and `p` is excluded from the continuous `n` stretch, then `s` is
- *   excluded"*); one moved back to a rest the chip is in begins at the chip.
- * - **Two at the same `s`**: the one `s` is not excluded from first, then the longest. The shorter one then finds its obstacle there.
+ * - **The hour of an intensive `s`** needs one stretch of 5 minutes of it, or of "sleep", that touches `[s, s + 1h]`: so one begins
+ *   an hour at most after the first such `s` past the last stretch.
+ * - **The hour of a less intensive `s`** needs a stretch of 15 minutes, or two of 5 apart. Two cost 10 minutes without a task where
+ *   the other costs 15, and *"Minimize periods with no task"* comes next: so two, evenly apart ([Walk.half]).
+ * - **As late as that allows**, for the fewest of them — but where it costs no time a task would have had (somebody who needs no screen
+ *   is there, or nobody can be), such a place comes first ([Walk.cheapest]).
+ * - **Where it is refused** there, it comes right before; and only where it cannot, after it.
+ * - **An hour that has none already**: *"the necessary distance to extend i must be as low as possible"*, so at once.
  */
 object EyeBreaks {
     private const val MIN = 60_000L
     private const val MAX_STEPS = 100_000
 
-    /** What an open stretch of whole milliseconds lacks of its length: a rest between two actions 15 minutes apart is one of 15. */
+    /** What an open stretch of whole milliseconds lacks of its length. */
     private const val OPEN_ENDS_MILLIS = 2L
 
-    /** What is left before a refusal, or between two, is a place for a break from this long on: less is rounding. */
-    private const val SLIVER_MILLIS = 1_000L
+    /** Before a stretch that comes this soon anyway, no break is put. */
+    private const val NO_PLACE_MILLIS = 2_000L
 
     /** Past this, nothing is ever asked for: what the user forbade for ever. */
     private const val NEVER = Long.MAX_VALUE / 2
@@ -44,11 +40,11 @@ object EyeBreaks {
 
     /** The line around the breaks, behind the chip and ahead: each merged and in order, the user's actions left in. */
     data class Around(
-        /** Where nothing puts "exhausting the eyes", these breaks left aside; the hours before bed and the nights included. */
+        /** Where there is neither "intensive screen tasks" nor "less intensive screen tasks", these breaks left aside. */
         val rests: List<Span> = emptyList(),
-        /** "looking 20 feet away" by something else than these breaks: the hours before bed, what the user placed. */
-        val looking: List<Span> = emptyList(),
         val sleeps: List<Span> = emptyList(),
+        /** Where what is outside of [rests] is "less intensive screen tasks". */
+        val less: List<Span> = emptyList(),
     )
 
     /** What the breaks from the chip on are read from. */
@@ -64,38 +60,33 @@ object EyeBreaks {
         val refused: Map<String, List<Span>> = emptyMap(),
         /** The breaks a mode refuses where the chip is. */
         val refusedAtChip: Set<String> = emptySet(),
-        /** The three, as the account has them. One left out is off. */
+        /** The breaks the account has: one, or none where it is off. */
         val specs: List<Spec> = DEFAULT,
     )
 
-    val DEFAULT: List<Spec> = listOf(Spec(LABEL_20S, 20_000L, 20 * MIN), Spec(LABEL_5MIN, 5 * MIN, 60 * MIN), Spec(LABEL_15MIN, 15 * MIN, 120 * MIN))
+    val DEFAULT: List<Spec> = listOf(Spec(LABEL_5MIN, 5 * MIN, 60 * MIN))
 
-    /** A break the procedure put, for its whole length `[startMillis, endMillis)`: it appears in its [pieces]. */
+    /** A break put on `[startMillis, endMillis)`. */
     class Put(
         val label: String,
         val startMillis: Long,
         val endMillis: Long,
-        /** The `s` it was found at, before it was moved to where its rest began. */
+        /** The latest it could have been, before it was moved to where it costs nothing. */
         val dueMillis: Long,
-        /** *"From s to s + d it appears everywhere it is allowed"*. */
         val pieces: List<Span>,
         /** It begins right after the chip, whose own position is excluded from it. */
         val afterChip: Boolean = false,
     )
 
-    /** The longest a break is moved back by, and how far past a window one is asked for that may reach into it. */
-    fun reachBack(specs: List<Spec>): Long = longRest(specs)
-
-    /** *"15 minutes"* — or the 15min break's own length, where the account made it shorter: it is such a stretch by itself. */
-    private fun longRest(specs: List<Spec>): Long =
-        minOf(DynamicPeriods.STRETCH_LONG_MILLIS, specs.firstOrNull { it.label == LABEL_15MIN }?.durationMillis ?: Long.MAX_VALUE)
+    /** How far past a window a break that reaches into it is looked for. They are put in order: none begins before an earlier one. */
+    fun reachBack(specs: List<Spec>): Long = specs.maxOfOrNull { it.durationMillis } ?: 0L
 
     /** Disjoint stretches in order; touching ones are one. */
     private class Stretches {
         val list = ArrayList<Span>()
 
         /** The index of the first that ends after [x]. */
-        private fun firstEndingAfter(x: Long): Int {
+        fun firstEndingAfter(x: Long): Int {
             var lo = 0
             var hi = list.size
             while (lo < hi) { val mid = (lo + hi) ushr 1; if (list[mid].endMillis <= x) lo = mid + 1 else hi = mid }
@@ -121,16 +112,8 @@ object EyeBreaks {
         /** The first that begins after [x]. */
         fun after(x: Long): Span? { val i = firstEndingAfter(x); return list.getOrNull(if (i < list.size && list[i].startMillis <= x) i + 1 else i) }
 
-        /** The last that ends at or before [x]. */
-        fun before(x: Long): Span? = list.getOrNull(firstEndingAfter(x) - 1)
-
-        /** The end of the last one of [length] at least that begins at or before [x], after [than]; null: none. */
-        fun lastEnd(x: Long, length: Long, than: Long): Long? {
-            var i = firstEndingAfter(x)
-            if (i == list.size || list[i].startMillis > x) i--
-            while (i >= 0 && list[i].endMillis > than) { if (list[i].durationMillis >= length) return list[i].endMillis; i-- }
-            return null
-        }
+        /** The first position from [x] on that is in none. */
+        fun outside(x: Long): Long = covering(x)?.endMillis ?: x
     }
 
     private fun of(spans: Iterable<Span>): Stretches = Stretches().also { s -> for (x in spans.sortedBy { it.startMillis }) s.add(x.startMillis, x.endMillis) }
@@ -154,10 +137,7 @@ object EyeBreaks {
         return out
     }
 
-    /**
-     * What the procedure puts from [nowMillis] on, in its order, found as it is asked for: a break may begin up to [reachBack] before
-     * one that was put earlier. It does not end by itself.
-     */
+    /** The breaks from [nowMillis] on, in order, found as they are asked for. It does not end by itself. */
     fun puts(line: Line, nowMillis: Long): Sequence<Put> = sequence {
         val walk = Walk(line, nowMillis)
         repeat(MAX_STEPS) { yield(walk.next() ?: return@sequence) }
@@ -167,245 +147,241 @@ object EyeBreaks {
     /** [Walk.turn]. */
     fun nextTurn(line: Line, nowMillis: Long): Long = Walk(line, nowMillis).turn()
 
-    /** The pieces of breaks that begin in `[nowMillis, untilMillis)`, in order. */
-    fun ahead(line: Line, nowMillis: Long, untilMillis: Long): List<Break> {
-        val until = untilMillis + reachBack(line.specs)
-        return puts(line, nowMillis).takeWhile { it.startMillis < until }
-            .flatMap { p -> p.pieces.map { Break(p.label, it.startMillis, it.endMillis) } }
-            .filter { it.startMillis < untilMillis }
-            .sortedWith(compareBy({ it.startMillis }, { it.label })).toList()
-    }
+    /** The breaks that begin in `[nowMillis, untilMillis)`, in order. */
+    fun ahead(line: Line, nowMillis: Long, untilMillis: Long): List<Break> =
+        puts(line, nowMillis).takeWhile { it.startMillis < untilMillis }.map { Break(it.label, it.startMillis, it.endMillis) }.toList()
 
     private class Walk(line: Line, private val now: Long) {
-        // (of those at one instant, the longest first)
-        private val specs = line.specs.filter { it.durationMillis > 0 && it.cadenceMillis > 0 }.sortedByDescending { it.durationMillis }
-        private val long = longRest(specs) - OPEN_ENDS_MILLIS
+        private val spec = line.specs.firstOrNull { it.label == LABEL_5MIN && it.durationMillis > 0 && it.cadenceMillis > it.durationMillis }
+        private val d = spec?.durationMillis ?: 0L
+        private val hour = spec?.cadenceMillis ?: 0L
 
-        private val points: Stretches = of(line.actions.map { Span(it, it + 1) })
-        private val refusedAtChip = line.refusedAtChip
-        private val atChipWithEyes = line.passed.any { it.startMillis <= now && now < it.endMillis && ChipMode.usesEyes(it.mode) }
-        private val atChipAtRest = line.passed.any { it.startMillis <= now && now < it.endMillis && ChipMode.restsEyes(it.mode) }
-        private val refused = HashMap<String, Stretches>()
+        /** Two breaks this long after each other's end leave a closed hour touching both, whichever `s` it begins at. */
+        private val half = (hour - d) / 2
+        private val long = 3 * d - OPEN_ENDS_MILLIS
 
-        /** Where one cannot begin ([Spec.notFrom]). */
-        private val notFrom = HashMap<String, Stretches>()
+        private val refusedAtChip = spec != null && spec.label in line.refusedAtChip
+        private val refused: Stretches
+        private val notFrom: Stretches
+        private val pausing: Stretches
+        private val filled: Stretches
 
-        /** What each keeps out around it once it is there ([Spec.keeps]), and by whom each is. */
-        private val keeps: Map<String, List<DynamicPeriods.Keeps>> = specs.filter { it.keeps.isNotEmpty() }.associate { it.label to it.keeps }
-
-        /** Where a break would have somebody in it whose eyes rest ([Spec.filled]): there, it is in a rest. */
-        private val filled = HashMap<String, Stretches>()
-
-        /** Who pauses for it, their eyes at rest ([Spec.pausing]): a break right beside them is in that rest. */
-        private val pausing = HashMap<String, Stretches>()
-
-        /** Where each of the breaks is ("$break title$"), the user's included. */
-        private val titles = HashMap<String, Stretches>()
-
-        /** The rests, the breaks of these rules left aside. */
+        /** Neither kind of screen task, the breaks of these rules left aside; and with them. */
         private val given: Stretches
-
-        /** The rests, and "looking 20 feet away" or "sleep", with the breaks. */
         private val rests: Stretches
+        private val less: Stretches
+
+        /** "away from screen and moving" or "sleep". */
         private val away: Stretches
 
-        /**
-         * By break, the ends of the stretches [due] went through so far, each too early for another that follows it but the last.
-         * What is put past one changes nothing up to it, so the next [due] goes on from there (2026-12-25: from the chip on each time,
-         * a week of breaks cost the square of their number).
-         */
-        private val counted = HashMap<String, ArrayList<Long>>()
+        /** Where the walk is: the index in [away] of the last stretch of 5 minutes gone through, -1: none; and the end of the one before it. */
+        private var at = -1
+        private var endBefore: Long? = null
 
         init {
-            val withEyes = Stretches().also { s ->
-                points.list.forEach { s.add(it.startMillis, it.endMillis) }
-                line.passed.forEach { if (ChipMode.usesEyes(it.mode)) s.add(it.startMillis, it.endMillis) }
-            }
-            for (s in specs) {
-                val r = of(s.refused + line.refused[s.label].orEmpty())
-                points.list.forEach { r.add(it.startMillis, it.endMillis) }
-                line.passed.forEach { if (ChipMode.refuses(it.mode, s.label)) r.add(it.startMillis, it.endMillis) }
-                if (s.label in refusedAtChip) r.add(now, now + 1)
-                refused[s.label] = r
-                notFrom[s.label] = of(s.notFrom)
-                filled[s.label] = of(s.filled)
-                pausing[s.label] = of(s.pausing)
-                titles[s.label] = Stretches()
-                counted[s.label] = ArrayList()
-            }
-            val placed = specs.flatMap { s -> s.placed }
-            val passedAway = line.passed.filter { ChipMode.looksAway(it.mode) }.map { Span(it.startMillis, it.endMillis) }
+            val points = of(line.actions.map { Span(it, it + 1) })
+            val withEyes = of(line.passed.filter { ChipMode.usesEyes(it.mode) }.map { Span(it.startMillis, it.endMillis) }).also { s -> points.list.forEach { s.add(it.startMillis, it.endMillis) } }
+            refused = of(spec?.refused.orEmpty() + line.refused[spec?.label].orEmpty() + points.list + line.passed.filter { spec != null && ChipMode.refuses(it.mode, spec.label) }.map { Span(it.startMillis, it.endMillis) })
+            if (refusedAtChip) refused.add(now, now + 1)
+            notFrom = of(spec?.notFrom.orEmpty())
+            pausing = of(spec?.pausing.orEmpty())
+            filled = of(spec?.filled.orEmpty())
+            // (*"Mode rules win over user edits"*: one they placed is not where the chip went in a mode that refuses it)
+            val placed = of(spec?.placed.orEmpty()).minus(withEyes)
             val passedResting = line.passed.filter { ChipMode.restsEyes(it.mode) }.map { Span(it.startMillis, it.endMillis) }
-            given = of(line.around.rests + line.around.looking + line.around.sleeps + placed + passedResting).minus(withEyes)
-            away = of(line.around.looking + placed + passedAway).minus(withEyes)
-            for (s in line.around.sleeps) away.add(s.startMillis, s.endMillis)
+            given = of(line.around.rests + placed.list + passedResting).minus(withEyes)
+            less = of(line.around.less).minus(points).also { s ->
+                val intense = of(line.passed.filter { ChipMode.usesEyes(it.mode) && !ChipMode.lessIntensive(it.mode) }.map { Span(it.startMillis, it.endMillis) })
+                val left = s.minus(intense).list.toList()
+                s.list.clear()
+                left.forEach { s.add(it.startMillis, it.endMillis) }
+                line.passed.filter { ChipMode.lessIntensive(it.mode) }.forEach { s.add(it.startMillis, it.endMillis) }
+            }.minus(points)
             rests = Stretches().also { it.list += given.list }
-            // (*"Mode rules win over user edits"*: one the user placed is not where the chip went in a mode that refuses it)
-            for (s in specs) if (s.placed.isNotEmpty()) of(s.placed).minus(points).minus(of(line.passed.filter { ChipMode.usesEyes(it.mode) && ChipMode.refuses(it.mode, s.label) }.map { Span(it.startMillis, it.endMillis) })).list.forEach { titles.getValue(s.label).add(it.startMillis, it.endMillis) }
-            for (b in line.breaks) lay(b.label, b.startMillis, b.endMillis)
-            for (b in line.breaks) if (b.endMillis > now) pause(b.label, maxOf(b.startMillis, now), b.endMillis)
-            if (keeps.isNotEmpty()) for (b in line.breaks) {
-                if (b.endMillis > now) keepOut(b.label, b.startMillis)
-                keptApart(b.label, b.startMillis, b.endMillis)
+            away = Stretches().also { it.list += placed.list }
+            for (b in line.breaks) if (b.label == LABEL_5MIN) lay(b.startMillis, b.endMillis)
+            for (s in line.around.sleeps) away.add(s.startMillis, s.endMillis)
+            for (i in away.list.indices) {
+                if (away.list[i].startMillis > now) break
+                if (counts(away.list[i])) goThrough(i)
             }
         }
 
-        /** The break of [label] that began at [start] is there: what the user's rules ask because of it keeps out others from now on. */
-        private fun keepOut(label: String, start: Long) {
-            for (k in keeps[label].orEmpty()) refused[k.label]?.add(start + k.fromMillis, start + k.toMillis)
+        private fun counts(s: Span): Boolean = s.durationMillis >= d - OPEN_ENDS_MILLIS
+
+        /** The index of the first stretch that counts after the last one gone through. */
+        private fun known(): Int {
+            var k = at + 1
+            while (k < away.list.size && !counts(away.list[k])) k++
+            return k
         }
 
-        /** The break of [label] is on `[start, end)`: one that would keep it out of there cannot begin any more. */
-        private fun keptApart(label: String, start: Long, end: Long) {
-            for ((by, its) in keeps) for (k in its) if (k.label == label) notFrom.getValue(by).add(start - k.toMillis + 1, end - k.fromMillis)
+        private fun nextKnown(): Span? = away.list.getOrNull(known())
+
+        private fun goThrough(i: Int) {
+            endBefore = if (at < 0) null else away.list[at].endMillis
+            at = i
         }
 
-        private fun lay(label: String, start: Long, end: Long) {
+        private fun lay(start: Long, end: Long) {
             rests.add(start, end)
             away.add(start, end)
-            titles[label]?.add(start, end)
         }
 
-        /** Whoever is in the break of [label] that is on `[start, end)` rests there. */
-        private fun fill(label: String, start: Long, end: Long) {
-            val f = filled.getValue(label)
-            var x = start
-            while (x < end) {
-                val s = f.covering(x) ?: f.after(x)?.takeIf { it.startMillis < end } ?: return
-                val from = maxOf(x, s.startMillis)
-                val to = minOf(end, s.endMillis)
-                given.add(from, to)
-                rests.add(from, to)
-                x = to
-            }
-        }
-
-        /** The break of [label] that is on `[start, end)`, in the rest of whoever pauses for it right before or after. */
-        private fun pause(label: String, start: Long, end: Long) {
-            val runs = pausing[label]?.takeIf { it.list.isNotEmpty() } ?: return
-            val before = runs.covering(start - 1)
-            val after = runs.covering(end)
-            if (before == null && after == null) return
-            // (up to the rest of that run: what is left free between the two is in it too)
-            val from = before?.let { given.before(start)?.endMillis }?.takeIf { it > before.startMillis && start - it <= SLIVER_MILLIS } ?: start
-            val to = after?.let { given.after(end - 1)?.startMillis }?.takeIf { it < after.endMillis && it - end <= SLIVER_MILLIS } ?: end
-            given.add(from, to)
-            rests.add(from, to)
-        }
-
-        /** The end of the last stretch the rule of [spec] counts from, begun at or before [x] and ending after [than]. */
-        private fun lastEnd(spec: Spec, x: Long, than: Long): Long? {
-            if (spec.label == LABEL_20S) return away.lastEnd(x, spec.durationMillis - OPEN_ENDS_MILLIS, than)
-            val rested = rests.lastEnd(x, long, than)
-            if (spec.label != LABEL_5MIN) return rested
-            val taken = titles.getValue(LABEL_5MIN).lastEnd(x, spec.durationMillis - OPEN_ENDS_MILLIS, rested ?: than)
-            return taken ?: rested
-        }
-
-        /** The first position from [x] on with no break of [label], there nor right after it, and where nothing refuses one. */
-        private fun free(spec: Spec, x: Long): Long {
-            val label = spec.label
-            val r = refused.getValue(label)
-            val t = titles.getValue(label)
+        /** The first position from [x] on with a screen task of either kind, and of the one asked for. */
+        private fun firstEyes(x: Long, lessIntensive: Boolean): Long {
             var y = x
             while (y < NEVER) {
-                fun Stretches.near() = (covering(y) ?: after(y)?.takeIf { it.startMillis - y < SLIVER_MILLIS })?.endMillis
-                y = r.near() ?: t.near() ?: from(label, y).takeIf { it > y } ?: return y
+                y = rests.outside(y)
+                val l = less.covering(y)
+                if ((l != null) == lessIntensive) return y
+                y = if (l != null) l.endMillis else less.after(y)?.startMillis ?: return NEVER
             }
             return NEVER
         }
 
-        /** *"Roll back check"* of a break due at [s]: the start of the rest that comes up to [s], and whether that point is excluded from it. */
-        private fun movedBack(label: String, s: Long): Pair<Long, Boolean> {
-            val p = rest(label, s)?.startMillis ?: return s to false
-            val from = from(label, maxOf(p, now))
-            return from to (from == p && p > now && excluded(label, p - 1))
-        }
+        /**
+         * The latest the next break may begin for no hour to be without what it needs; the first place it may be for all that ask for one
+         * by then (before it, one of them would ask for another); the first where it still touches the hour of each, which gains nothing where
+         * a later one can be; and that of the one that asks for it the soonest.
+         */
+        private inner class Due(val due: Long, val since: Long, val touching: Long, val least: Long)
 
-        /** The first position from [x] on where the break of [label] can begin ([Spec.notFrom]). */
-        private fun from(label: String, x: Long): Long = notFrom.getValue(label).covering(x)?.endMillis ?: x
-
-        /** The smallest `s` its case gives [spec], and whether the position before it is one that refuses the break by itself. */
-        private fun due(spec: Spec): Pair<Long, Boolean> {
-            val through = counted.getValue(spec.label)
-            var i = through.lastOrNull() ?: lastEnd(spec, now, Long.MIN_VALUE)
-            while (true) {
-                if (i != null && i >= NEVER) return NEVER to false
-                val from = maxOf(i?.let { it + spec.cadenceMillis } ?: now, now)
-                val s = free(spec, from)
-                if (s >= NEVER) return NEVER to false
-                i = lastEnd(spec, s, i ?: Long.MIN_VALUE) ?: return s to (s > from && excluded(spec.label, s - 1))
-                through += i
+        private fun due(): Due {
+            val last = away.list.getOrNull(at)
+            val end = last?.endMillis ?: Long.MIN_VALUE / 4
+            var due = NEVER
+            var soonest = 0
+            val since = longArrayOf(NEVER, NEVER, NEVER)
+            val least = longArrayOf(NEVER, NEVER, NEVER)
+            fun asks(k: Int, from: Long, by: Long) {
+                if (from >= NEVER) return
+                since[k] = from
+                // (*i* is closed: one that ends right where it begins overlaps it, on its own beside the last one)
+                least[k] = if (k == 2) from else minOf(from, maxOf(from - d, end + 1))
+                if (by < due) { due = by; soonest = k }
             }
+            firstEyes(end, false).let { asks(0, it, it + hour) }
+            firstEyes(end, true).let { x ->
+                // (sooner than half of it where the second would have no place left in the hour)
+                val second = if (x < NEVER) lastFree(maxOf(x, now), maxOf(x + hour, now)) else null
+                // (and a long one that is there already is all an hour needs)
+                val alone = nextKnown()?.takeIf { it.durationMillis >= long && it.startMillis - hour <= x }
+                if (alone != null) asks(1, x, x + hour) else asks(1, x, minOf(x + half, second?.let { it - d - 1 }?.takeIf { it >= maxOf(x, now) } ?: NEVER))
+            }
+            // (what was before the last stretch has that one alone, unless it is a long one; an hour that ended by then is lost)
+            if (last != null && last.durationMillis < long) {
+                val before = firstEyes(maxOf(endBefore ?: (Long.MIN_VALUE / 4), end - hour + 1), true)
+                if (before < last.startMillis) asks(2, end + 1, before + hour)
+            }
+            val all = since.indices.filter { since[it] <= due }
+            return Due(due, all.maxOfOrNull { since[it] } ?: NEVER, all.maxOfOrNull { least[it] } ?: NEVER, least[soonest])
         }
 
-        /** Something is put from [s] on: the stretches that end there or later may go on, or follow a new one. */
-        private fun putFrom(s: Long) {
-            for (through in counted.values) while (through.isNotEmpty() && through.last() >= s) through.removeAt(through.lastIndex)
+        /** The first position from [x] on where a whole break can be. */
+        private fun free(x: Long): Long {
+            var y = x
+            while (y < NEVER) {
+                val r = refused.covering(y) ?: refused.after(y)?.takeIf { it.startMillis < y + d }
+                y = r?.endMillis ?: notFrom.covering(y)?.endMillis ?: return y
+            }
+            return NEVER
         }
 
-        private fun excluded(label: String, x: Long): Boolean = points.covering(x) != null || x == now && label in refusedAtChip
+        /** The last position in `[from, to]` where a whole break can be. */
+        private fun lastFree(from: Long, to: Long): Long? {
+            var y = to
+            while (y >= from) {
+                val r = refused.covering(y) ?: refused.after(y)?.takeIf { it.startMillis < y + d }
+                y = if (r != null) r.startMillis - d else notFrom.covering(y)?.let { it.startMillis - 1 } ?: return y
+            }
+            return null
+        }
 
-        /** *"this continuous n stretch"*: the rest that comes up to [s], as far as nothing refuses [label] there; null: none does. */
-        private fun rest(label: String, s: Long): Span? {
-            val r = refused.getValue(label)
-            val before = given.covering(s - 1)?.takeIf { r.covering(s - 1) == null }
-                // (what a mode leaves at the chip is at that point alone: what is due right after it is not in that rest)
-                ?.takeUnless { atChipAtRest && s == now + 1 && it.endMillis == s } ?: return null
-            return Span(maxOf(before.startMillis, r.before(s - 1)?.endMillis ?: Long.MIN_VALUE), minOf(before.endMillis, r.after(s - 1)?.startMillis ?: Long.MAX_VALUE))
+        /** How much of a break begun at [s] is no task's anyway. */
+        private fun spared(s: Long): Long {
+            fun over(of: Stretches): Long {
+                var sum = 0L
+                var i = of.firstEndingAfter(s)
+                while (i < of.list.size && of.list[i].startMillis < s + d) { sum += minOf(of.list[i].endMillis, s + d) - maxOf(of.list[i].startMillis, s); i++ }
+                return sum
+            }
+            return (over(given) - over(pausing)).coerceAtLeast(0L)
         }
 
         /**
-         * Where the chip must stop at the latest in a mode that leaves something behind it: that changes what is ahead there — a
-         * stretch that counts from there on, another it runs into, or the place a break is due at once what is ahead of the chip
-         * is no longer what it was.
+         * Where in `[from, to]` a break takes the least from the tasks, begun at [to] if it can be or as late as it can: each minute it is
+         * sooner, the ones after it are too, for [d] every `hour + d`. So one wholly in a rest is always better than one that is not.
+         */
+        private fun cheapest(from: Long, to: Long): Long? {
+            var best = lastFree(from, to)
+            var most = best?.let { spared(it) * (hour + d) - (to - it) * d } ?: return null
+            var i = given.firstEndingAfter(from)
+            while (i < given.list.size && given.list[i].startMillis < to + d) {
+                val g = given.list[i++]
+                // (what it spares only bends at the ends of a rest)
+                for (x in longArrayOf(minOf(g.endMillis - d, to), g.startMillis)) {
+                    if (x < from || x > to || free(x) != x) continue
+                    val worth = spared(x) * (hour + d) - (to - x) * d
+                    if (worth > most || worth == most && x > best!!) { best = x; most = worth }
+                }
+            }
+            return best
+        }
+
+        fun next(): Put? {
+            spec ?: return null
+            while (true) {
+                val asked = due()
+                val due = asked.due
+                val known = known()
+                val next = away.list.getOrNull(known)
+                if (next != null && next.startMillis <= maxOf(due, now) + NO_PLACE_MILLIS) { goThrough(known); continue }
+                if (due >= NEVER) { if (next == null) return null; goThrough(known); continue }
+                val from = maxOf(asked.since, now)
+                val latest = maxOf(due, from)
+                // (due where it is refused: right before that, or as soon after as it can be)
+                val s = cheapest(from, latest) ?: cheapest(maxOf(asked.touching, now), latest) ?: cheapest(maxOf(asked.least, now), latest) ?: free(latest)
+                if (next != null && next.startMillis <= s) { goThrough(known); continue }
+                if (s >= NEVER) return null
+                // (what runs into a night is one stretch with it)
+                val end = minOf(s + d, next?.startMillis ?: NEVER)
+                lay(s, end)
+                fill(s, end)
+                for (k in spec.keeps) if (k.label == spec.label) refused.add(s + k.fromMillis, s + k.toMillis)
+                val i = away.firstEndingAfter(s)
+                // (one that touches the last stretch goes on with it)
+                if (i != at) goThrough(i)
+                return Put(spec.label, s, end, latest, listOf(Span(s, end)), afterChip = refusedAtChip && s == now + 1)
+            }
+        }
+
+        /** Whoever needs no screen is in the break too. */
+        private fun fill(start: Long, end: Long) {
+            var x = start
+            while (x < end) {
+                val f = filled.covering(x) ?: filled.after(x)?.takeIf { it.startMillis < end } ?: return
+                given.add(maxOf(x, f.startMillis), minOf(end, f.endMillis))
+                x = f.endMillis
+            }
+        }
+
+        /**
+         * Where the chip must stop at the latest in a mode that leaves something behind it: what is ahead is no longer the same there, a
+         * rest or a stretch the mode eats, or a place that cost nothing and is behind the chip.
          */
         fun turn(): Long {
             var next = Long.MAX_VALUE
             fun at(x: Long) { if (x > now) next = minOf(next, x) }
-            // (what a mode that uses the eyes takes out of a rest where a break can be again is only known there)
-            if (atChipWithEyes) for (s in specs) if (s.label !in refusedAtChip) refused.getValue(s.label).covering(now)?.let { at(it.endMillis) }
-            for (s in specs) if (s.label !in refusedAtChip) lastEnd(s, now, Long.MIN_VALUE)?.let { if (it < NEVER) at(it + s.cadenceMillis) }
-            for ((stretches, length) in listOf(rests to long, away to (specs.minOfOrNull { it.durationMillis } ?: 0L) - OPEN_ENDS_MILLIS)) {
-                stretches.covering(now)?.let {
-                    at(it.startMillis + length - 1)
-                    at(it.startMillis + length)
-                    // (one that ends at the chip goes on with it)
-                    if (it.endMillis > now + 1) at(it.endMillis)
-                }
-                // (nor one a mode eats as the chip goes: what is left of it ahead is a stretch as long as it lasts)
-                stretches.after(now)?.let { at(if (it.startMillis > now + 1) it.startMillis else it.endMillis - length) }
+            val asked = due()
+            if (asked.due < NEVER) { at(asked.due); at(asked.since); at(asked.touching) }
+            for (s in listOf(given, away)) {
+                s.covering(now)?.let { at(now + 1); at(it.endMillis - d); at(it.endMillis) }
+                s.after(now)?.let { at(it.startMillis); at(it.endMillis - d) }
             }
+            less.covering(now)?.let { at(it.endMillis) } ?: less.after(now)?.let { at(it.startMillis) }
+            refused.covering(now)?.let { at(it.endMillis) }
             return next
-        }
-
-        fun next(): Put? {
-            var spec: Spec? = null
-            var s = NEVER
-            var due = NEVER
-            var exclusion = false
-            for (k in specs) {
-                val (found, after) = due(k)
-                if (found >= NEVER) continue
-                val (at, excluded) = if (k.label == LABEL_20S || after) found to after else movedBack(k.label, found)
-                // (an excluded `s` is the position before the first of the break)
-                val sooner = (if (excluded) at - 1 else at).compareTo(if (exclusion) s - 1 else s)
-                if (spec == null || sooner < 0 || sooner == 0 && exclusion && !excluded) { spec = k; s = at; due = found; exclusion = excluded }
-            }
-            val label = (spec ?: return null).label
-            putFrom(s)
-            val end = s + spec.durationMillis
-            val whole = Stretches().also { it.add(s, end) }
-            val r = refused.getValue(label)
-            val pieces = if (r.after(s)?.let { it.startMillis < end } == true) whole.minus(r).list.filter { it.durationMillis >= SLIVER_MILLIS || it.startMillis == s } else whole.list
-            for (p in pieces) {
-                lay(label, p.startMillis, p.endMillis)
-                fill(label, p.startMillis, p.endMillis)
-                pause(label, p.startMillis, p.endMillis)
-                if (keeps.isNotEmpty()) keptApart(label, p.startMillis, p.endMillis)
-            }
-            keepOut(label, s)
-            return Put(label, s, end, due, pieces = pieces.toList(), afterChip = s == now + 1 && exclusion)
         }
     }
 }

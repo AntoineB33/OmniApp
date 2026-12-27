@@ -9,15 +9,12 @@ Global rules that always apply: `AGENTS.md`.
 
 The judges share no code with the scheduler (`:shared:jvmTest`, package `spec`):
 
-- `EyesRulesOracle` — `docs/scheduler/default_scheduler_rules_english.md` (the user's) as code, written from that text alone:
-  its procedure, and what the modes ask of the chip. Its header states every reading the text leaves open; a reading the
-  user overrules is changed there, never a check weakened.
+- `EyesRulesOracle` — the two goals under *"Screen breaks"* of `docs/scheduler/default constraints and optimization goals.md` (the user's) as code, and
+  what the modes ask of the chip, written from that text alone. Its header states every reading the text leaves open; a reading
+  the user overrules is changed there, never a check weakened.
 - `EyeBreaksTest` — where the breaks fall ahead, over random lines, against that judge. `BreakMachineFuzzTest` — the
   machine moved at random with the user acting and switching modes here and there, against the WHOLE past: it keeps only
   what a rule can still read, and the breaks ahead must be those the past whole gives.
-- `FormalDefaultRulesTest` — `default_scheduler_rules.md`, the formal document, run by the rule engine itself against that
-  judge: hand cases, random pasts, every order of switching the five modes. A change of one of the two documents is not
-  done while it is red.
 - `DefaultRulesOnDefaultAccountTest`, `StartStateTest`, `TasksThatNeedNoScreenTest`, `specCheck` — what the calendar DRAWS
   (`DrawnLine`), judged. `DrawnFutureIsStableTest` — a line that lives what was drawn draws the same future. `specCheck`
   first walks the copy's line from its record's front to the chip, as the app's catch-up does: judged half-walked, a closed
@@ -28,45 +25,37 @@ records each night once it is behind the line, and a line stepped without that s
 
 ---
 
-## Screen breaks — the three dynamic restrictive periods
+## Screen breaks — "away from screen and moving"
 
-→ ADR 0003, ADR 0017, ADR 0018. The three are the 20-s look-away, the 5-min pose, the 15-min pose. Terminology: **"screen
-breaks"** everywhere — UI, docs, code identifiers, persisted keys. Each is a period of its own kind (`DynamicPeriods.breakKind`):
-"20s screen break", "5min screen break", "15min screen break" (`PeriodKinds.BREAK_KINDS`), for its whole length.
+→ ADR 0003, ADR 0017, ADR 0018 (the 20 s and 15 min breaks they speak of went 2026-12-27). There is ONE break: 5 minutes of
+*"away from screen and moving"*. Terminology: **"screen breaks"** everywhere — UI, docs, code identifiers, persisted keys. Its kind keeps
+the name it was stored under, `PeriodKinds.BREAK_5MIN` ("5min screen break"), titled as the user's text names it. `BREAK_20S` and
+`BREAK_15MIN` are kinds of the past: what holds one is still read and drawn, and nothing lays one, but "Look away now" its 20 s.
 
 ### One element, one calculation, one machine
 
-- **"Exhausting the eyes" is where something puts it** (the text of 2026-12-25): a task that needs the eyes, a "user action"
-  point, a "no break", a mode, the user's removal of a "no screen". Everywhere else is a rest, whoever is there: a break, a
-  night and its hour before, a run of a task that needs no screen, what the plan leaves empty. In the app's model a period
-  that is or carries "no screen" (`PeriodKinds.coversNoScreen`) is where the eyes rest.
-- **Where the breaks fall is `EyeBreaks`, and nothing else**: the text's procedure, applied to what is on the line — the
-  breaks lived, the action points, the rests, what the user placed, removed or refuses, the modes gone through. Pure; no
-  state of its own. Each step finds the smallest `s` each of the three cases gives, moves each back to where the rest it is due in
-  began, and puts the break of the one that is then the lowest, in the pieces the line leaves it.
-  - A 20s break is due 20 minutes after the last 20 s of "looking 20 feet away" or "sleep"; a 5min break an hour after the last
-    whole 5min break or 15 minutes of rest; a 15min break two hours after the last 15 minutes of rest.
-  - *`s` excluded* only where the position itself refuses the break (an action, a mode at the chip): it is then right after
-    it, and nothing is moved back. Two at one `s`: the one `s` is not excluded from first, then the longest.
-  - **Moved back to a rest's own beginning, it begins as that rest does**: right after the action the rest began after. Moved
-    back to the chip, inside a rest that began before it, it begins at the chip (the user's text of 2026-12-26: *"If `s=p` and …"*).
-  - **What a break asks around it, by the user's rules, holds from the step it is put at** (`Spec.keeps`, `UserRules.KeptAround`):
-    it keeps later breaks out, never one put before it, and a break that would keep out one that is there begins later. Read off
-    the last line drawn instead, a 15min break cut by the next one's demand stayed cut: the next existed because it was.
-  - **What a mode leaves at the chip is that one point** (`EyeBreaks.Walk.atChipAtRest`): it says nothing of a break due right after.
-  - **No break is cancelled** (the user's text since 2026-12-25, evening): one its rest covers whole is there, from where that rest
-    begins. Only a rest shorter than 15 minutes can hold one: a longer one is its obstacle. A machine written by a build of
-    that day can hold cancelled ones (`BreakMachine.Lived.cancelled`): they are dropped.
+- **What the breaks are for is an `s` with "intensive screen tasks" or "less intensive screen tasks"**: a task that needs the eyes (the
+  first, unless it is of the category "less intensive screen tasks"), a "user action" point, a mode. In the app's model a period that is or
+  carries "no screen" (`PeriodKinds.coversNoScreen`) has neither.
+- **What counts as a stretch is "away from screen and moving" or "sleep"**, 5 minutes of it. "Relaxing without screen", a lock, a task that
+  needs no screen or an empty plan is none: leaving early is a break only once "away from screen and moving" is placed.
+- **Where the breaks fall is `EyeBreaks`, and nothing else**: read from what is on the line — the breaks lived, the action points, what the
+  user placed, removed or refuses, the modes gone through. Pure; no state of its own.
+  - After an intensive `s`, one stretch that touches the hour from it: a break begins an hour at most after the first such `s` past the last
+    stretch. After a less intensive one, one of 15 minutes or two of 5 apart: two, evenly apart, which leave less time without a task.
+  - As late as that allows, for the fewest of them; earlier where it costs no task any time.
+  - Refused there, it comes right before; where it cannot, after. An hour that has none already: at once (*"the necessary distance to extend
+    i must be as low as possible"*).
+  - **What a break asks around it, by the user's rules, holds from the step it is put at** (`Spec.keeps`, `UserRules.KeptAround`).
   - Less than a second is no place for a break, nor for a piece of one.
-- **A break comes before the goals** (*"with a bigger priority than the optimization goals"*): what the scheduler placed never
+- **A break comes before the goals** (*"absolute priority over the next ones"*): what the scheduler placed never
   keeps one from being placed, or moved back; only what the user placed, their rules and the nights do.
 - **`BreakMachine` moves the line over it**: the breaks the line is in, the ones lived as far back as a rule can read, the
   actions that can still change an answer, the modes the line went through (`State.rests`). Nothing deduced (a due, a bar, a
   drag) is carried, so nothing is re-derived when history is rewritten. Do not add a deduced field beside them.
 - **A break the line entered stays for its whole nominal length** until an action, a mode or an edit refuses it where the line
-  is. What is ahead is then read again: a break that was not whole is asked again (*"the scheduler will harass the user with a
-  screen break until it is done completely"*).
-- **A "user action" is a point** (`BreakMachine.act`): in a rest it puts "exhausting the eyes" there, so it cuts the break it
+  is. What is ahead is then read again: a break that was not whole is no stretch, so it is asked again.
+- **A "user action" is a point** (`BreakMachine.act`): in a rest it puts "intensive screen tasks" there, so it cuts the break it
   falls in (`Event.Cut`). Elsewhere it changes nothing while the work around it is there; where that work is later removed the
   points still say the eyes were used (`BreakMachine.knowingActions`).
 - **What is armed** (`BreakMachine.nextEventMillis`): the end of the break the line is in, the next break's start, where the mode
@@ -76,8 +65,8 @@ breaks"** everywhere — UI, docs, code identifiers, persisted keys. Each is a p
 
 ### The breaks and the plan read each other
 
-A run of a task that needs no screen is a rest, and so is what the plan leaves empty: where it ends decides when the next
-break is due. And a break turns away who needs the eyes.
+A run of a task that needs no screen, or what the plan leaves empty, has no `s`: the hours start after it. And a break turns away who
+needs the eyes.
 
 - **The plan is built around the breaks, and the breaks around the plan, until both hold** (`fillSchedule` →
   `heldToItsBreaks`, `heldToUserRules`), only where an account has a task that needs no screen (`hasLeafOffScreen`): with
@@ -86,11 +75,9 @@ break is due. And a break turns away who needs the eyes.
 - **What the plan leaves empty** is kept in memory (`state.plannedIdle`), never stored: `breakEnvironment` reads it with the
   user's removals (`script.leftEmpty`) and the last plan's own gaps.
 - **Who is in a break** (`InTheBreaks`): whoever may be there by its resilience, the task whose run it touches, else the one
-  furthest under its share. In a 5min or 15min break it is a run like any other (`auto/`); in a 20s break it is a filler
-  (`auto/break/`, `isBreakFiller`), which no plan is held to. What they have there counts for the rest of the plan
+  furthest under its share. It is a run like any other (`auto/`). What they have there counts for the rest of the plan
   (`ScoreModel`'s `given`).
-- **A pause of one run at a break is part of that run's rest** (`underPauses`, `breakPausedKind`), as is a 20s break right beside
-  a run that refuses it.
+- **A pause of one run at a break is part of that run's rest** (`underPauses`, `breakPausedKind`).
 - **Where the user's rules and the breaks turn in circles** (a rule that empties the time before the very break it reads), the
   break's own time is left without screen tasks (`BreakEnvironment.paused`).
 
@@ -100,16 +87,24 @@ break is due. And a break turns away who needs the eyes.
 
 - **What a mode asks is asked of the chip alone**, by whether a device of the account is unlocked there. `LineModes.atChip` is
   the one place it is decided, for every combination: of two that contradict each other the one switched on last is, and of
-  the others what it leaves possible. "Resting when locked" is on by default: with every device locked there is no
-  "exhausting the eyes", and a break due then is taken there (2026-12-26). A lock alone is no "looking 20 feet away": it stands for no 20s break.
+  the others what it leaves possible. **"Intensive screen tasks when screen on" is on by default**; "reading a book", "less intensive screen
+  tasks when screen on", "less intensive screen tasks" and "inactivity" are off.
+- **So with a screen on, a break due waits ahead of the chip** (*"away from screen and moving" → no "intensive screen tasks"*): told once,
+  where it fell due (`SchedulerEngine.tellDue`), and taken when the screen goes off. With every screen off, or that mode off, it is entered
+  where it falls.
+- **A mode asking for a kind of screen task plans the tasks of it** (`SchedulerDomain.tasksOfMode`): under an intensive one no task of the
+  category "less intensive screen tasks", under a less intensive one those alone, and no difference where the account has none.
+- **Every stretch with the screens off is remembered** (`ChipMode.remembered`), by the machine and by what the pauses are derived into
+  (`LineModes.passed`) alike: a break begun there was told to nobody. It is NOT a `ChipMode.leaves`: that wakes the machine at each turn.
 - **A mode wins over what the user placed** (*"Mode rules win over user edits"*, 2026-12-26): a break of theirs is not where a mode
-  refuses it, neither entered nor counted, and goes on when the mode ends. Mode "inactivity" switched off
+  refuses it, neither entered nor counted, and goes on when the mode ends. With the default mode and a screen on, "away from screen and moving" dropped over the now-line is eaten by it. Mode "inactivity" switched off
   leaves "inactivity" over all they had put there by then. A mode rule of THEIR rules wins over
   their blocks too. Both by one mechanism, `ModesOverBlocks`: what the mode refuses of the blocks AT THE CHIP is under a "no B" laid from
-  there to the block's end, and cut where the mode, the block or the rule ends. A block ahead is not touched before the chip is there. It is
+  there to the block's end, and cut where the mode, the block or the rule ends. A block ahead is not touched before the chip is there. **The line eats the block as it goes** (`calendar requirements.md`): the calendar draws what is left ahead of
+  the chip (`ModesOverBlocks.asSeen`, ids ending `/ahead`), and an edit of that piece is the block's (`SchedulerReducer.asSeen`). It is
   in no history (an undo reads the block from the edits still made). **A device answers its own changes alone** (mode, blocks, rules), never
   a "no B" that arrived: two that see different locks would lay and cut it in turn for ever, a push each time. `ModesInTheEngineTest`.
-- **Where the modes say nothing of the eyes**, a device unlocked leaves them to who is there; none unlocked is a rest.
+- **Where the modes say nothing of the eyes**, a device unlocked leaves them to who is there; none unlocked says nothing either.
 - **The switches are the user's state** (`SchedulerState.modeSwitches`: mode, on, since when), synced, one history unit each; kept
   for 15 days once another replaced them. Mode "inactivity" switched off leaves its "inactivity" behind it as a period.
 - **A mode switched, or a device locked or unlocked, is on the line from that instant** (`turnMode`): the machine goes over to it
@@ -122,7 +117,7 @@ break is due. And a break turns away who needs the eyes.
 
 ### Asleep, closed, locked
 
-- **The chip is where it would have been had it moved on** (`scheduler_requirements.md`): a stretch the program did not run in is
+- **The chip is where it would have been had it moved on** (`scheduler requirements.md`): a stretch the program did not run in is
   walked with what the OS recorded of this device's locks, the modes that were on, and the instantaneous scheduler where a
   task that needs no screen may be there (`planJourney`; at most 3 s of planning per stretch, `JOURNEY_PLANS_COST_MILLIS`).
 - **The lock records make rests behind the line, whatever the switches** (*"If the app looks at the records of locks and unlocks
@@ -131,7 +126,7 @@ break is due. And a break turns away who needs the eyes.
   a peer's rows, never on a timer. This device's own OS record is read only for the time the app did not run
   (`osUnlocksToRead`); where the OS cannot tell (iOS, the web) nothing is assumed before the first run, and the time the app
   was closed counts as locked. Windows' record knows sleep and shutdown, not Win+L.
-- **An unlock is an action at the lock's last instant**: a lock and the break after it are two rests.
+- **An unlock is an action at the lock's last instant.**
 - **A break due at the launch is announced** (`BoundarySweep.startAt`).
 
 ### User actions
@@ -167,7 +162,7 @@ break is due. And a break turns away who needs the eyes.
 - **A leap meets the nights it crosses** (`SchedulerDomain.breakEnvironment` projects the sleep schedule from where the
   machine stands, not from the clock): projected from the clock, a line landing after a night found breaks inside it and
   inside its hour before bed. Once behind the line a night is the record's (`MaterializePastSleep`).
-- **A break the user placed** (`docs/scheduler/calendar_requirements.md`; `DraggedBreakTest`): dragged on the calendar or
+- **A break the user placed** (`docs/scheduler/calendar requirements.md`; `DraggedBreakTest`): dragged on the calendar or
   added from the Search window, it is the **user's period of the break's kind**, and a drag leaves "x -> no <break>" where
   it no longer is. Both are ordinary edits: in the state, synced, one Undo unit, blue. The machine reads them through the
   one funnel of the markers (`SchedulerDomain.breakRefusals` → `dynamicPeriodSpecs`):
@@ -178,11 +173,8 @@ break is due. And a break turns away who needs the eyes.
   - `Spec.removed`: a banked break there is no more, on every device.
   - The work recorded under a break put over the past is cut where it refuses the task, in the drag's unit
     (`stripRecordsUnderPeriod`).
-- **A removal of a "no screen" period refuses all three breaks** there, and the night and its hour (`breakRefusals`,
-  2026-12-12): each is a rest, and the user said there is none.
-- **A "no break" says "exhausting the eyes"** (`PeriodKinds.periodsKeptOutBy`): it keeps out the three breaks, "looking 20 feet
-  away", "no screen" and the hour before bed, never a night (*"the placement of "sleep" has a higher priority than the
-  constraints"*); of it and a "no screen" the newer edit is there.
+- **A removal of a "no screen" period refuses the break** there (`breakRefusals`): the break brings it. The night and its hour bring none
+  since 2026-12-27, so they stay.
 - **A materialized break is never an input to its own placement.** `restrictivePeriodsOf` drops `screenBreak` panels.
 
 ### A break is not chosen inside a block the user placed that refuses it
@@ -211,8 +203,7 @@ break is due. And a break turns away who needs the eyes.
   is announced then (`Started.untold`).
 - **A LOCK silences this device** (`deviceUnlocked()`): every §11/§15 output gates on it; a task switch and a break due
   are suppressed, not spent. **An ALARM is the one deliberate exception** (ADR 0010). `LockedDeviceIsSilentTest`.
-- **The plan is built around the breaks drawn** (`SchedulerDomain.breaksTheLineWillMeet`), the three of them, where they
-  fall. A task needing the eyes is on the line in none of them, nor in a night.
+- **The plan is built around the breaks drawn** (`SchedulerDomain.breaksTheLineWillMeet`), where they fall. A task needing the eyes is on the line in none of them, nor in a night.
 - **The now-line NEVER JUMPS**: a distant position is a JOURNEY (`SchedulerEngine.sweepNowLineTo`, one `sweepStepMillis`
   at a time) which walks the plan ALREADY HELD and searches nothing; past its front the repetition is unrolled
   (`ExtendSchedule(unrollOnly = true)`), and an account whose plan reads the mode is planned at each change of it
@@ -224,12 +215,12 @@ break is due. And a break turns away who needs the eyes.
   (`TaskSchedulerViewModel.holdDisplay`), the walk runs OFF the main thread (`planDispatcher`), the line it lands on gets
   its ten seconds, and only then are the intents dispatched meanwhile reduced. On the main thread it froze the window
   7.5 s on a copy of the release account. `LaunchBehindTheDisplayTest`.
-- **The server is told the two poses' dues and never runs the scheduler** (`publish_next_break`), when what places them changed.
+- **The server is told the break's due and never runs the scheduler** (`publish_next_break`), when what places them changed.
   What it is told is when the rest ends that a walk away from every device begins, by the modes that are on
   (`SchedulerEngine.restedAway`; `pause-cue.md`).
 - **"Look away now" is a conducted 20 s break started on the machine the line carries** (`SchedulerEngine.conductBreak`
   → `BreakMachine.conduct`). Never banked: **recorded as a period** (`RecordConductedBreak`) **at the press**, on
-  [press, press + 20 s], marked `TaskPanel.conductedBreak` — load-bearing: it anchors the next 20s break. A newer press
+  [press, press + 20 s], marked `TaskPanel.conductedBreak`. It bars no break and is asked for by none. A newer press
   replaces the one it interrupts; one the app stopped in stays. The press re-plans.
 - **A conducted look-away IS a 20 s screen break**: its kind is `PeriodKinds.BREAK_20S` (one an older build recorded as
   `inactivity` is healed by `TaskPanel.restrictiveKind`), and **no work is recorded inside it** (`breakRefusedRanges`,

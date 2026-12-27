@@ -12,7 +12,7 @@ import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *User actions on devices*: *"User actions on devices of the account are shown"*
+ * `docs/scheduler/calendar requirements.md` § *User actions on devices*: *"User actions on devices of the account are shown"*
  * — what the user does on one device reaches the other with a reconcile, once, sealed, and is kept a week on the server.
  */
 class UserActionsSyncTest {

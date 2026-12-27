@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * `docs/scheduler/scheduler_requirements.md` R73: *"The state of the line can be modified only by the user, the mode
+ * `docs/scheduler/scheduler requirements.md` R73: *"The state of the line can be modified only by the user, the mode
  * rules, the "generated script", the memory limit managers and the syncing between devices."*
  *
  * The user's own writes come from the windows, as the user's gestures. Everything else the app does to the state comes

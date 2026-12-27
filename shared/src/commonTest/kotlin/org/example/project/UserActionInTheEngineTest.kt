@@ -23,11 +23,12 @@ import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.GeneratedScript
 import org.example.project.scheduler.domain.LineMode
+import org.example.project.scheduler.domain.LineModes
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
-import org.example.project.scheduler.platform.DeviceKind
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.persistence.FrozenScreenBreakStore
+import org.example.project.scheduler.platform.DeviceKind
 import org.example.project.scheduler.state.NotificationTitles
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
@@ -39,9 +40,8 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/default_scheduler_rules_english.md`: *"a point in time with a user action on a device also has "exhausting
- * the eyes""* — a break the user acts in is cut there and starts again right after, through the running engine: what is banked,
- * what is announced, what the server is told.
+ * `docs/scheduler/default constraints and optimization goals.md`: *""user action" → "intensive screen tasks""* — a break the user acts in is cut there and starts again right after, through the running engine: what is banked,
+ * what is announced, what the server is told. With the mode on by default no break is entered at a screen at all: it is off here.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class UserActionInTheEngineTest {
@@ -78,10 +78,10 @@ class UserActionInTheEngineTest {
         fun said(title: String) = vm.state.value.notificationLog.filter { it.title == title }
     }
 
-    /** An engine started at [T0], the three breaks all ended [agoMillis] before, at work on a task that needs the eyes since. */
+    /** An engine started at [T0], the break ended [agoMillis] before, at work on a task that needs the eyes since. */
     private fun TestScope.harness(agoMillis: Long, lastActionBetween: ((Long, Long) -> Long?)? = null): Harness {
         val scheduler = testScheduler
-        val empty = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        val empty = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, modeSwitches = LineModes.switched(emptyList(), LineMode.IntensiveWhenScreenOn, false, 0L))
         val vm =
             TaskSchedulerViewModel(
                 initial = SchedulerReducer.reduce(empty, SchedulerIntent.SetCellTitle(empty.lists[empty.rootListId]!!.cellIds[0], "A")).worked("A", T0 - agoMillis, T0),
@@ -140,17 +140,6 @@ class UserActionInTheEngineTest {
         assertEquals(last + 5 * MIN - 2 * MIN, h.breaks(DynamicPeriods.LABEL_5MIN, due).maxOf { it.second }.let { it - it % SEC }, "five whole minutes from the last action")
     }
 
-    @Test
-    fun resume_work_is_said_once_the_20s_break_was_really_taken() = runTest {
-        val h = harness(agoMillis = 30 * MIN)
-        goTo(10 * SEC)
-        h.engine.userAction()
-        goTo(25 * SEC)
-        assertEquals(emptyList(), h.said(NotificationTitles.SCREEN_BREAK_OVER), "cut at 10 s, it is not over at 20 s")
-        goTo(35 * SEC)
-        assertEquals(listOf(T0 + 30 * SEC), h.said(NotificationTitles.SCREEN_BREAK_OVER).map { it.timeMillis - it.timeMillis % SEC })
-    }
-
     /**
      * *"As soon as $i_c$ has a schedule that … doesn't satisfy docs\scheduler\, the instantaneous scheduler starts"*: the
      * break the action moved right is where the plan had its tasks. So it repairs the plan at the action, and at most once a
@@ -194,9 +183,9 @@ class UserActionInTheEngineTest {
 
     @Test
     fun working_through_a_break_is_not_a_server_write_per_action() = runTest {
-        val h = harness(agoMillis = 118 * MIN)
+        val h = harness(agoMillis = 58 * MIN)
         goTo(3 * MIN)
-        assertTrue(h.breaks(DynamicPeriods.LABEL_15MIN, T0).isNotEmpty(), "the line is in the 15min break: ${h.engine.frozenBreaks.value?.breaks}")
+        assertTrue(h.breaks(DynamicPeriods.LABEL_5MIN, T0).isNotEmpty(), "the line is in the break: ${h.engine.frozenBreaks.value?.breaks}")
         val written = h.gateway.breakWrites.size
         for (k in 0 until 12) {
             goTo(3 * MIN + k * 30 * SEC)
@@ -204,36 +193,34 @@ class UserActionInTheEngineTest {
             runCurrent()
         }
         goTo(10 * MIN)
-        // (one: the 5min break that stood with it is gone at the first action)
         assertTrue(h.gateway.breakWrites.size <= written + 1, "${h.gateway.breakWrites.drop(written)}")
     }
 
     /**
-     * A break due goes on behind a lock for its own length, by default and with "looking 20 feet away when locked"; with "no break" none does.
-     * The server says when "the pause is over": it is told which, at the switch.
+     * A break due is taken behind a lock, but in a mode that asks for a screen task whether a screen is on or not. The server says when "the
+     * pause is over": it is told which, at the switch.
      */
     @Test
     fun the_server_is_told_how_long_a_lock_has_to_last_in_the_modes_there_are() = runTest {
         val h = harness(agoMillis = 58 * MIN)
         goTo(1 * MIN)
         fun told() = h.gateway.breakWrites.last().let { it.fiveMinDueMillis to it.fifteenMinDueMillis }
-        val five = T0 + 2 * MIN
-        val fifteen = T0 + 62 * MIN
-        assertEquals<Any?>(five to fifteen, told(), "resting when locked")
-        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.LookingWhenLocked, true))
+        val due = T0 + 2 * MIN
+        assertEquals<Any?>(due to null, told(), "no mode")
+        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.LessIntensiveWhenScreenOn, true))
         goTo(1 * MIN + 5 * SEC)
-        assertEquals<Any?>(five to fifteen, told(), "looking 20 feet away when locked")
-        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.NoBreak, true))
+        assertEquals<Any?>(due to null, told(), "only when a screen is on")
+        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.ReadingABook, true))
         goTo(1 * MIN + 10 * SEC)
-        assertEquals<Any?>(null to null, told(), "no break: a lock rests nobody's eyes")
-        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.NoBreak, false))
-        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.LookingWhenLocked, false))
+        assertEquals<Any?>(null to null, told(), "reading a book: a lock rests nobody's eyes")
+        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.ReadingABook, false))
+        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.LessIntensiveWhenScreenOn, false))
         goTo(1 * MIN + 15 * SEC)
-        assertEquals<Any?>(five to fifteen, told(), "as before")
+        assertEquals<Any?>(due to null, told(), "as before")
     }
 
     /**
-     * *"a point in time with a user action on a device also has "exhausting the eyes""*, whatever is left around it: the work behind the
+     * *""user action" → "intensive screen tasks""*, whatever is left around it: the work behind the
      * chip removed, the time it took is no rest where the user kept acting.
      */
     @Test

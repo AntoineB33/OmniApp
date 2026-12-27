@@ -200,7 +200,7 @@ enum class MenuControl(val title: String, val mode: org.example.project.schedule
     MinimumTimeWeight("Minimum time weight"),
     /** The user's rules in the formal syntax (`UserRules`): a text, applied with its button, refused with a notice. */
     UserRules("Rules"),
-    /** The generated script in force (`docs/scheduler/scheduler_requirements.md`), in words, which the user may edit. */
+    /** The generated script in force (`docs/scheduler/scheduler requirements.md`), in words, which the user may edit. */
     GeneratedScript("Generated script"),
     SleepSchedule("Sleep"),
     SoundVolume("Global volume"),
@@ -224,11 +224,11 @@ enum class MenuControl(val title: String, val mode: org.example.project.schedule
     /** User rule 2026-11-04: the Supabase project this device syncs with (docs/SERVER_SETUP.md) — the settings page's menu has it. */
     Server("Server"),
 
-    // The user's modes (`docs/scheduler/default_scheduler_rules_english.md`), each a switch.
-    ModeNoBreak("Mode \"no break\"", org.example.project.scheduler.domain.LineMode.NoBreak),
-    ModeNotRestingWhenUnlocked("Mode \"not resting when unlocked\"", org.example.project.scheduler.domain.LineMode.NotRestingWhenUnlocked),
-    ModeLookingWhenLocked("Mode \"looking 20 feet away when locked\"", org.example.project.scheduler.domain.LineMode.LookingWhenLocked),
-    ModeRestingWhenLocked("Mode \"resting when locked\"", org.example.project.scheduler.domain.LineMode.RestingWhenLocked),
+    // The user's modes (`docs/scheduler/default constraints and optimization goals.md`), each a switch.
+    ModeIntensiveWhenScreenOn("Mode \"intensive screen tasks when screen on\"", org.example.project.scheduler.domain.LineMode.IntensiveWhenScreenOn),
+    ModeReadingABook("Mode \"reading a book\"", org.example.project.scheduler.domain.LineMode.ReadingABook),
+    ModeLessIntensiveWhenScreenOn("Mode \"less intensive screen tasks when screen on\"", org.example.project.scheduler.domain.LineMode.LessIntensiveWhenScreenOn),
+    ModeLessIntensive("Mode \"less intensive screen tasks\"", org.example.project.scheduler.domain.LineMode.LessIntensive),
     ModeInactivity("Mode \"inactivity\"", org.example.project.scheduler.domain.LineMode.Inactivity),
     ;
 

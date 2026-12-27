@@ -12,7 +12,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **Does a fresh account's calendar obey `docs/scheduler/default_scheduler_rules_english.md`?** — the default rules alone (the
+ * **Does a fresh account's calendar obey `docs/scheduler/default constraints and optimization goals.md`?** — the default rules alone (the
  * three production screen breaks, the default Sleep schedule and its hour before bed), the line drawn ahead of now over
  * three days ([DrawnLine]), judged by [EyesRulesOracle]. The real-account half is `DefaultRulesOnRealAccountTest`.
  *
@@ -61,13 +61,13 @@ class DefaultRulesOnDefaultAccountTest {
         val violations = line.check()
         println("default account from ${DrawnLine.clock(now)} UTC, 3 days:\n" + line.report(violations))
         violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
-        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
+        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default constraints and optimization goals.md (printed above)")
     }
 
     /**
      * The chip [intoMillis] inside the first break of [kind] the default account draws from 9:00, the line lived up to
      * there at a screen by the engine's own step, and judged with no past — as `specCheck` judges a real account. The
-     * break running at the chip is on the line whole (`scheduler_requirements.md`: the line runs from −∞, its past
+     * break running at the chip is on the line whole (`scheduler requirements.md`: the line runs from −∞, its past
      * included), so its end is the next due's anchor: `end of ("20s break" for ≥ 20s)`, a 20s break started 6 s before
      * the chip is one 20 s break, not a 14 s piece (`specCheck`, 2026-12-06 12:00: the next 20s break was judged 14 s
      * late against now + 20 min).
@@ -80,7 +80,7 @@ class DefaultRulesOnDefaultAccountTest {
         var t = t0 + 9 * 3_600_000L
         lived.to(t)
         val first = DrawnLine.of(state, t, t + 3 * day, TimeZone.UTC, lived.record).let {
-            when (kind) { "20s" -> it.breaks20; "5min" -> it.breaks5; else -> it.breaks15 }
+            it.breaks5
         }.first()
         val now = first.start + intoMillis
         while (t < now) {
@@ -91,7 +91,7 @@ class DefaultRulesOnDefaultAccountTest {
         val violations = line.check()
         println("default account, the chip ${intoMillis / 1000} s into the $kind break of ${DrawnLine.clock(first.start)} UTC:\n" + line.report(violations))
         violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
-        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
+        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default constraints and optimization goals.md (printed above)")
     }
 
     /**
@@ -126,7 +126,7 @@ class DefaultRulesOnDefaultAccountTest {
         val violations = line.check()
         println("default account from ${DrawnLine.clock(now)} UTC, the user's block ${DrawnLine.clock(t0 + blockFrom)}..${DrawnLine.clock(t0 + blockTo)}:\n" + line.report(violations))
         println("  drawn:\n" + line.dump(now, t0 + blockTo + 30 * 60_000))
-        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
+        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default constraints and optimization goals.md (printed above)")
     }
 
     @Test
@@ -142,13 +142,13 @@ class DefaultRulesOnDefaultAccountTest {
      */
     @Test
     fun a_users_block_across_bedtime_has_the_night_start_at_its_end() = blockInTheNight(21 * 60 + 15, 23 * 60 + 15) { line, blockEnd ->
-        assertTrue((line.breaks5 + line.breaks15).none { it.start >= blockEnd && it.start < blockEnd + 3_600_000L }, "a break in the night that starts at the block's end")
+        assertTrue(line.breaks5.none { it.start >= blockEnd && it.start < blockEnd + 3_600_000L }, "a break in the night that starts at the block's end")
     }
 
     /** A block the user placed two hours into the night's sleep (02:07:05–04:07:05): the night gives way and resumes at its end, which is the rest due by then. */
     @Test
     fun a_users_block_inside_the_night_has_the_night_go_on_at_its_end() = blockInTheNight(24 * 60 + 2 * 60 + 7, 24 * 60 + 4 * 60 + 7, 5) { line, blockEnd ->
-        assertTrue((line.breaks5 + line.breaks15).none { it.start >= blockEnd && it.start < blockEnd + 3_600_000L }, "a break in the night that goes on at the block's end")
+        assertTrue(line.breaks5.none { it.start >= blockEnd && it.start < blockEnd + 3_600_000L }, "a break in the night that goes on at the block's end")
     }
 
     /**
@@ -162,7 +162,7 @@ class DefaultRulesOnDefaultAccountTest {
             val start = end - 2 * 3_600_000L
             assertTrue(line.tasks.any { it.byUser && it.span.start == start && it.span.end == end }, "occurrence $k is not drawn as the user's")
             assertTrue(line.sleeps.none { it.start < end && it.end > start }, "the night stands over occurrence $k")
-            assertTrue((line.breaks20 + line.breaks5 + line.breaks15).none { it.start < end && it.end > start }, "a break inside occurrence $k")
+            assertTrue(line.breaks5.none { it.start < end && it.end > start }, "a break inside occurrence $k")
         }
     }
 
@@ -191,7 +191,7 @@ class DefaultRulesOnDefaultAccountTest {
         assertTrue(line.sleeps.any { it.start == blockEnd }, "the night does not start at the block's end, ${DrawnLine.clock(blockEnd)}")
         assertTrue(line.sleeps.none { it.start < blockEnd && it.end > blockStart }, "the night stands over the user's block")
         assertTrue(line.beforeBeds.none { it.start < blockEnd && it.end > blockStart }, "an hour before bed over the user's block")
-        assertTrue((line.breaks20 + line.breaks5 + line.breaks15).none { it.start < blockEnd && it.end > blockStart }, "a break inside the user's block")
+        assertTrue(line.breaks5.none { it.start < blockEnd && it.end > blockStart }, "a break inside the user's block")
         more(line, blockEnd)
     }
 
@@ -241,7 +241,7 @@ class DefaultRulesOnDefaultAccountTest {
         val until = now + 3 * day
         val unwalked = DrawnLine.of(lived.state, now, until, TimeZone.UTC, record)
         assertTrue(
-            unwalked.check().any { it.rule == "20s break due" },
+            unwalked.check().any { it.rule == "a break as soon as it can be" },
             "the case reproduces the half-walked line (the record stopping at the close): ${unwalked.report(unwalked.check())}",
         )
         val (walkedState, walkedRecord) = DefaultRulesOnRealAccountTest.walkedTo(now, lived.state, record, TimeZone.UTC)
@@ -250,9 +250,9 @@ class DefaultRulesOnDefaultAccountTest {
         val violations = line.check()
         println("default account closed at ${DrawnLine.clock(closed)} UTC, judged at ${DrawnLine.clock(now)}:\n" + line.report(violations))
         violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
-        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
+        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default constraints and optimization goals.md (printed above)")
         fun first(l: List<EyesRulesOracle.Span>) = (l.minOf { it.start } - now) / 60_000L
-        assertEquals(listOf(1L, 60L, 120L), listOf(first(line.breaks20), first(line.breaks5), first(line.breaks15)), "minutes after the launch")
-        assertEquals(listOf("20s", "20s"), walkedRecord.breaks.filter { it.startMillis > closed }.map { it.label }, "in the stretch it was closed")
+        assertEquals(60L, first(line.breaks5), "minutes after the launch")
+        assertEquals(listOf("5min"), walkedRecord.breaks.filter { it.startMillis > closed }.map { it.label }, "in the stretch it was closed")
     }
 }

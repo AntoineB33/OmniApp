@@ -20,7 +20,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/calendar_requirements.md`:
+ * `docs/scheduler/calendar requirements.md`:
  *  - *"If the user wants to remove B at [20, 70], under the hood it actually doesn't remove B but places a period x
  *    outlined in blue with 'x -> no B'. The generated script can't remove x [20, 70]."*
  *  - *"If the user unpins a block outlined in blue, it is not outlined in blue anymore and the generated script can
@@ -100,7 +100,7 @@ class RemovalPeriodTest {
     }
 
     /**
-     * *"It actually doesn't remove B but places a period x"*, and `scheduler_requirements.md`: *"An older edit gives way only
+     * *"It actually doesn't remove B but places a period x"*, and `scheduler requirements.md`: *"An older edit gives way only
      * where, and as long as, it contradicts newer ones: when that contradiction disappears, it applies again."* — B, an edit of
      * the user's, is where it was once x is removed, moved off it, or taken away by the script, which it may once unpinned.
      */
@@ -193,37 +193,34 @@ class RemovalPeriodTest {
         assertTrue(listed(moved).any { it.id == night.id }, "the night is back where x is no more")
     }
 
-    /** `consequences.md`: *"If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future."* */
+    /** *"The user edits win"*: a break they forbid ahead is nowhere ahead. */
     @Test
-    fun a_user_edit_forbidding_the_20s_break_ahead_leaves_none() {
+    fun a_user_edit_forbidding_the_break_ahead_leaves_none() {
         var state = planned(account())
         val far = now + 3 * day
-        state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.noPeriodKind(PeriodKinds.BREAK_20S), now, far))
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.noPeriodKind(PeriodKinds.BREAK_5MIN), now, far))
         state = planned(state)
         val env = SchedulerDomain.breakEnvironment(state, now, far, TimeZone.UTC)
         val record = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
         val line = DrawnLine.of(state, now, far, TimeZone.UTC, record)
-        // (far stands for +∞: a 20s break may start where the edit ends)
-        val twenties = line.breaks20.filter { it.end > now && it.start < far }
-        assertTrue(twenties.isEmpty(), "20s breaks ahead: ${twenties.take(5).map { DrawnLine.clock(it.start) }}")
-        // and the other breaks still stand (the edit is no "no screen")
-        assertTrue(line.breaks5.any { it.start > now }, "no 5min break left either")
+        // (far stands for +∞: a break may start where the edit ends)
+        val ahead = line.breaks5.filter { it.end > now && it.start < far }
+        assertTrue(ahead.isEmpty(), "breaks ahead: ${ahead.take(5).map { DrawnLine.clock(it.start) }}")
     }
 
     @Test
     fun removing_a_period_places_x_and_the_rules_lay_nothing_of_its_kind_there() {
-        // `calendar_requirements.md` names no kind of block: B a period, "x -> no B" refuses B's kind. Here B is a "no
-        // screen" period the user drew over tonight's bedtime: removed, neither the night, nor the hour before bed, nor a
-        // 5min or 15min break (each "→ no screen") is laid in x.
+        // `calendar requirements.md` names no kind of block: B a period, "x -> no B" refuses B's kind. Here B is a sleep the user
+        // drew over tonight's bedtime: removed, the night is not laid in x.
         var state = planned(account())
         val night = SchedulerDomain.projectedSleepPeriods(state, now, now + day, TimeZone.UTC).first { it.kind == PeriodKinds.SLEEP }
         val from = night.startMillis - 2 * h
         val to = night.startMillis + 2 * h
-        state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, from, to))
-        val drawn = state.panels.single { it.isRestrictivePeriod && it.restrictiveKind == PeriodKinds.NO_SCREEN && it.startEpochMillis == from }
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.SLEEP, from, to))
+        val drawn = state.panels.single { it.isRestrictivePeriod && it.restrictiveKind == PeriodKinds.SLEEP && it.startEpochMillis == from }
         state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(drawn.id))
         assertTrue(state.panels.none { it.id == drawn.id }, "the period is still there")
-        val x = state.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }
+        val x = state.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.SLEEP) }
         assertEquals(from to to, x.startEpochMillis to x.endEpochMillis)
         assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(x), "x is not outlined in blue")
         assertEquals("no " + drawn.title, x.title)
@@ -233,7 +230,7 @@ class RemovalPeriodTest {
 
         state = planned(state)
         val rest = SchedulerDomain.projectedSleepPeriods(state, now, now + day, TimeZone.UTC)
-            .filter { it.kind == PeriodKinds.SLEEP || it.kind == PeriodKinds.BEFORE_BED || it.kind == PeriodKinds.NO_SCREEN }
+            .filter { it.kind == PeriodKinds.SLEEP }
         assertTrue(rest.none { it.startMillis < to && from < it.endMillis }, "the night laid in x: ${rest.map { DrawnLine.clock(it.startMillis) + ".." + DrawnLine.clock(it.endMillis) + " " + it.kind }}")
         assertTrue(rest.any { it.kind == PeriodKinds.SLEEP && it.startMillis == to }, "the night does not resume at x's end")
         val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)

@@ -71,7 +71,7 @@ data class PeriodCrossing(
 )
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: **the "allocated resources quantity" hyperparameter `q` in [0, 1]** until the user
+ * `docs/scheduler/scheduler requirements.md`: **the "allocated resources quantity" hyperparameter `q` in [0, 1]** until the user
  * sets another — a quarter of what the pace allows, given back once the search has gone `q²` of it without a gain
  * (`SearchBudget.paced`): a run to `now + 168 h` on a 12-task tree is about a minute and a half (2026-11-21; it was half an
  * hour when every step spent its whole grant).
@@ -511,7 +511,7 @@ data class SupabaseUsageEntry(
  * PRD §6/§9: one run of the **scheduler engine** — the [HistorySource.SchedulerEngine] rows of the History
  * window. A re-plan is not a History Unit (PRD §9: a schedule is derived from the current state, so nothing
  * undoes it), but it IS the app deciding something, and the one thing about it the user cannot otherwise see
- * is *what the scheduler was asked and what it answered* — and `docs/scheduler/scheduler_requirements.md` keeps those
+ * is *what the scheduler was asked and what it answered* — and `docs/scheduler/scheduler requirements.md` keeps those
  * two apart, so this row does too:
  *
  * - [ruleState] is the § *Rule State Definition* the fill READ: every schedulable task with the priority
@@ -865,7 +865,7 @@ data class SchedulerState(
      */
     val scheduleCycle: org.example.project.scheduler.model.ScheduleCycle? = null,
     /**
-     * `docs/scheduler/scheduler_requirements.md` asks for no task anywhere, so the plan may leave schedulable time to nobody:
+     * `docs/scheduler/scheduler requirements.md` asks for no task anywhere, so the plan may leave schedulable time to nobody:
      * **the stretches ahead of the line the last fill decided to leave empty** (`ScheduleFill.Result.idle`). What tells
      * a hole the plan chose from a hole a moved break left behind (`SchedulerDomain.planMismatchAtLine`). Derived and
      * **in memory only**, like [scheduleCycle]: a restart starts without it, and the next fill finds it again.
@@ -1044,7 +1044,7 @@ data class SchedulerState(
      */
     val showScreenBreaks: Boolean = false,
     /**
-     * `docs/scheduler/scheduler_requirements.md`, user rule 2026-11-18: **`q`, the "allocated resources quantity" hyperparameter**,
+     * `docs/scheduler/scheduler requirements.md`, user rule 2026-11-18: **`q`, the "allocated resources quantity" hyperparameter**,
      * in [0, 1] — *"balances between resource usage economy (0) and optimization problem-solving (1). When q is lower,
      * then a rules generator run will be faster and use less CPU resources … At 1, the generator uses all the time the
      * pace allows finding the best arrangement."* Each ten-minute step of a run searches `q` of what the ten-second pace
@@ -1086,7 +1086,7 @@ data class SchedulerState(
      */
     val calendarDayMode: Boolean = false,
     /**
-     * **The generated script in force** (`docs/scheduler/scheduler_requirements.md`): who published it and for which
+     * **The generated script in force** (`docs/scheduler/scheduler requirements.md`): who published it and for which
      * rules, how far it places, and its instructions that wait for their trigger — when to run the generator again
      * above all, which is what the engine runs it on. What it has placed ahead of the line is the plan's own content of
      * [panels]; both are written by the same reductions, the ones a run of a generator publishes with
@@ -1163,7 +1163,7 @@ data class SchedulerState(
      */
     val sleepingSinceMillis: Long? = null,
     /**
-     * `docs/scheduler/default_scheduler_rules_english.md`: the user's five modes ([org.example.project.scheduler.domain.LineMode]) as they
+     * `docs/scheduler/default constraints and optimization goals.md`: the user's five modes ([org.example.project.scheduler.domain.LineMode]) as they
      * were switched on and off, each switch at its instant: what is behind the chip was lived in the modes that were on there. Empty:
      * those on by default. Persisted and synced; each switch is undone on its own.
      */
@@ -1387,7 +1387,7 @@ data class SchedulerState(
      */
     val periodKinds: List<String> = emptyList(),
     /**
-     * **The user's rules** (`docs/scheduler/scheduler_requirements.md` R25–R49; `default_scheduler_rules.md`'s
+     * **The user's rules** (`docs/scheduler/scheduler requirements.md` R25–R49; `default constraints and optimization goals.md`'s
      * `given: TreeRules, rules`): a set of rules written in the formal syntax, read by the formal engine before every
      * plan ([org.example.project.scheduler.domain.UserRules]). Empty: none. Only a set the app accepts is ever stored
      * (R71: an impossible set is refused).

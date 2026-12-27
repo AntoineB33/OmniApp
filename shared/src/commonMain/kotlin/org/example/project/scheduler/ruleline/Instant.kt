@@ -3,7 +3,7 @@ package org.example.project.scheduler.ruleline
 import kotlin.math.max
 
 /**
- * The instant schedule — a port of `C:\code\line_manager\scripts\instant.py` (`docs/scheduler/scheduler_requirements.md`:
+ * The instant schedule — a port of `C:\code\line_manager\scripts\instant.py` (`docs/scheduler/scheduler requirements.md`:
  * "Instantaneous scheduler. When it runs, it instantly gives a schedule for [now, now + 10s] and all the currently
  * displayed parts of the timeline. The schedule must satisfy all the constraints, and must not appear obviously
  * wrong regarding the optimization goals").

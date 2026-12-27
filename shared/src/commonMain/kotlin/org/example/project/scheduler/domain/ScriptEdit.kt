@@ -12,7 +12,7 @@ import org.example.project.scheduler.ruleline.Event
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **What the user changes in the generated script** (`docs/scheduler/scheduler_requirements.md`: *"The generated script is
+ * **What the user changes in the generated script** (`docs/scheduler/scheduler requirements.md`: *"The generated script is
  * changed only when the generator finds a new one or the user edits it"*), read off the text they were shown and what they
  * made of it ([of]); and what one of its instructions does the instant it is done ([done]).
  *

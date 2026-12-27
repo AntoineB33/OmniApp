@@ -3,7 +3,7 @@ package org.example.project.scheduler.ruleline
 
 /**
  * Edits: the result of every edit is decided by fixed rules — a port of `C:\code\line_manager\scripts\resolve.py`
- * (its module text is the whole statement; `docs/scheduler/scheduler_requirements.md`: "Edits from the user win over
+ * (its module text is the whole statement; `docs/scheduler/scheduler requirements.md`: "Edits from the user win over
  * what is on the line. The fewest older elements are changed").
  *
  * The user's edits are all kept, in order, and the claims are computed from all of them at each edit, the newest

@@ -1,9 +1,14 @@
 package org.example.project
 
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.example.project.scheduler.domain.ChipMode
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
@@ -12,10 +17,6 @@ import org.example.project.scheduler.persistence.ActiveSessionStore
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
-import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 
 /**
  * Anomaly 2026-11-30 (account 3): *"14:33:05–14:38:05 there is only 'Inactivity'"* — the 5min break the machine had due
@@ -74,8 +75,8 @@ class DisplayModeIsTheEnginesTest {
             "the premise: read at the stale display instant, the derived pause covers it",
         )
         // What it reads now: the engine's mode, on the clock.
-        assertEquals(DynamicPeriods.MODE_AT_SCREEN, engine.devicesTpModeNow())
-        assertEquals(DynamicPeriods.MODE_AT_SCREEN, engine.devicesTpMode.first())
+        assertEquals(ChipMode.INTENSIVE, engine.devicesTpModeNow())
+        assertEquals(ChipMode.INTENSIVE, engine.devicesTpMode.first())
     }
 
     @Test

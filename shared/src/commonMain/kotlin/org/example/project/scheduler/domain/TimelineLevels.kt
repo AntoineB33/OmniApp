@@ -58,7 +58,7 @@ object TimelineLevels {
 
     /**
      * What else than the blocks themselves says which of them stand together: the rules the user wrote ([RulesOnEdits];
-     * `docs/scheduler/scheduler_requirements.md`: *"Where edits contradict each other, directly or through the rules, the
+     * `docs/scheduler/scheduler requirements.md`: *"Where edits contradict each other, directly or through the rules, the
      * newer one wins"*). Asked of each block, from the top level down.
      */
     interface Rules {
@@ -126,7 +126,7 @@ object TimelineLevels {
     }
 
     /**
-     * **The order the blocks were stated in.** `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the
+     * **The order the blocks were stated in.** `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the
      * user's edits, kept in the order they were made"* — by the date of each, so it is one order on all the devices of the
      * account, whose levels each counts on its own, and an edit undone or made again is back where it was. A block no build
      * said the date of ([TaskPanel.statedAtMillis]) comes after the dated ones of lower levels: its level is all there is.
@@ -171,7 +171,7 @@ object TimelineLevels {
 
     /**
      * [panels] with the block [id] — one a hand has just PLACED — above every other block there is, shown
-     * or hidden, wherever it stands: the newest edit wins (`docs/scheduler/scheduler_requirements.md`), made [at]
+     * or hidden, wherever it stands: the newest edit wins (`docs/scheduler/scheduler requirements.md`), made [at]
      * ([TaskPanel.statedAtMillis]). A block a hand later moves, resizes or sets to share is the newest edit again
      * ([stated]). Above EVERY block, not only the ones it overlaps.
      */
@@ -183,7 +183,7 @@ object TimelineLevels {
 
     /**
      * [panels] and [hidden] once a hand has stated the panels [ids] name [at]: each was [was] of it, and is what [panels]
-     * holds under its id. `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept
+     * holds under its id. `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits, kept
      * in the order they were made … Where edits contradict each other … the newer one wins. An older edit gives way only
      * where, and as long as, it contradicts newer ones"* — so what the hand stated is above every block there is, and
      * nothing else is:
@@ -549,7 +549,7 @@ object TimelineLevels {
     }
 
     /**
-     * Whether a hand removed [piece], one of the [hidden]: `docs/scheduler/calendar_requirements.md`, *"it actually doesn't remove B
+     * Whether a hand removed [piece], one of the [hidden]: `docs/scheduler/calendar requirements.md`, *"it actually doesn't remove B
      * but places a period x … 'x -> no B'"* — it is wholly under such periods, newer than it.
      */
     fun isRemoved(piece: TaskPanel, panels: List<TaskPanel>, hidden: List<HiddenPanel>, timeZone: TimeZone = TimeZone.currentSystemDefault()): Boolean {
@@ -573,7 +573,7 @@ object TimelineLevels {
 
     /**
      * From the newest edit to the oldest; of one turn, what is shown today first, then by start. One the user unpinned is the
-     * generated script's to remove (`docs/scheduler/calendar_requirements.md`), so it is no edit any older one gives way to.
+     * generated script's to remove (`docs/scheduler/calendar requirements.md`), so it is no edit any older one gives way to.
      */
     private fun fromTheTop(order: Order): Comparator<Stated> =
         compareByDescending<Stated> { SchedulerDomain.isPinnedByUser(it.template) }
@@ -586,7 +586,7 @@ object TimelineLevels {
     /**
      * Whether the task's block [newer] leaves no room to [older], another task's. *"The newer one wins"*, but for two that are
      * on the line together: the one placed last was positioned to share the width (Shift), neither was placed last (both before
-     * the levels existed), or both fit in it by the percentages said of them (`docs/scheduler/calendar_requirements.md` § *Width
+     * the levels existed), or both fit in it by the percentages said of them (`docs/scheduler/calendar requirements.md` § *Width
      * sharing*: *"when … p_b + p_a ≤ 1, then they both share the width"*; one nothing is said of is at 100 %).
      */
     private fun keepsOut(newer: TaskPanel, older: TaskPanel, order: Order): Boolean {
@@ -622,7 +622,7 @@ object TimelineLevels {
             }
             // A period: hidden under a period of its own kind, and wherever it would refuse a task above it.
             // Also under a removal "x -> no B" that refuses it, and, being such a removal, under a newer period it
-            // refuses (`calendar_requirements.md`: the newer edit wins, [SchedulerDomain.removalRefusesKind]).
+            // refuses (`calendar requirements.md`: the newer edit wins, [SchedulerDomain.removalRefusesKind]).
             val above =
                 periods.filterKeys { k ->
                     k == kind || SchedulerDomain.removalRefusesKind(k, kind, config) || SchedulerDomain.removalRefusesKind(kind, k, config)

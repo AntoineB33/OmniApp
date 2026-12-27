@@ -314,7 +314,7 @@ class SchedulerSchedulerTest {
         // 168h scheduling window still shows screen-break markers. The shared prefix is unchanged — extending
         // the horizon only appends later occurrences.
         val now = 1_000_000_000_000L
-        val sides = listOf(ScreenBreak("look 20 feet away", intervalMillis = 20 * MIN, durationMillis = 20_000L))
+        val sides = SchedulerDomain.DEFAULT_SCREEN_BREAKS
         val record = anchoredRecord(now, sides)
         val defaultPanels = SchedulerDomain.screenBreakPanels(sides, now, frozen = record)
         val twoWeeksOut = now + 14L * 24 * HOUR_MS
@@ -337,10 +337,6 @@ class SchedulerSchedulerTest {
             val sides = SchedulerDomain.effectiveDefaultScreenBreaks()
             val pose5 = sides.first { it.restBreak && it.durationMillis == 5_000L }
             assertEquals(5_000L, pose5.intervalMillis)
-            // This pair names the 5-min pose only, so the 15-min pose and the 20-20-20 look-away keep
-            // production timings (they have their own knobs — see the per-break test below).
-            assertTrue(sides.any { it.restBreak && it.durationMillis == 15L * 60_000 && it.intervalMillis == 2 * HOUR_MS })
-            assertTrue(sides.any { !it.restBreak && it.durationMillis == 20L * 1_000 && it.intervalMillis == 20 * MIN })
         } finally {
             DebugFlags.breakDurationMillisOverride = null
             DebugFlags.breakIntervalMillisOverride = null
@@ -348,29 +344,16 @@ class SchedulerSchedulerTest {
     }
 
     @Test
-    fun the_debug_override_retimes_each_of_the_three_screen_breaks_independently() {
-        // account1-empty-open-fast-break.bat's six knobs: every break, matched by its stable key, with each
-        // rule optional. Here the look-away and the 15-min pose are retimed and the 5-min pose is not.
+    fun the_debug_override_retimes_the_screen_break_by_its_key() {
         DebugFlags.screenBreakOverrides = mapOf(
-            SchedulerDomain.LOOK_AWAY_KEY to ScreenBreakOverride(durationMillis = 3_000L, intervalMillis = 30_000L),
-            SchedulerDomain.FIFTEEN_MIN_BREAK_KEY to ScreenBreakOverride(
-                durationMillis = 9_000L, intervalMillis = 60_000L,
-            ),
+            SchedulerDomain.FIVE_MIN_BREAK_KEY to ScreenBreakOverride(durationMillis = 3_000L, intervalMillis = 30_000L),
+            // (a break there is no more: nothing to retime)
+            SchedulerDomain.FIFTEEN_MIN_BREAK_KEY to ScreenBreakOverride(durationMillis = 9_000L, intervalMillis = 60_000L),
         )
         try {
-            val breaks = SchedulerDomain.effectiveDefaultScreenBreaks().associateBy { it.key }
-            val lookAway = breaks.getValue(SchedulerDomain.LOOK_AWAY_KEY)
-            assertEquals(3_000L, lookAway.durationMillis)
-            assertEquals(30_000L, lookAway.intervalMillis)
-
-            val pose15 = breaks.getValue(SchedulerDomain.FIFTEEN_MIN_BREAK_KEY)
-            assertEquals(9_000L, pose15.durationMillis)
-            assertEquals(60_000L, pose15.intervalMillis)
-
-            // A break with no entry at all is untouched.
-            val pose5 = breaks.getValue(SchedulerDomain.FIVE_MIN_BREAK_KEY)
-            assertEquals(5L * 60_000, pose5.durationMillis)
-            assertEquals(60L * 60_000, pose5.intervalMillis)
+            val only = SchedulerDomain.effectiveDefaultScreenBreaks().single()
+            assertEquals(3_000L, only.durationMillis)
+            assertEquals(30_000L, only.intervalMillis)
         } finally {
             DebugFlags.screenBreakOverrides = emptyMap()
         }
@@ -486,17 +469,13 @@ class SchedulerSchedulerTest {
 
 
 
+    /** *"... isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 5 min"*, in any hour. */
     @Test
-    fun default_screen_breaks_are_the_three_from_the_prd() {
-        val titles = SchedulerDomain.DEFAULT_SCREEN_BREAKS.map { it.title }
-        assertEquals(
-            listOf("look 20 feet away", "take a 5min pose and blink hard", "take a 15min pose"),
-            titles,
-        )
-        // The 20s look-away, the 5-min blink pose, the 15-min pose.
-        assertEquals(20 * 1_000L, SchedulerDomain.DEFAULT_SCREEN_BREAKS[0].durationMillis)
-        assertEquals(20 * MIN, SchedulerDomain.DEFAULT_SCREEN_BREAKS[0].intervalMillis)
-        assertEquals(2 * 60 * MIN, SchedulerDomain.DEFAULT_SCREEN_BREAKS[2].intervalMillis)
+    fun the_one_screen_break_is_five_minutes_away_from_the_screen_an_hour() {
+        val break5 = SchedulerDomain.DEFAULT_SCREEN_BREAKS.single()
+        assertEquals("away from screen and moving", break5.title)
+        assertEquals(5 * MIN, break5.durationMillis)
+        assertEquals(60 * MIN, break5.intervalMillis)
     }
 
     @Test
@@ -510,7 +489,7 @@ class SchedulerSchedulerTest {
     fun a_rest_stretch_bars_the_break_that_follows_it_for_that_break_s_own_interval() {
         // What "overdue" became. There is no anchor to ask (`isScreenBreakOverdue` is gone with it): the
         // rules' bar is the rule — after a 15 minute "no screen" (or a 5 min break), no 5-min pose for an hour
-        // (default_scheduler_rules.md) — so a stretch on the timeline pushes the next occurrence to at least
+        // (default constraints and optimization goals.md) — so a stretch on the timeline pushes the next occurrence to at least
         // `stretch end + 1 h`.
         //
         // All three breaks are configured because the bars are POSITIONAL: the shortest of the account's
@@ -581,7 +560,7 @@ class SchedulerSchedulerTest {
         // reference is the screen break, never this.
         //
         // The 20 minutes before it are shorter than any task's minimum, and here they are FILLED: leaving them to
-        // nobody is a candidate (`docs/scheduler/scheduler_requirements.md` requires no task anywhere, ADR 0001 §14), but B
+        // nobody is a candidate (`docs/scheduler/scheduler requirements.md` requires no task anywhere, ADR 0001 §14), but B
         // there joins its own pre-placed five minutes into one panel, which the score prices below putting every
         // task twenty minutes behind.
         val (s0, a, b) = stateWithTwoTasks()

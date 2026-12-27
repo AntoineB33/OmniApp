@@ -67,11 +67,10 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 
 ### Timed rules: the rules as they are written (`Timed.kt`)
 
-- **`parseFormal` reads the formal syntax** of `docs/scheduler/scheduler_requirements.md`: `docs/scheduler/default_scheduler_rules.md`
-  and the user's own rules. The user's run in the app, before every plan (`domain/UserRules.kt`, `docs/user-rules.md`); the default
-  document is run by the tests alone, against a judge written from the English text (`FormalDefaultRulesTest`,
-  `spec/EyesRulesOracle.kt`): `BreakMachine` and the fill stay what places the breaks, held to the same judge.
-- **Three words the requirements' syntax does not have**, defined at that document's head and refused in the user's rules: `"K"
+- **`parseFormal` reads the formal syntax** of `docs/scheduler/scheduler requirements.md`, in which the user
+  writes their own rules: run in the app before every plan (`domain/UserRules.kt`, `docs/user-rules.md`). The default rules have had no
+  formal document since 2026-12-27: `BreakMachine` and the fill place the breaks, held to `spec/EyesRulesOracle.kt`.
+- **Three words the requirements' syntax does not have**, the engine's own, refused in the user's rules: `"K"
   allowed` (`Allowed`: what the rules forbid there, read without what is being placed), `E ignoring F` (`Ignoring`), and a block `- in
   turn:` whose rules place one element after the other, each on the line as the one before left it — the English text is a
   procedure (*"Repeat from the start"*); read all at once, one past in 2,000 differed.

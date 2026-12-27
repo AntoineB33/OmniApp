@@ -47,7 +47,7 @@ second copy of it on a kind of element.
   "Add a parent" with the categories alone to pick. A task keeps `categoryIds` and its sub-list: `ElementTree.parentIntents`
   routes a task under a task to `AddTaskPath` / `RemoveTaskPath` and a task under a category to `SetTasksCategory`, and every
   other link is one `SetElementLinks`. Categories on another element count for no rule of priority.
-- **An interval of an element carries a category itself** (`docs/scheduler/calendar_requirements.md`: *"Any interval of
+- **An interval of an element carries a category itself** (`docs/scheduler/calendar requirements.md`: *"Any interval of
   element can be associated with a category"*; user 2026-12-06: a label, nothing the scheduler reads). A calendar block's
   categories are `TaskPanel.categoryIds`, read as its parents (`ElementTree.parentsOf`/`parentIndex`/`childrenOf` on
   `CalendarBlock/<panel id>`, `blockKey`), so "Add a category" on a block routes to `SetPanelsCategory` as a task under a

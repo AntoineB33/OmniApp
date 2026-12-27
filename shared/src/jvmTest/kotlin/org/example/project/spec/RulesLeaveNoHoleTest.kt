@@ -14,7 +14,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"The rules hold all at once"*, on what the runs of a plan make them put there:
+ * `docs/scheduler/scheduler requirements.md`: *"The rules hold all at once"*, on what the runs of a plan make them put there:
  * a period nobody may be in after a task (`"gym" → "quiet" on [r, r + 10min]`) is there wherever that task ends — and no other
  * time is left to nobody, *"Minimize "inactivity" as much as possible"* coming first of the goals.
  */

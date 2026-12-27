@@ -11,7 +11,7 @@ import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.persistence.DeviceAccountEntry
 import org.example.project.ui.ShownActions
 
-/** `docs/scheduler/calendar_requirements.md` § *User actions on devices*: the rows they are kept and sent as. */
+/** `docs/scheduler/calendar requirements.md` § *User actions on devices*: the rows they are kept and sent as. */
 class UserActionsTest {
     private val t0 = 1_700_000_000L
     private val id = DeviceAssociation.actionsDeviceId("d1")

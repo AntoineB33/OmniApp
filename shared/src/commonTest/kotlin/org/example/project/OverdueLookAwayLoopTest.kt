@@ -10,6 +10,8 @@ import kotlinx.coroutines.cancel
 import org.example.project.scheduler.domain.BankedBreak
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.FrozenScreenBreaks
+import org.example.project.scheduler.domain.LineMode
+import org.example.project.scheduler.domain.LineModes
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.model.SleepSchedule
@@ -67,18 +69,17 @@ class OverdueLookAwayLoopTest {
     }
 
     @Test
-    fun an_overdue_look_away_is_placed_once_banked_once_and_the_line_moves_on() {
+    fun an_overdue_break_is_placed_once_banked_once_and_the_line_moves_on() {
         var s = SchedulerState.empty()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[0], "Work"))
         s = s.copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val work = s.tasks.values.single { it.title == "Work" }.id
-        // The last look-away was banked two hours ago, the front is the line: the next one is long overdue. A rest a
-        // few minutes ago keeps the poses from being owed, so the look-away is what falls due.
-        val lastLookAway = BankedBreak(DynamicPeriods.LABEL_20S, T0 - 2 * HOUR, T0 - 2 * HOUR + 20 * SEC)
-        val rest = org.example.project.scheduler.model.TaskPanel("rest/0", null, "No screen", T0 - 40 * MIN, T0 - 22 * MIN, noScreen = true)
+        // The last break was banked two hours ago, the front is the line: the next one is long overdue.
+        val lastBreak = BankedBreak(DynamicPeriods.LABEL_5MIN, T0 - 2 * HOUR, T0 - 2 * HOUR + 5 * MIN)
         s = s.copy(
-            panels = listOf(rest),
-            tasks = s.tasks + (work to s.tasks.getValue(work).copy(record = listOf(TaskTimeRange(T0 - 22 * MIN, T0)))),
+            // (no mode keeps the break ahead of the line)
+            modeSwitches = LineModes.switched(emptyList(), LineMode.IntensiveWhenScreenOn, false, 0L),
+            tasks = s.tasks + (work to s.tasks.getValue(work).copy(record = listOf(TaskTimeRange(T0 - 115 * MIN, T0)))),
         )
         var now = T0
         // Real time creeps on inside a tick: the re-plan the at-line check asks for reads a clock a few milliseconds
@@ -94,7 +95,7 @@ class OverdueLookAwayLoopTest {
                 screenActive = { true },
                 speak = {},
                 postNotification = { _, _, _ -> },
-                frozenBreakStore = MemoryStore(FrozenScreenBreaks(listOf(lastLookAway), T0, T0)),
+                frozenBreakStore = MemoryStore(FrozenScreenBreaks(listOf(lastBreak), T0, T0)),
             )
         engine.start()
         SchedulerReducer.recordSchedulerRun = { runs += it }
@@ -106,11 +107,9 @@ class OverdueLookAwayLoopTest {
             drift = 0
             engine.advanceTo(now)
         }
-        val banked = engine.frozenBreaks.value!!.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= T0 }
-        assertTrue(banked.size in 1..2, "one look-away is due in twenty minutes, and it is banked: ${banked.map { (it.startMillis - T0) / SEC }}")
+        val banked = engine.frozenBreaks.value!!.breaks.filter { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= T0 }
+        assertTrue(banked.size == 1, "one break is due in twenty minutes, and it is banked: ${banked.map { (it.startMillis - T0) / SEC }}")
         val replans = runs.count { it.kind == SchedulerRunEntry.Kind.Replan }
-        // The one re-plan here is a RULE change — the look-away the engine conducted is recorded as a period
-        // (`RecordConductedBreak`) — never the line: the check at the line reports a mismatch and the rules apply.
         assertTrue(replans <= 2, "the line does not re-plan at every tick: $replans re-plans")
         // And the plan leaves no hole the rules put no break in: every gap ahead of the line holds a break.
         val st = vm.state.value

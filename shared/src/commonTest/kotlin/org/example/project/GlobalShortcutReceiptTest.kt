@@ -35,9 +35,7 @@ class GlobalShortcutReceiptTest {
 
     @Test
     fun every_global_chord_posts_a_receipt_naming_it() {
-        GlobalShortcut.entries.filter { it != GlobalShortcut.PickTask }.forEach { shortcut ->
-            // With no look-away break, so the look-away chord is the press that does nothing — the case its
-            // receipt is kept for (see the two tests below).
+        GlobalShortcut.entries.filter { it != GlobalShortcut.PickTask && it != GlobalShortcut.LookAwayNow }.forEach { shortcut ->
             val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
             vm.dispatch(SchedulerIntent.SetScreenBreaks(emptyList()))
             engine(vm).announceShortcutReceived(shortcut)
@@ -76,20 +74,9 @@ class GlobalShortcutReceiptTest {
     @Test
     fun the_look_away_chord_posts_no_receipt_when_the_break_it_starts_announces_itself() {
         val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
-        assertTrue(vm.state.value.screenBreaks.any { !it.restBreak }, "a launched app has the look-away break")
         engine(vm).announceShortcutReceived(GlobalShortcut.LookAwayNow)
 
         assertTrue(vm.state.value.notificationLog.isEmpty(), "the look-away chord posted: ${vm.state.value.notificationLog}")
-    }
-
-    /** …but with no look-away break the press does nothing else, so the receipt is its only sign of landing. */
-    @Test
-    fun the_look_away_chord_keeps_its_receipt_when_there_is_no_break_to_start() {
-        val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
-        vm.dispatch(SchedulerIntent.SetScreenBreaks(emptyList()))
-        engine(vm).announceShortcutReceived(GlobalShortcut.LookAwayNow)
-
-        assertEquals("Shortcut received", vm.state.value.notificationLog.single().title)
     }
 
     /**

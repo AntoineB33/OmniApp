@@ -25,7 +25,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: the rules generator *"takes the current state of the line, the current
+ * `docs/scheduler/scheduler requirements.md`: the rules generator *"takes the current state of the line, the current
  * generated script and the chip's position and produces a "generated script""* — **what the script in force on the app's
  * state is** ([SchedulerState.script]): instructions of the script language, whose text reads back into itself, and
  * which, executed, put on the line what the state holds of the plan ahead of the chip.
@@ -77,15 +77,15 @@ class GeneratedScriptTest {
         assertTrue(placed.all { it.action == "put" })
         val kinds = placed.map { it.kind }.toSet()
         assertTrue(s.tasks.values.filter { it.title in setOf("Read", "Write", "Walk") }.all { ScriptOfPlan.kindOfTask(it.id.value) in kinds }, "$kinds")
-        assertTrue(listOf(ScriptOfPlan.BREAK_20S, ScriptOfPlan.BREAK_5MIN, ScriptOfPlan.BREAK_15MIN, ScriptOfPlan.BEFORE_BED).all { it in kinds }, "$kinds")
-        assertTrue(kinds.none { it.contains("sleep", ignoreCase = true) }, "no script places \"sleep\" (docs/scheduler/consequences.md)")
+        assertTrue(listOf(ScriptOfPlan.BREAK_5MIN, ScriptOfPlan.BEFORE_BED).all { it in kinds }, "$kinds")
+        assertTrue(kinds.none { it.contains("sleep", ignoreCase = true) }, "no script places \"sleep\"")
         // What it waits for.
         val reruns = events.filter { e -> e.actions.any { it is RerunAction } }.map { it.trigger }
         assertEquals(1, reruns.count { it is ChipIn })
         assertTrue(reruns.any { it is Edited })
         assertTrue(reruns.any { it is TransitionCount }, "no break falls due in mode \"rest\"")
         assertEquals(
-            setOf(ScriptOfPlan.BREAK_20S, ScriptOfPlan.BREAK_5MIN, ScriptOfPlan.BREAK_15MIN),
+            setOf(ScriptOfPlan.BREAK_5MIN),
             reruns.filterIsInstance<ChipOn>().onEach { assertEquals(ScriptOfPlan.USER_ACTION, it.kind) }.map { it.also }.toSet(),
         )
         assertEquals(now + 4 * HOUR, script.nextRunAtMillis(now), "4 h on at the default q")
@@ -136,7 +136,7 @@ class GeneratedScriptTest {
         assertTrue(ScriptOfPlan.placements(s.panels, now).none { it.kind == ScriptOfPlan.kindOfTask(read.value) && it.startMillis < block.endEpochMillis && block.startEpochMillis < it.endMillis }, "it is not the script's")
         val takes = ScriptOfPlan.scriptOf(s, now).events.first().actions.single() as EditAction
         val taken = takes.ops.single { it.kind == ScriptOfPlan.kindOfTask(read.value) }.region
-        assertTrue(!taken.contains(s.script.positionOf(now + 2 * HOUR + 30 * MIN)), "docs/scheduler/scheduler_requirements.md: a script never removes elements added by the user")
+        assertTrue(!taken.contains(s.script.positionOf(now + 2 * HOUR + 30 * MIN)), "docs/scheduler/scheduler requirements.md: a script never removes elements added by the user")
         assertTrue(taken.contains(s.script.positionOf(now + HOUR)))
     }
 
@@ -155,7 +155,7 @@ class GeneratedScriptTest {
         val breaks = setOf(ScriptOfPlan.BREAK_20S, ScriptOfPlan.BREAK_5MIN, ScriptOfPlan.BREAK_15MIN)
         val first = ScriptOfPlan.placements(s.panels, now).first { it.kind == ScriptOfPlan.BREAK_5MIN }
         val inIt = first.startMillis + MIN
-        val away = s.copy(script = s.script.copy(mode = org.example.project.scheduler.domain.ChipMode.EYES_NO_BREAK, chipMillis = inIt))
+        val away = s.copy(script = s.script.copy(mode = org.example.project.scheduler.domain.ChipMode.INTENSIVE, chipMillis = inIt))
         assertEquals(listOf(ScriptOfPlan.BREAK_5MIN to first.endMillis), ScriptOfPlan.placed(away, inIt).filter { it.kind in breaks && it.startMillis <= inIt }.map { it.kind to it.endMillis }, "the one it is in goes on")
         assertTrue(ScriptOfPlan.placed(away, inIt).none { it.kind in breaks && it.startMillis > inIt })
         assertEquals(ScriptOfPlan.placed(s, inIt).filter { it.kind !in breaks }, ScriptOfPlan.placed(away, inIt).filter { it.kind !in breaks })

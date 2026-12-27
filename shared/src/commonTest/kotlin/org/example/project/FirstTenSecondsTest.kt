@@ -239,7 +239,7 @@ class FirstTenSecondsTest {
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md` § *anticipating changes*: *"if the user drags this block, instead of
+     * `docs/scheduler/scheduler requirements.md` § *anticipating changes*: *"if the user drags this block, instead of
      * launching both schedulers in a rafal, reacting to every new position of task A, it already knows what is the best
      * schedule as the block moves"* — where the press anticipates ([org.example.project.scheduler.engine.anticipatesHeldMoves]),
      * the run of the press goes on and a move gets its rules laid at the new position; where it does not, a move starts
@@ -378,7 +378,7 @@ class FirstTenSecondsTest {
         runCurrent()
 
         assertTrue(stages.size >= 2, "it re-planned: ${stages.map { it - at }}")
-        // `docs/scheduler/scheduler_requirements.md` (2026-12-06): "As soon as i_c has a schedule that is obviously wrong
+        // `docs/scheduler/scheduler requirements.md` (2026-12-06): "As soon as i_c has a schedule that is obviously wrong
         // or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts", and "t_def is initialized to
         // t_start + 10s … The big scheduler doesn't change the schedule in [now; t_def]": the instantaneous scheduler's
         // ten seconds come first — at the change itself — and the big scheduler's steps extend them.

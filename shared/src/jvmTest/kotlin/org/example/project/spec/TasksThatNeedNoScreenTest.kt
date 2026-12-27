@@ -14,7 +14,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **An account with tasks that need no screen**, against `docs/scheduler/default_scheduler_rules_english.md`: the breaks depend on the
+ * **An account with tasks that need no screen**, against `docs/scheduler/default constraints and optimization goals.md`: the breaks depend on the
  * plan — where such a task runs, the eyes rest — and the plan on the breaks. What the app answers must be a line on which both hold:
  * the calendar drawn from the plan ([DrawnLine]) has the very breaks the plan was made around, each where [EyesRulesOracle] says it
  * is, and nobody is missing where somebody may be, the breaks included (*"Minimize "inactivity" as much as possible"*).

@@ -119,7 +119,7 @@ class CalendarAddFilterTest {
     }
 
     /**
-     * docs/scheduler/calendar_requirements.md, § *Width sharing* and the removals: a block put over the work done of another
+     * docs/scheduler/calendar requirements.md, § *Width sharing* and the removals: a block put over the work done of another
      * task takes its place, the work staying hidden under it — so adding it there removes something, though the record is
      * no block of the calendar's panels.
      */

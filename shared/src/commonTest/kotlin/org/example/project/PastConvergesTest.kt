@@ -19,7 +19,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*; *"Delays in syncing between devices can modify
+ * `docs/scheduler/scheduler requirements.md`: *"one line per account"*; *"Delays in syncing between devices can modify
  * data retroactively"*. Each device banks the breaks its line walked through; once what the others did
  * reaches it, the past is walked again from what every device shares
  * ([SchedulerDomain.replayScreenBreaks]) — so two devices hold the same breaks behind the line.
@@ -86,14 +86,14 @@ class PastConvergesTest {
         // `docs/invariants/display-hot-path.md`: a derive may run on the thread that owes a frame — the walk over the
         // derive's week must stay well under one.
         val weekAgo = now - 7 * DAY
-        val rests = (0 until 7 * 24).map { k -> RestrictivePeriod(weekAgo + k * HOUR + 40 * MIN, weekAgo + k * HOUR + 55 * MIN, PeriodKinds.SLEEP) }
-        val record = FrozenScreenBreaks(listOf(BankedBreak(DynamicPeriods.LABEL_20S, weekAgo - MIN, weekAgo - 40_000)), now)
+        val rests = (0 until 7 * 24).map { k -> RestrictivePeriod(weekAgo + k * HOUR + 40 * MIN, weekAgo + k * HOUR + 55 * MIN, PeriodKinds.NO_SCREEN) }
+        val record = FrozenScreenBreaks(listOf(BankedBreak(DynamicPeriods.LABEL_5MIN, weekAgo - 5 * MIN, weekAgo)), now)
         SchedulerDomain.replayScreenBreaks(breaks, record, weekAgo, now, rests, DynamicPeriods.MODE_AT_SCREEN)
         val t = kotlin.time.TimeSource.Monotonic.markNow()
         val r = SchedulerDomain.replayScreenBreaks(breaks, record, weekAgo, now, rests, DynamicPeriods.MODE_AT_SCREEN)
         val took = t.elapsedNow().inWholeMilliseconds
         println("replay of a week, ${rests.size} rests: $took ms, ${r.record.breaks.size} breaks")
-        assertTrue(r.record.breaks.size > 300, "the look-aways of a week: ${r.record.breaks.size}")
+        assertTrue(r.record.breaks.size > 140, "the breaks of a week: ${r.record.breaks.size}")
         assertTrue(took < 200, "$took ms")
     }
 

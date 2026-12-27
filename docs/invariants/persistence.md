@@ -203,7 +203,7 @@ by ctrl+z, ctrl+y, ctrl+shift+z and alt+arrow keys act only for the history unit
   top-level keys, so the local table needed no migration.
 - **Undo takes this device's newest applied unit; redo its oldest undone one.** Other devices' units are skipped,
   never undone, and never block. The category pointer is this device's newest applied unit.
-- **A step takes out one edit, not what came after it** (`docs/scheduler/scheduler_requirements.md`: *"The line is computed from
+- **A step takes out one edit, not what came after it** (`docs/scheduler/scheduler requirements.md`: *"The line is computed from
   all the user's edits, kept in the order they were made, minus those the user decided to permanently delete"*;
   `state/EditsStillMade.kt`). Undoing a calendar unit that others came after — from another window, on another device — puts
   each block it touched where the last edit still made put it, and each other thing of it as the last that said it says.

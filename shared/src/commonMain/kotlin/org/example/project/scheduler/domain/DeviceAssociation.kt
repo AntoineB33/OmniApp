@@ -6,7 +6,7 @@ import org.example.project.scheduler.persistence.DeviceAccountEntry
 import org.example.project.scheduler.platform.DeviceSleepGap
 
 /**
- * **Which device counts for which account, and when** (`docs/scheduler/scheduler_requirements.md`, 2026-12-19):
+ * **Which device counts for which account, and when** (`docs/scheduler/scheduler requirements.md`, 2026-12-19):
  *
  * > If the app looks at the records of locks and unlocks of the device, and for each period no device associated with
  * > the account at that time was unlocked, there is a no "exhausting the eyes" period.
@@ -120,7 +120,7 @@ object DeviceAssociation {
 
     /**
      * **What one of the calendar's two layers reads as LOCKED over `[sinceMillis, untilMillis]`** (`docs/scheduler/
-     * scheduler_requirements.md`: *"Each device recorded to have been using this account is associated with a period, to
+     * scheduler requirements.md`: *"Each device recorded to have been using this account is associated with a period, to
      * show in the timeline which was unlocked and when"*; the user, 2026-09-12: the two layers answer which devices were
      * unlocked). The layer is every device of its kind associated with the account: this device by its OS record
      * ([ownLocked], `null` when it cannot be asked) where it was associated ([ownAssociated]), every other device by the

@@ -163,7 +163,7 @@ class BreaksAndSlidingPrioritiesTest {
                 "a task needing a screen was placed inside a break: ${p.title} at ${p.startEpochMillis}",
             )
         }
-        // The one that does not need them is laid too, and fills every break: `docs/scheduler/default_scheduler_rules_english.md`
+        // The one that does not need them is laid too, and fills every break: `docs/scheduler/default constraints and optimization goals.md`
         // puts "Minimize "inactivity"" first, and its breaks only take "exhausting the eyes" away.
         val stretchPanels = work.filter { it.taskId == stretch }
         assertTrue(stretchPanels.isNotEmpty(), "the task must still be scheduled")

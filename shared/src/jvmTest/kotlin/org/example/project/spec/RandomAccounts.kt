@@ -117,7 +117,7 @@ internal class RandomAccounts(val family: Family) {
                 said.append(" [$kind ${DrawnLine.clock(at)} ${len / min}min]")
             }
         }
-        val mode = if (rnd.nextInt(4) == 0) ChipMode.RESTING else DynamicPeriods.MODE_AT_SCREEN
+        val mode = if (rnd.nextInt(4) == 0) DynamicPeriods.MODE_AWAY else DynamicPeriods.MODE_AT_SCREEN
         return Account(s, now, mode, rnd.nextInt(3) > 0 || atOnceOnly, said.toString())
     }
 
@@ -179,7 +179,7 @@ internal class RandomAccounts(val family: Family) {
         val asks = (0 until rnd.nextInt(1, 3)).map {
             val where = if (rnd.nextInt(4) == 0) null else around(rnd)
             if (rnd.nextInt(3) > 0) { val task = t.titles.random(rnd); Ask("gym", "\"$task\"", where, task) }
-            else Ask("gym", listOf("no \"no screen\"", "\"no break\"", "no \"5min break\"", "no \"1h before bed\"", "\"quiet\"", "\"inactivity\"").random(rnd), where, null)
+            else Ask("gym", listOf("no \"no screen\"", "\"no break\"", "no \"away from screen and moving\"", "no \"relaxing without screen\"", "\"quiet\"", "\"inactivity\"").random(rnd), where, null)
         }.distinctBy { it.text }
         // (two that ask for different things of one time are another matter)
         val spans = asks.map { a -> gyms.map { a.on(it) } }
@@ -195,7 +195,7 @@ internal class RandomAccounts(val family: Family) {
     private fun askingOfABreak(rnd: Random, atOnceOnly: Boolean): Account? {
         val t = tasks(rnd, rnd.nextInt(1, 3), rnd.nextInt(0, 3))
         val now = t0 + rnd.nextInt(24 * 60) * min + rnd.nextInt(60_000)
-        val left = listOf(Kind.B5, Kind.B15).random(rnd).label
+        val left = Kind.B5.label
         val task = t.titles.random(rnd)
         val around = if (rnd.nextInt(4) == 0) null else { val m = listOf(1, 5, 10, 15).random(rnd); if (rnd.nextInt(3) == 0) Around('l', -m, 0) else Around('r', 0, m) }
         val ask = Ask(left, "\"$task\"", around, task)
@@ -226,7 +226,6 @@ internal class RandomAccounts(val family: Family) {
             .mapValues { (_, l) -> EyesRulesOracle.merge(l.map { Span(it.startEpochMillis, it.endEpochMillis) }) }
         fun of(name: String): List<Span> = when (name) {
             Kind.B5.label -> EyesRulesOracle.merge(line.breaks5)
-            Kind.B15.label -> EyesRulesOracle.merge(line.breaks15)
             "gym" -> a.gyms
             else -> runs[name].orEmpty()
         }
@@ -240,26 +239,26 @@ internal class RandomAccounts(val family: Family) {
     /** What keeps the breaks out for what [a]'s rules ask, of the line drawn. */
     private fun ruled(a: Account, line: DrawnLine, of: (String) -> List<Span>): DrawnLine.Ruled {
         val refused = ArrayList<Pair<String, Span>>(); val eyes = ArrayList<Span>(); val notFrom = ArrayList<Pair<Kind, Span>>(); val apart = ArrayList<EyesRulesOracle.Apart>(); val keeps = ArrayList<EyesRulesOracle.Apart>()
-        val all = Kind.entries.map { it.label } + "1h before bed"
+        val all = Kind.entries.map { it.label } + EyesRulesOracle.BED
         fun refuse(labels: List<String>, on: Span) = labels.forEach { refused += it to on }
         for (ask in a.asks) {
             val turnedAway =
                 when {
                     ask.task == null -> when (ask.what) {
                         "no \"no screen\"", "\"no break\"" -> all
-                        "no \"5min break\"" -> listOf(Kind.B5.label)
-                        "no \"1h before bed\"" -> listOf("1h before bed")
+                        "no \"away from screen and moving\"" -> listOf(Kind.B5.label)
+                        "no \"relaxing without screen\"" -> listOf(EyesRulesOracle.BED)
                         else -> emptyList()
                     }
                     ask.task.startsWith("S") -> all
-                    else -> Kind.entries.filter { k -> a.notIn.getValue(ask.task).any { it == breakKind(k) } }.map { it.label } + (if (PeriodKinds.BEFORE_BED in a.notIn.getValue(ask.task)) listOf("1h before bed") else emptyList())
+                    else -> Kind.entries.filter { k -> a.notIn.getValue(ask.task).any { it == breakKind(k) } }.map { it.label } + (if (PeriodKinds.BEFORE_BED in a.notIn.getValue(ask.task)) listOf(EyesRulesOracle.BED) else emptyList())
                 }
             for (s in of(ask.left)) {
-                // (`consequences.md`: a generated script can't correct what is on the left of the now line)
+                // (a generated script can't correct what is on the left of the now line)
                 val on = ask.on(s).let { Span(maxOf(it.start, a.now), it.end) }
                 if (ask.what == "no \"no screen\"" || ask.what == "\"no break\"") eyes += on
                 // (what a break asks around it keeps others out once it is there: [EyesRulesOracle.Line.keeps])
-                if (ask.left == "gym" || ask.around == null && ask.task == null) refuse(turnedAway, on) else refuse(turnedAway.filter { it == "1h before bed" }, on)
+                if (ask.left == "gym" || ask.around == null && ask.task == null) refuse(turnedAway, on) else refuse(turnedAway.filter { it == EyesRulesOracle.BED }, on)
             }
             // A break that asks for a task around it cannot begin where that one could not be: in a night or the hour before one, behind the chip, where a
             // break that came before is.
@@ -276,7 +275,7 @@ internal class RandomAccounts(val family: Family) {
         return DrawnLine.Ruled(refused, eyes, apart, keeps, notFrom)
     }
 
-    private fun breakKind(kind: Kind) = when (kind) { Kind.B20 -> PeriodKinds.BREAK_20S; Kind.B5 -> PeriodKinds.BREAK_5MIN; Kind.B15 -> PeriodKinds.BREAK_15MIN }
+    private fun breakKind(kind: Kind) = when (kind) { Kind.B5 -> PeriodKinds.BREAK_5MIN }
 
     /** What [a]'s rules say that is not so on the calendar. */
     private fun against(a: Account, line: DrawnLine, until: Long, of: (String) -> List<Span>): List<String> {

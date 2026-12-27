@@ -30,9 +30,7 @@ internal class DrawnLine private constructor(
     class TaskRun(val title: String, val span: Span, val taskId: String, val byUser: Boolean)
 
     fun breaksOf(kind: Kind): List<Span> = line.breaks.filter { it.kind == kind && it.span.end > line.now }.map { it.span }
-    val breaks20 get() = breaksOf(Kind.B20)
     val breaks5 get() = breaksOf(Kind.B5)
-    val breaks15 get() = breaksOf(Kind.B15)
     val sleeps get() = line.sleeps
     val beforeBeds get() = line.beforeBeds
 
@@ -58,7 +56,7 @@ internal class DrawnLine private constructor(
         val rows = ArrayList<Pair<Long, String>>()
         fun add(name: String, l: List<Span>) = l.filter { it.end > from && it.start < to }.forEach { rows += it.start to "${clock(it.start)}..${clock(it.end)}  $name" }
         for (kind in Kind.entries) add(kind.label, line.breaks.filter { it.kind == kind }.map { it.span })
-        add("rest", line.resting); add("sleep", line.sleeps); add("1h before bed", line.beforeBeds)
+        add("rest", line.resting); add("sleep", line.sleeps); add("relaxing", line.beforeBeds); add("less intensive", line.less)
         add("task", tasks.map { it.span })
         return rows.sortedBy { it.first }.joinToString("\n") { "    " + it.second }
     }
@@ -70,7 +68,7 @@ internal class DrawnLine private constructor(
         private val format = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
         fun clock(millis: Long): String = java.time.Instant.ofEpochMilli(millis).atZone(zone).format(format)
 
-        private val kinds = mapOf(DynamicPeriods.LABEL_20S to Kind.B20, DynamicPeriods.LABEL_5MIN to Kind.B5, DynamicPeriods.LABEL_15MIN to Kind.B15)
+        private val kinds = mapOf(DynamicPeriods.LABEL_5MIN to Kind.B5)
 
         /** The line up to [end]. */
         fun of(state: SchedulerState, now: Long, end: Long, tz: TimeZone, frozen: FrozenScreenBreaks? = null): DrawnLine {
@@ -105,18 +103,18 @@ internal class DrawnLine private constructor(
                 val eyes = needsEyes(id)
                 val near = !may(id, PeriodKinds.LOOKING_AWAY)
                 for ((label, kind) in kinds) if (eyes || near || !may(id, DynamicPeriods.breakKind(label))) refused += kind.label to span
-                if (eyes || near || !may(id, PeriodKinds.BEFORE_BED)) refused += "1h before bed" to span
+                if (eyes || near || !may(id, PeriodKinds.BEFORE_BED)) refused += EyesRulesOracle.BED to span
             }
             // "no break", and "exhausting the eyes" where the user took its contrary away.
             val withEyes = ArrayList<Span>()
             for (p in whole.filter { it.isRestrictivePeriod && SchedulerDomain.isUsersEdit(it) }) {
                 val span = Span(p.startEpochMillis, p.endEpochMillis)
-                if (p.restrictiveKind == PeriodKinds.NO_BREAK) { (kinds.values.map { it.label } + "1h before bed").forEach { refused += it to span }; withEyes += span }
+                if (p.restrictiveKind == PeriodKinds.NO_BREAK) { (kinds.values.map { it.label } + EyesRulesOracle.BED).forEach { refused += it to span }; withEyes += span }
                 val kind = PeriodKinds.refusedPeriodOf(p.restrictiveKind) ?: continue
                 val names = when (kind) {
-                    PeriodKinds.BEFORE_BED -> listOf("1h before bed")
+                    PeriodKinds.BEFORE_BED -> listOf(EyesRulesOracle.BED)
                     // ("no screen" is what the app's rests carry: where the user removed it, none of them is laid)
-                    PeriodKinds.NO_SCREEN -> (kinds.values.map { it.label } + "1h before bed").also { withEyes += span }
+                    PeriodKinds.NO_SCREEN -> (kinds.values.map { it.label } + EyesRulesOracle.BED).also { withEyes += span }
                     else -> kinds.entries.filter { DynamicPeriods.breakKind(it.key) == kind }.map { it.value.label }
                 }
                 names.forEach { refused += it to span }
@@ -150,16 +148,9 @@ internal class DrawnLine private constructor(
             if (state.automaticSchedule && onScreen.isNotEmpty()) atWork += EyesRulesOracle.minus(listOf(Span(planEnd, until)), withoutThem)
             val at = EyesRulesOracle.merge(atWork)
             withEyes += at
-            // (somebody who needs no screen in one: the eyes rest there with or without the break; nor is anybody else in the place of a
-            // 20s break beside a run of theirs that has to pause for it)
+            // (somebody who needs no screen in one: the eyes rest there with or without the break)
             val rested = drawn.filter { !needsEyes(it.taskId!!) }
-            val pauses = ahead.filter { it.kind == Kind.B20 }.map { it.span }.filter { b ->
-                rested.any { r ->
-                    val id = r.taskId!!
-                    (r.startEpochMillis == b.end || r.endEpochMillis == b.start) && (!may(id, DynamicPeriods.breakKind(DynamicPeriods.LABEL_20S)) || !may(id, PeriodKinds.LOOKING_AWAY))
-                }
-            }
-            val without = rested.map { Span(it.startEpochMillis, it.endEpochMillis) } + pauses
+            val without = rested.map { Span(it.startEpochMillis, it.endEpochMillis) }
             // (one after another, they are in the place of it together)
             val inARow = EyesRulesOracle.merge((behind + ahead).map { Span(it.span.start - 1, it.span.end + 1) })
                 .filter { row -> at.any { it.start <= row.end && it.end >= row.start } }
@@ -167,21 +158,17 @@ internal class DrawnLine private constructor(
                 withEyes += EyesRulesOracle.minus(listOf(b.span), without + if (b.span.start > now) withoutThem else emptyList())
             }
             fun modeAt(span: Span, mode: Int) = EyesRulesOracle.AtChip(
-                span, eyes = if (ChipMode.restsEyes(mode)) false else if (ChipMode.usesEyes(mode)) true else null, looking = ChipMode.looksAway(mode),
-                refuses = kinds.filter { ChipMode.refuses(mode, it.key) }.values.toSet(),
+                span, eyes = ChipMode.usesEyes(mode), less = ChipMode.lessIntensive(mode),
             )
             val line = EyesRulesOracle.Line(
                 now = now, until = until, breaks = behind + ahead + usersBreaks, sleeps = sleeps, beforeBeds = beds,
                 actions = machine?.actions.orEmpty(),
                 resting = EyesRulesOracle.minus(listOf(Span(now - 2 * DAY, until)), withEyes),
-                looking = EyesRulesOracle.merge(
-                    whole.filter { it.isRestrictivePeriod && it.restrictiveKind == PeriodKinds.LOOKING_AWAY }.map { Span(it.startEpochMillis, it.endEpochMillis) },
-                ),
+                less = periodsOf(PeriodKinds.EYES_LESS),
                 refused = refused,
                 placed = usersBreaks,
                 modes = machine?.rests.orEmpty().map { modeAt(Span(it.startMillis, it.endMillis), it.mode) } +
                     (if (ChipMode.leaves(mode)) listOf(modeAt(Span(now, now + 1), mode)) else emptyList()),
-                begun = machine?.coming.orEmpty().map { Break(kinds.getValue(it.label), Span(it.startMillis, it.endMillis)) },
                 eyeTasks = drawn.filter { needsEyes(it.taskId!!) }.map { it.title to Span(it.startEpochMillis, it.endEpochMillis) },
             )
             val tasks = drawn.map { TaskRun(it.title, Span(it.startEpochMillis, it.endEpochMillis), it.taskId!!.value, SchedulerDomain.isUsersEdit(it)) }
@@ -201,7 +188,7 @@ internal class DrawnLine private constructor(
             fun mayBeIn(id: TaskId, span: Span) = EyesRulesOracle.minus(listOf(span), refusedTo(id)).isNotEmpty()
             // (a break that turns away whoever would be right before it: with them there, that rest is where it goes back to)
             fun goesBackTo(rest: Span) = line.breaks.any { b ->
-                b.kind != Kind.B20 && b.span.start == rest.end && planTasks.keys.none { !needsEyes(it) && mayBeIn(it, rest) && mayBeIn(it, b.span) }
+                b.span.start == rest.end && planTasks.keys.none { !needsEyes(it) && mayBeIn(it, rest) && mayBeIn(it, b.span) }
             }
             val idle =
                 if (planTasks.isEmpty() || !state.automaticSchedule) emptyList()

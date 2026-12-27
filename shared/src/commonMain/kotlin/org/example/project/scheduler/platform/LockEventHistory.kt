@@ -1,7 +1,7 @@
 package org.example.project.scheduler.platform
 
 /**
- * `scheduler_requirements.md` R127 (*"Info is collected by the app as best as it can, within the limit of each
+ * `scheduler requirements.md` R127 (*"Info is collected by the app as best as it can, within the limit of each
  * platform"*) and R122–R123 (*"no phone unlocked" … iff no phone … is unlocked*): **the locked stretches a device's own
  * record of its screen and keyguard events gives** — Android keeps them (`UsageStatsManager`: the screen turned on or
  * off, the keyguard shown or hidden) for a few days. The device is locked while its screen is off or its keyguard is

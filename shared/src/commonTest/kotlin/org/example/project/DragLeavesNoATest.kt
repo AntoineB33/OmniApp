@@ -15,7 +15,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/calendar_requirements.md`: *"If the user wants to drag A from [0, 10] with the mouse, then each new
+ * `docs/scheduler/calendar requirements.md`: *"If the user wants to drag A from [0, 10] with the mouse, then each new
  * position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new
  * position. The real business logic can be different to be more optimized, but the result must be equivalent."*
  *

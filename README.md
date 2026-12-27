@@ -43,13 +43,13 @@ Everything in this section belongs to the Task Scheduler page. Additional pages 
 
 **A calendar.** A week view in the style of Google Calendar showing what is scheduled and what you actually did. Drag panels to move them, grab an edge to resize, pin a block so the scheduler works around it, and mark periods as away-from-screen or inactive.
 
-**Screen breaks for eye health.** Three recurring breaks — a 20-second look-away every 20 minutes, a 5-minute pose every hour, a 15-minute pose every two hours — placed on the calendar as real time, announced by notification and by voice. The app knows from your devices' activity whether you actually took a pose, so an untaken one stays owed instead of silently expiring — while the 20-second look-away, which costs you no working time, is simply assumed done as it comes up and stays on the calendar where it happened. If you walk away from every device with a break due, your phone tells you when the break is over, even with the app closed.
+**Screen breaks for eye health.** Five minutes away from the screen and moving for every hour of screen tasks, placed on the calendar as real time and announced by notification and by voice. While a screen is on, a break that is due waits just ahead of the current time, and is taken when you leave. Tasks of the category "less intensive screen tasks" get two short breaks an hour instead of one. If you walk away from every device with a break due, your phone tells you when it is over, even with the app closed. A "Look away now" button gives you a 20-second one whenever you want it.
 
 **Reminders.** Recurring check-off items at any cadence (including formulas like `31/21` and rates like "2.5 per week"), which stack on the current-time line when overdue and can be constrained to occur only on another reminder's days.
 
 **Alarms.** Ordinary wall-clock alarms that ring on every device of the account, with per-day scheduling, a configurable ring length and vibration.
 
-**A sleep schedule.** A nightly window the scheduler leaves empty, with a wind-down hour before bed — covered by a period of its own kind, "before bed", so a task you mark resilient to it can still run there — and a wake time that can drift gradually toward a goal.
+**A sleep schedule.** A nightly window the scheduler leaves empty, with a wind-down hour before bed — covered by a period of its own kind, "relaxing without screen", so a task you mark resilient to it can still run there — and a wake time that can drift gradually toward a goal.
 
 **Full undo/redo and cross-device sync.** Every user change is a history unit you can walk with `Ctrl+Z`/`Ctrl+Y`, browsable in a History window. Data is offline-first: the local database is the source of truth and everything keeps working with no network. When two devices edit at once, their changes are *merged* rather than one overwriting the other. (These last are shell capabilities rather than scheduler ones — they will cover future pages too.)
 
@@ -178,7 +178,7 @@ Launch the desktop app. It opens on the **Task Scheduler** page with an empty tr
 1. Open **Task trees** in the lateral menu. **Click a cell and type.** Typing starts editing immediately; a new empty cell appears below and a sub-list opens beneath, so the tree grows as you fill it.
 2. **`Tab`** moves into a cell's children, **`Enter`** moves down, **`Escape`** cancels the edit. Selection follows spreadsheet conventions: click and drag, `Shift+Click`, `Ctrl+A`.
 3. While editing, two menus appear under the cell: **Change Task** reuses an existing task (so the same task can live in several branches and mirror itself), and **Rename** retitles it everywhere.
-4. **Right-click a cell → "edit task"** to set the task's resilience to each kind of period (whether it may run with no screen, during "before bed", …) and split it into timed sub-steps. Notes are **md elements**, added from the task's actions in a Search window.
+4. **Right-click a cell → "edit task"** to set the task's resilience to each kind of period (whether it may run with no screen, during "relaxing without screen", …) and split it into timed sub-steps. Notes are **md elements**, added from the task's actions in a Search window.
 
 ### Set priorities and minimums
 

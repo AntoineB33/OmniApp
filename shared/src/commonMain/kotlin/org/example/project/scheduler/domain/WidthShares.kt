@@ -4,7 +4,7 @@ import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.model.TaskTimeRange
 
 /**
- * **The percentage a task's block is on the line at** where others are with it (`docs/scheduler/calendar_requirements.md`
+ * **The percentage a task's block is on the line at** where others are with it (`docs/scheduler/calendar requirements.md`
  * § *Width sharing*: *"they both share the width of the calendar column with their respective presence percentage"*). The one
  * reading of it: the calendar draws it and the user's rules read it.
  */

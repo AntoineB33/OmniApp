@@ -81,12 +81,12 @@ class LayerPeriodKindTest {
     fun by_default_every_stated_no_screen_asserts_the_layers() {
         // User rule (2026-10-01): by default, when "no screen" then ("no computer unlocked" or "not on a computer") and
         // ("no phone unlocked" or "not on a phone"), the left of each "or" laid over a no-screen period the user STATED —
-        // a drawn one, and the one a `before bed` period carries. Inactivity is not accompanied by "no screen", so it
+        // a drawn one, and the one a break they placed carries. Inactivity is not accompanied by "no screen", so it
         // asserts no layer.
         val panels = listOf(
             period(PeriodKinds.NO_SCREEN, NOW, NOW + HOUR),
             period(PeriodKinds.INACTIVITY, NOW + 2 * HOUR, NOW + 3 * HOUR),
-            period(PeriodKinds.BEFORE_BED, NOW + 4 * HOUR, NOW + 5 * HOUR),
+            period(PeriodKinds.BREAK_5MIN, NOW + 4 * HOUR, NOW + 5 * HOUR),
         )
         SchedulerDomain.ActivityLayer.entries.forEach { layer ->
             assertEquals(
@@ -108,8 +108,8 @@ class LayerPeriodKindTest {
             configWithCompanions(PeriodKinds.NO_SCREEN to setOf(PeriodKinds.NO_COMPUTER_UNLOCKED, PeriodKinds.NO_PHONE_UNLOCKED))
         val panels = listOf(
             period(PeriodKinds.NO_SCREEN, NOW, NOW + HOUR),
-            // before bed → no screen → both layers, transitively
-            period(PeriodKinds.BEFORE_BED, NOW + 4 * HOUR, NOW + 5 * HOUR),
+            // a break → no screen → both layers, transitively
+            period(PeriodKinds.BREAK_5MIN, NOW + 4 * HOUR, NOW + 5 * HOUR),
         )
         SchedulerDomain.ActivityLayer.entries.forEach { layer ->
             assertEquals(
@@ -275,8 +275,9 @@ class LayerPeriodKindTest {
         assertEquals(0.0, PeriodKinds.defaultResilience(PeriodKinds.INACTIVITY))
         assertEquals(0.0, PeriodKinds.defaultResilience(PeriodKinds.SLEEP))
         assertEquals(0.0, PeriodKinds.defaultResilience("deep focus"))
-        // (the breaks and the hour before bed are "looking 20 feet away": the "no screen" they bring refuses who needs the eyes)
-        for (kind in PeriodKinds.BREAK_KINDS + PeriodKinds.BEFORE_BED + PeriodKinds.LOOKING_AWAY) assertEquals(1.0, PeriodKinds.defaultResilience(kind), kind)
+        // (the breaks: the "no screen" they bring refuses who needs a screen)
+        assertEquals(0.0, PeriodKinds.defaultResilience(PeriodKinds.BEFORE_BED))
+        for (kind in PeriodKinds.BREAK_KINDS + PeriodKinds.LOOKING_AWAY) assertEquals(1.0, PeriodKinds.defaultResilience(kind), kind)
     }
 
     @Test

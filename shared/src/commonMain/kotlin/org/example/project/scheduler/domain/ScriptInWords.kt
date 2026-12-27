@@ -33,7 +33,7 @@ import org.example.project.scheduler.state.SchedulerState
 class ScriptRefused(val line: Int?, why: String) : IllegalArgumentException(if (line == null) why else "line $line: $why")
 
 /**
- * **The generated script in force, in the words the user reads and edits it in** (`docs/scheduler/scheduler_requirements.md`:
+ * **The generated script in force, in the words the user reads and edits it in** (`docs/scheduler/scheduler requirements.md`:
  * *"The generated script is changed only when the generator finds a new one or the user edits it"*).
  *
  * It says what [ScriptOfPlan.scriptOf] does, instruction by instruction, with the names and the clock the user knows: an

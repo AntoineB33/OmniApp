@@ -13,8 +13,8 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/default_scheduler_rules.md` D7: *`goals: minimize "inactivity" ≫ (PresenceRatios, MinimumTimes)`*, read
- * with D40 (`"inactivity" ↔ no Tasks`) and `scheduler_requirements.md` R49 (*"G₂ is only a tie-breaker of G₁"*).
+ * `docs/scheduler/default constraints and optimization goals.md` D7: *`goals: minimize "inactivity" ≫ (PresenceRatios, MinimumTimes)`*, read
+ * with D40 (`"inactivity" ↔ no Tasks`) and `scheduler requirements.md` R49 (*"G₂ is only a tie-breaker of G₁"*).
  *
  * The first goal is never traded for the second: wherever a task may run, the plan has one, even where the time there is
  * shorter than every task's minimum execution time (a run short of its minimum is the price the second goal pays). Random

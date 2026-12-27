@@ -149,7 +149,7 @@ class ScriptShadowTest {
 
     @Test
     fun a_break_due_in_a_mode_that_refuses_it_comes_after_it() {
-        val refusing = org.example.project.scheduler.domain.ChipMode.EYES_NO_BREAK
+        val refusing = org.example.project.scheduler.domain.ChipMode.INTENSIVE
         val lock = listOf(start + 55 * MIN to refusing, start + 65 * MIN to MODE_AT_SCREEN)
         assertEquals(null, compare(MODE_AT_SCREEN, lock, start + 90 * MIN))
         assertEquals(start + 65 * MIN, app(MODE_AT_SCREEN, lock, start + 90 * MIN, EyeBreaks.Around(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().first / SEC * SEC)
@@ -164,7 +164,7 @@ class ScriptShadowTest {
 
     @Test
     fun an_action_in_a_break_starts_it_again_by_the_script_s_own_instruction() {
-        // docs/scheduler/consequences.md: "that rule places it again at the first position it can take right of the action:
+        // docs/scheduler/consequences.md (until 2026-12-27): "that rule places it again at the first position it can take right of the action:
         // (now, now + 5min] for a 5min break. This happens at each action".
         val first = app(MODE_AT_SCREEN, emptyList(), start + 70 * MIN, EyeBreaks.Around(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().first
         val actions = listOf(first + 60 * SEC, first + 100 * SEC, first + 5 * MIN)

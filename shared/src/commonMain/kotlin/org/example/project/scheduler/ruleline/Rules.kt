@@ -3,7 +3,7 @@ package org.example.project.scheduler.ruleline
 
 /**
  * Element rules, mode rules and percentage rules — a port of `C:\code\line_manager\scripts\rules.py`
- * (`docs/scheduler/scheduler_requirements.md` § the rules).
+ * (`docs/scheduler/scheduler requirements.md` § the rules).
  *
  * An element rule is L → R:
  * - L, a boolean expression on element kinds and percentages, met at a position p or not. An atom is K (present,

@@ -77,7 +77,7 @@ button is a force-now fallback only — do not reintroduce a button-only model.
   replayed. A refused join (migration 20260916000000 not applied) leaves the head subscription running and every
   device planning for itself — do not treat it as an auth failure.
 - **Every launch reconciles once**, and **every account change reconciles once**.
-- **A device's activity counts for the account it was associated with then** (`docs/scheduler/scheduler_requirements.md`,
+- **A device's activity counts for the account it was associated with then** (`docs/scheduler/scheduler requirements.md`,
   2026-12-19; `DeviceAssociation`): the account it was logged to at that instant (a guest is an account, and so is no account: `''`), the first
   account also covering the time before it. The device logs its accounts (`device_account_log`, written by
   `saveSyncMeta` itself, migration 22.sqm); a reconcile pushes its own rows only where it was associated with the
@@ -184,7 +184,7 @@ A three-way merge over a recorded common ancestor (`account_sync.base_payload`, 
 server holds them after the last reconcile).
 
 - Added on one side ⇒ kept. Deleted on one side and untouched ⇒ deleted. Different fields ⇒ both applied.
-  Same field, or delete vs. edit ⇒ **the newer edit wins** (ADR 0018 stage 6, 2026-12-04; `scheduler_requirements.md`:
+  Same field, or delete vs. edit ⇒ **the newer edit wins** (ADR 0018 stage 6, 2026-12-04; `scheduler requirements.md`:
   *"Where edits contradict each other … the newer one wins"*). Each row carries the date its writer made the edit
   (`scheduler_entity.edited_at`, migration 20261204000000): a device dates the rows an authoritative edit changed
   (`SchedulerSyncEngine.markDirty(payload)`, against the rows it last saw — a load or a pull applied is no edit of its

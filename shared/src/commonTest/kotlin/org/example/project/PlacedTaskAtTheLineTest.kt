@@ -80,24 +80,17 @@ class PlacedTaskAtTheLineTest {
         // A run the RULES laid takes nothing from the band: it is the band that decides where that one may stand.
         val auto = placed.copy(id = "auto/1", auto = true, pinned = false, pins = PanelPins())
         assertEquals(listOf(NOW - 4 * HOUR to NOW + 4 * HOUR), spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(auto))))
-        // A task the user allowed to run through sleep stands IN the band: nothing gives way — unless it needs the eyes, which
-        // "sleep" keeps at rest (`docs/scheduler/default_scheduler_rules_english.md`: "sleep" → "looking 20 feet away" → no
-        // "exhausting the eyes").
+        // A task the user allowed to run through sleep stands IN the band: nothing gives way.
         val inSleep = SchedulerReducer.reduce(s0, SchedulerIntent.SetTaskResilience(solo, org.example.project.scheduler.domain.PeriodKinds.SLEEP, 1.0))
         assertEquals(
-            listOf(NOW - 4 * HOUR to NOW - HOUR / 2, NOW + HOUR / 2 to NOW + 4 * HOUR),
-            spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(placed), tasks = inSleep.tasks)),
-        )
-        val allowed = SchedulerReducer.reduce(inSleep, SchedulerIntent.SetTaskResilience(solo, org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN, 1.0))
-        assertEquals(
             listOf(NOW - 4 * HOUR to NOW + 4 * HOUR),
-            spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(placed), tasks = allowed.tasks)),
+            spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(placed), tasks = inSleep.tasks)),
         )
     }
 
     /**
      * The user, 2026-10-08: "If it is a 15min screen break, then it is my task panel that must get retracted,
-     * otherwise docs\scheduler_requirements.md would be violated" — and "strangely the sleep block retracts even
+     * otherwise docs\scheduler requirements.md would be violated" — and "strangely the sleep block retracts even
      * though it is not replaced by the task panel". The band gives way to the panel where the panel STANDS.
      */
     @Test
@@ -136,9 +129,7 @@ class PlacedTaskAtTheLineTest {
         fun covers(kind: String, from: Long, to: Long) =
             stated[kind].orEmpty().any { it.startEpochMillis <= from && it.endEpochMillis >= to }
         val sleep = org.example.project.scheduler.domain.PeriodKinds.SLEEP
-        val noScreen = org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN
         assertTrue(covers(sleep, NOW, NOW + HOUR / 4), "under the break the window stands: " + stated[sleep])
-        assertTrue(covers(noScreen, NOW, NOW + HOUR / 4), "and so does the no-screen it carries: " + stated[noScreen])
         // Past the break the placed panel stands, and the window gives way to it.
         assertTrue(stated[sleep].orEmpty().none { it.startEpochMillis < NOW + HOUR / 2 && it.endEpochMillis > NOW + HOUR / 4 }, "" + stated[sleep])
         // Every layer the window lays is there under the break exactly as it is further on, past the panel.

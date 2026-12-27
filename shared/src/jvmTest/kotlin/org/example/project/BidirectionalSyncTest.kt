@@ -234,7 +234,7 @@ class BidirectionalSyncTest {
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits"* — the one made while the
+     * `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits"* — the one made while the
      * account's rows were being merged with what this device had before it, too. (Until 2026-12-24 the pull was written over it.)
      */
     @Test

@@ -16,7 +16,6 @@ import org.example.project.scheduler.domain.BankedBreak
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DeviceAssociation
 import org.example.project.scheduler.domain.DynamicPeriods
-import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.model.SleepSchedule
@@ -32,8 +31,8 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"for each period no device associated with the account at that time was
- * unlocked, there is a no "exhausting the eyes" period"* — read by the rules of the breaks like any other rest.
+ * A lock is not a break by itself: `docs/scheduler/default constraints and optimization goals.md` counts *"away from screen and
+ * moving"* and *"sleep"*. The break falling due while every device is locked is entered there, no mode keeping it out.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NoDeviceUnlockedIsARestTest {
@@ -104,28 +103,22 @@ class NoDeviceUnlockedIsARestTest {
     private fun fives(engine: SchedulerEngine) =
         engine.frozenBreaks.value!!.breaks.filter { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= T0 }.map { (it.startMillis - T0) / MIN to (it.endMillis - T0) / MIN }
 
-    private fun TestScope.nextFive(engine: SchedulerEngine, until: Long): Long {
-        moveTo(until)
-        return fives(engine).last().first
-    }
-
     @Test
-    fun an_hour_is_counted_from_the_end_of_a_lock_of_fifteen_minutes() = runTest {
+    fun a_break_the_unlock_cuts_was_not_taken() = runTest {
         val engine = after(5L..33L)
-        assertEquals(emptyList(), fives(engine), "none was due: the rest answers it")
-        assertEquals(93L, nextFive(engine, 94))
+        assertEquals(listOf(30L to 33L), fives(engine), "entered in the lock, cut by the unlock")
+        moveTo(50)
+        assertEquals(listOf(30L to 33L), fives(engine), "it is owed still: ahead of the line while a screen is on")
     }
 
-    /** *Mode "resting when locked"* asks that the eyes rest: the break due where every device is locked is taken there. */
     @Test
     fun a_break_due_in_a_shorter_lock_is_taken_in_it() = runTest {
         val engine = after(28L..38L)
         assertEquals(listOf(30L to 35L), fives(engine), "in the lock")
         moveTo(39)
         assertEquals(listOf(30L to 35L), fives(engine), "away ${engine.frozenBreaks.value!!.away.map { (it.startEpochMillis - T0) / 1000 to (it.endEpochMillis - T0) / 1000 }.takeLast(3)}, sessions ${engine.activeSessions.value.map { (it.startMillis - T0) / 1000 to (it.endMillis - T0) / 1000 }}")
-        // (ten minutes of rest do not restart the two hours: the 15min break comes at 90, and stands for the 5min one due at 95)
-        assertEquals(30L, nextFive(engine, 94))
-        assertEquals(listOf(90L), engine.frozenBreaks.value!!.breaks.filter { it.label == DynamicPeriods.LABEL_15MIN && it.startMillis >= T0 }.map { (it.startMillis - T0) / MIN })
+        moveTo(100)
+        assertEquals(listOf(30L to 35L), fives(engine), "the next is due at 95, and stays ahead of the line while a screen is on")
     }
 
     @Test

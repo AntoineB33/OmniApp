@@ -9,8 +9,8 @@ import org.example.project.scheduler.persistence.ActiveSessionRecord
 import org.example.project.ui.SecondsByDay
 
 /**
- * **The "user actions" of a device as rows of the account** (`docs/scheduler/calendar_requirements.md` § *User actions on
- * devices*, `scheduler_requirements.md`: one line per account): the seconds the user acted in, up to [ROW_SPAN_SECONDS]
+ * **The "user actions" of a device as rows of the account** (`docs/scheduler/calendar requirements.md` § *User actions on
+ * devices*, `scheduler requirements.md`: one line per account): the seconds the user acted in, up to [ROW_SPAN_SECONDS]
  * of them a row, kept beside the device's activity sessions under [DeviceAssociation.actionsDeviceId] and travelling with
  * them. A row starts and ends at its first second, so nothing that reads sessions takes it for a stretch of activity; its
  * seconds are in [ActiveSessionRecord.kind], one bit each. Never which key, never where the pointer was.

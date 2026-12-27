@@ -128,12 +128,12 @@ class PeriodCombinationsTest {
     @Test
     fun the_scheduler_sees_a_combination_as_a_period_and_never_twice() {
         val config =
-            PeriodKindConfig(combinations = PeriodKinds.DEFAULT_COMBINATIONS + rule("a", setOf(PeriodKinds.SLEEP, "commute"), setOf(PeriodKinds.NO_SCREEN)))
+            PeriodKindConfig(combinations = PeriodKinds.DEFAULT_COMBINATIONS + rule("a", setOf(PeriodKinds.BREAK_5MIN, "commute"), setOf(PeriodKinds.NO_SCREEN)))
         val periods =
             listOf(
                 RestrictivePeriod(T, T + 4 * HOUR, "commute", "commute"),
-                // SLEEP carries "no screen" itself, so the rule adds nothing where sleep already is.
-                RestrictivePeriod(T + 2 * HOUR, T + 6 * HOUR, PeriodKinds.SLEEP, "Sleep"),
+                // The break carries "no screen" itself, so the rule adds nothing where it already is.
+                RestrictivePeriod(T + 2 * HOUR, T + 6 * HOUR, PeriodKinds.BREAK_5MIN, "Break"),
             )
         val noScreen = SchedulerDomain.companionPeriods(periods, config).filter { it.kind == PeriodKinds.NO_SCREEN }
         assertEquals(listOf(span(2, 6)), SchedulerDomain.mergeOccupied(noScreen.map { TaskTimeRange(it.startMillis, it.endMillis) }))
@@ -270,7 +270,7 @@ class PeriodCombinationsTest {
 
     @Test
     fun a_rule_a_kind_satisfies_alone_is_what_it_carries() {
-        // "when sleep or commute then before bed": every sleep period carries a before-bed one (and what that one brings).
+        // "when sleep or commute then before bed": every sleep period carries a before-bed one (which brings nothing itself).
         val config =
             PeriodKindConfig(
                 combinations =
@@ -281,7 +281,7 @@ class PeriodCombinationsTest {
                             PeriodFormula.of(setOf(PeriodKinds.BEFORE_BED)),
                         ),
             )
-        val brought = setOf(PeriodKinds.BEFORE_BED, PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_SCREEN)
+        val brought = setOf(PeriodKinds.BEFORE_BED)
         assertEquals(brought + PeriodKinds.SLEEP, config.kindsOf(PeriodKinds.SLEEP))
         assertEquals(brought + "commute", config.kindsOf("commute"))
         // Both layers together are no screen, but neither alone carries it.
@@ -383,11 +383,12 @@ class PeriodCombinationsTest {
         val now = PeriodKinds.DEFAULT_COMBINATIONS.associateBy { it.id }
         val mineRule = rule("combination-1", setOf(PeriodKinds.SLEEP), setOf(PeriodKinds.BEFORE_BED))
         assertEquals(
-            setOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED, PeriodKinds.BREAK_5MIN, PeriodKinds.BREAK_20S, PeriodKinds.LOOKING_AWAY).mapTo(HashSet()) { now.getValue("companion-$it") } + mineRule,
+            // (what a night and its hour brought is gone, as they bring nothing any more)
+            setOf(PeriodKinds.BREAK_5MIN, PeriodKinds.BREAK_20S, PeriodKinds.LOOKING_AWAY).mapTo(HashSet()) { now.getValue("companion-$it") } + mineRule,
             decoded.toSet(),
         )
         // Written since, the same rules are what the account made of them.
-        val since = assertNotNull(SchedulerStateCodec.decode(withField(payload, "periodCombinations", list(""","lookingAway":true""")))).periodCombinations
+        val since = assertNotNull(SchedulerStateCodec.decode(withField(payload, "periodCombinations", list(""","lookingAway":true,"awayFromScreen":true""")))).periodCombinations
         assertEquals(listOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED, PeriodKinds.BREAK_5MIN).map { PeriodKinds.companionRule(it, setOf(PeriodKinds.NO_SCREEN)) } + mineRule, since)
     }
 
@@ -412,9 +413,9 @@ class PeriodCombinationsTest {
                 rule("combination-1", setOf(PeriodKinds.SLEEP, PeriodKinds.NO_PHONE_UNLOCKED), setOf(PeriodKinds.NO_SCREEN)),
                 PeriodKinds.companionRule(PeriodKinds.BEFORE_BED, setOf(PeriodKinds.NO_PHONE_UNLOCKED, PeriodKinds.NO_SCREEN)),
                 // (the default rules it had not touched are those of now)
-                PeriodKinds.companionRule(PeriodKinds.BREAK_20S, setOf(PeriodKinds.LOOKING_AWAY)),
-                PeriodKinds.companionRule(PeriodKinds.BREAK_5MIN, setOf(PeriodKinds.LOOKING_AWAY)),
-                PeriodKinds.companionRule(PeriodKinds.BREAK_15MIN, setOf(PeriodKinds.LOOKING_AWAY)),
+                PeriodKinds.companionRule(PeriodKinds.BREAK_5MIN, setOf(PeriodKinds.NO_SCREEN)),
+                PeriodKinds.companionRule(PeriodKinds.BREAK_15MIN, setOf(PeriodKinds.NO_SCREEN)),
+                PeriodKinds.companionRule(PeriodKinds.BREAK_20S, setOf(PeriodKinds.NO_SCREEN)),
                 PeriodKinds.companionRule(PeriodKinds.LOOKING_AWAY, setOf(PeriodKinds.NO_SCREEN)),
             ),
             decoded.periodCombinations,
@@ -511,10 +512,10 @@ class PeriodCombinationsTest {
 
     @Test
     fun a_no_screen_stretch_the_user_did_not_draw_brings_no_layer() {
-        // A sleep window carries no screen, and the layers make no screen: neither is drawn by the user.
+        // A break carries no screen, and the layers make no screen: neither is drawn by the user.
         val closed =
             DEFAULT.closeRegions(
-                mapOf(PeriodKinds.SLEEP to listOf(span(0, 8)), PeriodKinds.NO_SCREEN to listOf(span(10, 12))),
+                mapOf(PeriodKinds.BREAK_5MIN to listOf(span(0, 8)), PeriodKinds.NO_SCREEN to listOf(span(10, 12))),
             )
         assertEquals(listOf(span(0, 8), span(10, 12)), closed[PeriodKinds.NO_SCREEN])
         assertEquals(null, closed[PeriodKinds.NO_COMPUTER_UNLOCKED])
@@ -590,8 +591,8 @@ class PeriodCombinationsTest {
     }
 
     @Test
-    fun a_sleep_window_lays_its_layers_over_its_whole_span_whatever_the_devices_did() {
-        // A device locked or unlocked is only shown (default_scheduler_rules.md, 2026-12-12): the night stands.
+    fun a_sleep_window_stands_over_its_whole_span_whatever_the_devices_did() {
+        // A device locked or unlocked is only shown (default constraints and optimization goals.md, 2026-12-12): the night stands.
         val sleep =
             org.example.project.scheduler.model.TaskPanel(
                 id = "sleep/x",
@@ -606,7 +607,6 @@ class PeriodCombinationsTest {
         val unlocked = mapOf(PeriodKinds.NO_COMPUTER_UNLOCKED to listOf(span(1, 3)))
         val stated = SchedulerDomain.statedKindRegions(listOf(sleep), DEFAULT, knownAbsent = unlocked)
         assertEquals(listOf(span(0, 8)), stated[PeriodKinds.SLEEP])
-        assertEquals(listOf(span(0, 8)), stated[PeriodKinds.NO_SCREEN])
         assertEquals(listOf(sleep), SchedulerDomain.giveWayToPlacedTasks(listOf(sleep), DEFAULT))
         // A "No screen" period the user DREW over those hours is their word about them: it keeps its dotted band.
         val drawn = sleep.copy(id = "drawn", sleep = false, periodKind = PeriodKinds.NO_SCREEN)

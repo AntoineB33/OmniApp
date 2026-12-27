@@ -25,7 +25,7 @@ import org.example.project.ui.filteredHistoryUnits
  * anywhere else is what the scheduler was asked and what it answered. These pin that the two plan reductions
  * report a run, that the run carries **both** halves — the § *Rule State Definition* it read and the set of
  * rules it returned ([SchedulerRuleSetTest] owns the split itself) — and that a rule-state line says what
- * `docs/scheduler/scheduler_requirements.md` says a rule state holds (a share, a minimum, a resilience).
+ * `docs/scheduler/scheduler requirements.md` says a rule state holds (a share, a minimum, a resilience).
  */
 class SchedulerRunLogTest {
     private val previousSink = SchedulerReducer.recordSchedulerRun

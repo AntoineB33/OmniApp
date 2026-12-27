@@ -50,11 +50,9 @@ class PeriodTimelineNotificationTest {
         assertTrue(config.tellsTimeline(PeriodKinds.BREAK_5MIN))
         assertTrue(config.tellsTimeline(PeriodKinds.BREAK_15MIN))
         for (kind in PeriodKinds.BUILT_IN + PeriodKinds.BREAK_20S + "commute") assertFalse(config.tellsTimeline(kind), kind)
-        // The breaks' titles name their kinds, so the start cue finds the setting.
+        // The break's title names its kind, so the start cue finds the setting.
         val breaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS
-        assertEquals(PeriodKinds.BREAK_5MIN, SchedulerDomain.screenBreakKindOf(breaks, "take a 5min pose and blink hard"))
-        assertEquals(PeriodKinds.BREAK_15MIN, SchedulerDomain.screenBreakKindOf(breaks, "take a 15min pose"))
-        assertEquals(PeriodKinds.BREAK_20S, SchedulerDomain.screenBreakKindOf(breaks, "look 20 feet away"))
+        assertEquals(PeriodKinds.BREAK_5MIN, SchedulerDomain.screenBreakKindOf(breaks, "away from screen and moving"))
         assertEquals(null, SchedulerDomain.screenBreakKindOf(breaks, "nothing"))
     }
 

@@ -377,7 +377,7 @@ class QuotaTest {
     @Test
     fun the_breaks_the_scheduler_expects_ahead_do_not_weigh_on_the_pace_and_a_drawn_period_does() {
         val tz = kotlinx.datetime.TimeZone.UTC
-        val base = SchedulerState.empty().copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        val base = SchedulerState.empty().let { SchedulerReducer.reduce(it, SchedulerIntent.SetCellTitle(it.lists[it.rootListId]!!.cellIds[0], "Work")) }.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val now = T0 + 3 * DAY
         val planned = base.copy(panels = SchedulerDomain.fillSchedule(base, now, tz, horizonMillis = T0 + WEEK, frozenBreaks = anchoredRecord(now)))
         assertTrue(planned.panels.any { it.screenBreak }, "the fixture's plan holds breaks ahead of the line")

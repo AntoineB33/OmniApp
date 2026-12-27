@@ -7,10 +7,11 @@ import org.example.project.scheduler.ruleline.TimedTooSlow
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * *"Mode rules win over user edits"* (`docs/scheduler/scheduler_requirements.md`), and act *"only … at the position of the chip"*: which
+ * *"Mode rules win over user edits"* (`docs/scheduler/scheduler requirements.md`), and act *"only … at the position of the chip"*: which
  * of the user's blocks at the chip its mode refuses. What refuses one is laid over it as the period a removal leaves, "no B", from the
  * chip to the block's end ([idOf]), and cut where the mode ends: so the block is as it was ahead of the chip before it is reached, and
- * from where the mode ended.
+ * from where the mode ended. Meanwhile the calendar has the block ahead of the chip ([asSeen]): *"the now line slowly eats the block
+ * while going forward"* (`docs/scheduler/calendar requirements.md`).
  */
 object ModesOverBlocks {
     private const val ID_PREFIX = "mode/"
@@ -26,7 +27,8 @@ object ModesOverBlocks {
 
     /** Whether a mode could refuse a block of the user's: a rule of theirs reads the mode, or they placed a break. */
     fun concerns(state: SchedulerState): Boolean =
-        UserRules.readTheMode(state) || state.panels.any(::isPlacedBreak) || state.hiddenPanels.any { !it.record && (isPlacedBreak(it.panel) || isLaid(it.panel)) } ||
+        UserRules.readTheMode(state) || LineMode.Inactivity in state.modeSwitches.map { it.mode } || SchedulerDomain.lessIntensiveTasks(state).isNotEmpty() ||
+            state.panels.any(::isPlacedBreak) || state.hiddenPanels.any { !it.record && (isPlacedBreak(it.panel) || isLaid(it.panel)) } ||
             state.panels.any(::isLaid)
 
     private fun isPlacedBreak(p: TaskPanel) = p.isRestrictivePeriod && !p.conductedBreak && !p.screenBreak && p.restrictiveKind in PeriodKinds.BREAK_KINDS && SchedulerDomain.isUsersEdit(p)
@@ -64,7 +66,12 @@ object ModesOverBlocks {
     fun refusedAt(state: SchedulerState, atMillis: Long, mode: Int, frozen: FrozenScreenBreaks?, timeZone: TimeZone): List<TaskPanel> {
         val there = shownAt(state, atMillis, timeZone)
         if (there.isEmpty()) return emptyList()
-        val byMode = there.filter { p -> isPlacedBreak(p) && SchedulerDomain.breakLabelOfKind(p.restrictiveKind)?.let { ChipMode.refuses(mode, it) } == true }
+        val less = SchedulerDomain.lessIntensiveTasks(state)
+        val byMode = there.filter { p ->
+            if (isPlacedBreak(p)) SchedulerDomain.breakLabelOfKind(p.restrictiveKind)?.let { ChipMode.refuses(mode, it) } == true
+            else p.taskId != null && !p.chore && !p.isRestrictivePeriod &&
+                (ChipMode.noTask(mode) || less.isNotEmpty() && ChipMode.usesEyes(mode) && ChipMode.lessIntensive(mode) != (p.taskId in less))
+        }
         if (!UserRules.readTheMode(state)) return byMode
         val from = atMillis - READ_BEHIND_MILLIS
         val until = atMillis + READ_AHEAD_MILLIS
@@ -100,4 +107,40 @@ object ModesOverBlocks {
     fun over(blocks: List<TaskPanel>, atMillis: Long): Map<String, TaskTimeRange> =
         blocks.groupBy { it.taskId?.takeIf { _ -> !it.isRestrictivePeriod }?.let(PeriodKinds::noTaskKind) ?: PeriodKinds.noPeriodKind(it.restrictiveKind) }
             .mapValues { (_, of) -> TaskTimeRange(atMillis, of.maxOf { it.endEpochMillis }) }
+
+    /** A piece of a block that goes on ahead of the chip under a mode, where the piece behind it has its name. */
+    private const val AHEAD_SUFFIX = "/ahead"
+
+    /** The block [id] names on the calendar ([asSeen]). */
+    fun nameOf(id: String): String = id.removeSuffix(AHEAD_SUFFIX)
+
+    /**
+     * [drawn], the blocks of [state] over `[fromMillis, untilMillis)`, as they are with the chip at [nowMillis]: what a mode laid stops
+     * there, and the block it is over goes on after it. [without]: [state] with what the modes laid cut at the chip or behind it.
+     */
+    fun asSeen(state: SchedulerState, drawn: List<TaskPanel>, without: SchedulerState, nowMillis: Long, fromMillis: Long, untilMillis: Long, timeZone: TimeZone): List<TaskPanel> {
+        val open = drawn.filter { isLaid(it) && it.startEpochMillis <= nowMillis && it.endEpochMillis > nowMillis }
+        if (open.isEmpty()) return drawn
+        val until = open.maxOf { it.endEpochMillis }
+        val there = drawn.filter(::isBlock)
+        val names = there.mapTo(HashSet()) { it.id }
+        val spans = there.mapTo(HashSet()) { Triple(it.id, it.startEpochMillis, it.endEpochMillis) }
+        val back =
+            PanelRepeats.expand(without, fromMillis, untilMillis, timeZone)
+                .filter { isBlock(it) && it.endEpochMillis > nowMillis && it.startEpochMillis < until && Triple(it.id, it.startEpochMillis, it.endEpochMillis) !in spans }
+                .map { it.copy(id = if (it.id in names) it.id + AHEAD_SUFFIX else it.id, startEpochMillis = maxOf(it.startEpochMillis, nowMillis)) }
+        val (periods, tasks) = back.partition { it.isRestrictivePeriod }
+        val taken = SchedulerDomain.mergeOccupied(tasks.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) })
+        val shown = drawn.mapNotNull { p ->
+            if (p !in open) p else p.copy(endEpochMillis = nowMillis).takeIf { it.endEpochMillis > it.startEpochMillis }
+        }
+        // (what was planned in its place, as if it were gone, is not ahead of the chip either: it comes with it)
+        return SchedulerDomain.atLine(shown, periods, nowMillis, state.tasks, state.periodKindConfig).flatMap { p ->
+            if (!SchedulerDomain.isPlanRun(p)) listOf(p)
+            else SchedulerDomain.subtractRegions(listOf(TaskTimeRange(p.startEpochMillis, p.endEpochMillis)), taken).mapIndexed { i, r ->
+                if (r.startEpochMillis == p.startEpochMillis && r.endEpochMillis == p.endEpochMillis) p
+                else p.copy(id = if (i == 0) p.id else "${p.id}$AHEAD_SUFFIX$i", startEpochMillis = r.startEpochMillis, endEpochMillis = r.endEpochMillis)
+            }
+        } + back
+    }
 }

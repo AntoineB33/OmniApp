@@ -115,7 +115,7 @@ class SearchBudget private constructor(
             else SearchBudget(TimeSource.Monotonic.markNow() + millis.milliseconds, abandoned)
 
         /**
-         * `docs/scheduler/scheduler_requirements.md`, the "allocated resources quantity" hyperparameter **`q`**: a step's search
+         * `docs/scheduler/scheduler requirements.md`, the "allocated resources quantity" hyperparameter **`q`**: a step's search
          * granted [grantMillis] (already `q` of what the pace leaves it, `SchedulerEngine.pacedStepSearchMillis`) that,
          * below `q = 1`, **stops once it has gone `q²` of its grant without finding anything better** — `pace · q³`.
          * At 1 it uses all the time the pace allows, as the requirements say; lower, it spends its time where it is

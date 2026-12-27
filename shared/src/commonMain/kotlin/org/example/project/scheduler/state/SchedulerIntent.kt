@@ -1053,7 +1053,7 @@ sealed interface SchedulerIntent {
          */
         val instant: Boolean = false,
         /**
-         * `docs/scheduler/scheduler_requirements.md`, the instantaneous scheduler: *"As soon as $i_c$ has a schedule that
+         * `docs/scheduler/scheduler requirements.md`, the instantaneous scheduler: *"As soon as $i_c$ has a schedule that
          * is obviously wrong or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts"* — so where the plan
          * in force is still a legal continuation up to [horizonCapMillis] under the rules now in force, it is laid as it
          * is ([SchedulerDomain.fillSchedule]'s `adoptedPlacements`), and only where it is not is it planned again.
@@ -1068,10 +1068,10 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't
+     * `docs/scheduler/scheduler requirements.md`: *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't
      * satisfy docs\scheduler\, the instantaneous scheduler starts"* — for the same rules on a line whose breaks moved: a
      * "user action" in one placed it again right of the action, and every one after it
-     * (`docs/scheduler/consequences.md`), so what was planned around them leaves holes where they stood. The whole of
+     * (`docs/scheduler/consequences.md` until 2026-12-27), so what was planned around them leaves holes where they stood. The whole of
      * what the script in force places is laid again: what may still stand as it is, the rest given to the tasks that may
      * run there, nothing searched. The script goes on: it asks for its next run when it did.
      *
@@ -1092,7 +1092,7 @@ sealed interface SchedulerIntent {
     data class PlaceInWindows(val windows: org.example.project.scheduler.domain.ScriptWindows?) : SchedulerIntent
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"The generated script is changed only when the generator finds a new one
+     * `docs/scheduler/scheduler requirements.md`: *"The generated script is changed only when the generator finds a new one
      * or the user edits it"* — the user edits it: [after] is what they made of [before], the text of the script in force
      * at [shownAtMillis] ([org.example.project.scheduler.domain.ScriptInWords]). What differs between the two is laid on
      * the script in force ([org.example.project.scheduler.domain.ScriptEdit]), the rules and the user's own blocks having
@@ -1118,7 +1118,7 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"A run of the big scheduler is progressive: it publishes a series of
+     * `docs/scheduler/scheduler requirements.md`: *"A run of the big scheduler is progressive: it publishes a series of
      * generated scripts, each replacing the previous one, and ends after publishing the last one"* — the last one, once
      * the engine knows the run has ended: what it placed up to [reachedMillis] is on the line, and it says when to run
      * the generator again ([SchedulerDomain.nextRunAfterMillis]).
@@ -1170,7 +1170,7 @@ sealed interface SchedulerIntent {
          */
         val unrollOnly: Boolean = false,
         /**
-         * `docs/scheduler/scheduler_requirements.md`: *"When the rules generator starts, it takes a snapshot of the current
+         * `docs/scheduler/scheduler requirements.md`: *"When the rules generator starts, it takes a snapshot of the current
          * state of the line and the chip's position, and uses it to compute the generated script."* What the line was
          * when the run took its snapshot, besides the state: read in place of the reducer's live seams. Null outside a
          * run's snapshot (the journey's unroll, a test).
@@ -1188,7 +1188,7 @@ sealed interface SchedulerIntent {
     )
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"when a new generated script is published, it is applied and doesn't
+     * `docs/scheduler/scheduler requirements.md`: *"when a new generated script is published, it is applied and doesn't
      * revert the display"*. A step of a run found on its snapshot ([before] → [after]) laid on the live state: what the
      * step changed of the generated panels, from [nowMillis] on — never behind the chip, and never over the live line's
      * own. Derived state only: never synced, never a History Unit.
@@ -1222,7 +1222,7 @@ sealed interface SchedulerIntent {
         val keepHead: Boolean = false,
         /**
          * As [RefreshSchedule.generation]. A NEGATIVE one is a re-lay on a HELD state
-         * (`docs/scheduler/scheduler_requirements.md` § *anticipating changes*, `SchedulerEngine.planHeld`): nobody's set
+         * (`docs/scheduler/scheduler requirements.md` § *anticipating changes*, `SchedulerEngine.planHeld`): nobody's set
          * of rules yet, so the run is neither recorded nor published, and the engine may abandon it.
          */
         val generation: Long = 0L,
@@ -1249,7 +1249,7 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * `docs/scheduler/default_scheduler_rules_english.md`: one of the user's modes switched on or off, from now on. An edit of the
+     * `docs/scheduler/default constraints and optimization goals.md`: one of the user's modes switched on or off, from now on. An edit of the
      * user's like any other: *"Edits from the user (including mode switches) win over what is on the line."* Persisted; one History Unit.
      */
     data class SetLineMode(
@@ -1531,7 +1531,7 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * *"Mode rules win over user edits"* (`docs/scheduler/scheduler_requirements.md`): the chip, at [atMillis] in [mode], against the user's blocks
+     * *"Mode rules win over user edits"* (`docs/scheduler/scheduler requirements.md`): the chip, at [atMillis] in [mode], against the user's blocks
      * there ([org.example.project.scheduler.domain.ModesOverBlocks]). Those the mode refuses are under a "no B" from there on; one a mode
      * laid before that nothing asks for any more ends there. Not undoable: no edit of the user's.
      */
@@ -1733,7 +1733,7 @@ sealed interface SchedulerIntent {
         val kind: String,
         val startEpochMillis: Long,
         val endEpochMillis: Long,
-        /** `docs/scheduler/scheduler_requirements.md`: the period recurs every this many days ([PanelRepeat]); 0 lays it once. */
+        /** `docs/scheduler/scheduler requirements.md`: the period recurs every this many days ([PanelRepeat]); 0 lays it once. */
         val repeatEveryDays: Int = 0,
     ) : SchedulerIntent
 
@@ -1753,7 +1753,7 @@ sealed interface SchedulerIntent {
         /** PRD §8 Overlap Mode: keep the raw (possibly overlapping) bounds and seed the panel to 1/n. */
         val allowOverlap: Boolean = false,
         /**
-         * `docs/scheduler/scheduler_requirements.md`: how often the panel recurs, in days ([PanelRepeat]) — 0 to stop it
+         * `docs/scheduler/scheduler requirements.md`: how often the panel recurs, in days ([PanelRepeat]) — 0 to stop it
          * recurring, null to keep whatever it does (a drag never changes a pattern). An [id] of a derived
          * occurrence takes that occurrence OUT of its pattern (`docs/scheduler_input_requirements.md`: the pattern
          * gets an exception and the occurrence is a panel of the user's); with another cadence it edits the pattern.
@@ -1767,7 +1767,7 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually doesn't
+     * `docs/scheduler/calendar requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually doesn't
      * remove B but places a period x outlined in blue with 'x -> no B'"* — for each block [ids] name (a panel, or an occurrence
      * of a repeating one) and each interval of [others], in one undoable unit of the calendar.
      */
@@ -1796,7 +1796,7 @@ sealed interface SchedulerIntent {
      * one decision. The result is normalized with the same-task merge on commit. Recorded as one delta.
      */
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"If the user wants to drag A from [0, 10] with the mouse, then each new
+     * `docs/scheduler/calendar requirements.md`: *"If the user wants to drag A from [0, 10] with the mouse, then each new
      * position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new
      * position. The real business logic can be different to be more optimized, but the result must be equivalent."*
      *
@@ -1810,7 +1810,7 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * `docs/scheduler/calendar_requirements.md` § *Drag in the calendar*: **one drag, one history unit** — [moves] is what
+     * `docs/scheduler/calendar requirements.md` § *Drag in the calendar*: **one drag, one history unit** — [moves] is what
      * its release does (a move per block held, the widths of a side). [rewrites] names the unit the drag already has:
      * *"When the user checks or unchecks in P, the drag the user did is rewritten in history (even the history units)"* —
      * that unit is taken back and the moves are recorded IN IT, at its own place and time. No [moves]: it is taken back
@@ -1837,14 +1837,14 @@ sealed interface SchedulerIntent {
     data class SetPanelWeights(val weights: Map<String, Double>) : SchedulerIntent
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: an interval of an element has a percentage. The percentage
+     * `docs/scheduler/scheduler requirements.md`: an interval of an element has a percentage. The percentage
      * ([org.example.project.scheduler.model.TaskPanel.presence], a fraction in `(0, 1]`) of one or more task panels by
      * id; null takes the statement off.
      */
     data class SetPanelPresence(val presences: Map<String, Double?>) : SchedulerIntent
 
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"Any interval of element can be associated with a category."* Gives
+     * `docs/scheduler/calendar requirements.md`: *"Any interval of element can be associated with a category."* Gives
      * [categoryId] to the intervals [panelIds] ([on]) or takes it off them ([TaskPanel.categoryIds]). An edit of each
      * interval: *"When a user edits an interval of an element, it becomes outlined in blue"* — one the generated script
      * placed, or one the user unpinned, is the user's and pinned from then on. One calendar unit.

@@ -30,7 +30,7 @@ internal class OnDevice(val name: String, var state: SchedulerState) {
 }
 
 /**
- * Edits made on two devices, each unaware of the other's until it meets the account (`docs/scheduler/scheduler_requirements.md`:
+ * Edits made on two devices, each unaware of the other's until it meets the account (`docs/scheduler/scheduler requirements.md`:
  * *"Delays in syncing between devices can modify data retroactively"*): at every slot of each, the timeline is what the edits it
  * knows of say, in the order they were made, whichever device made them — *"minus those"* it knows to be undone, where they step
  * back and forward along their own ([undoing]): a block whose first edit one took back stands where the other put it, unaware of

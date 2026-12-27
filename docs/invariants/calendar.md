@@ -118,7 +118,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   by default the real slope dotted (`PeriodDrawing.DottedRisingObliques` / `DottedFallingObliques`), the look the
   away stretches had before. A peer's fake layer is not drawn: nothing carries a peer's fake layer, and the mode reads
   the account's away flag.
-- **A LAYER IS EVERY DEVICE OF ITS KIND ASSOCIATED WITH THE ACCOUNT** (2026-12-19; `docs/scheduler/scheduler_requirements.md`:
+- **A LAYER IS EVERY DEVICE OF ITS KIND ASSOCIATED WITH THE ACCOUNT** (2026-12-19; `docs/scheduler/scheduler requirements.md`:
   *"Each device recorded to have been using this account is associated with a period, to show in the timeline which was
   unlocked and when"*, which the two layers answer — the user, 2026-09-12; `DeviceAssociation.layerLocked`). This device
   by its OS record, where it was associated with the account; every other device by the rows the account holds of it:
@@ -383,7 +383,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     the config: the scheduler (`SchedulerDomain.companionPeriods`, via `restrictivePeriodsOf` and the fill),
     the layers a period hatches (`assertedLayers`), the record bank
     (`assertedNoScreenRanges`) and the calendar's drawings. **Defaults** (the tail of
-    `PeriodKinds.DEFAULT_COMBINATIONS`): `sleep`, `before bed` and the two break kinds carry `no screen`;
+    `PeriodKinds.DEFAULT_COMBINATIONS`): the break kinds carry `no screen`; `sleep` and `before bed` carry nothing (2026-12-27);
     `inactivity` carries **no** `no screen`; `no screen` carries **neither** layer; everything else carries
     nothing. Rule changes are in `schedulingSignature`; drawing changes are not (paint). A payload written
     before 2026-10-01 has its sets folded into rules on `decode` (`PersistedPeriodKindStyle.folded` /
@@ -443,7 +443,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   nothing in the hover bubble. No text is written under one (`calendarLabelSlots`' obstacles). `App` provides the
   view around each calendar window; with none (a preview) there is no drop-down and no chip.
 - **"USER ACTIONS": A LITTLE LINE AT EACH SECOND THE USER ACTED ON A DEVICE OF THE ACCOUNT**, on the column's left border
-  and inside it (`calendar_requirements.md` § *User actions on devices*, 2026-12-22; `USER_ACTION_LINE_LENGTH`. Until
+  and inside it (`calendar requirements.md` § *User actions on devices*, 2026-12-22; `USER_ACTION_LINE_LENGTH`. Until
   then the line crossed the column and only this computer's were there). A switch of each calendar window
   (`CalendarNotifications.WindowConfig.showsActions`, on its placement row beside its notifications), **on by default**
   (user 2026-12-12; only the switch turned off is written). Drawn from `LocalAccountActions` (`ShownActions`): the
@@ -586,7 +586,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 ### Pins and the hand
 
-- **REMOVING A TASK BLOCK LEAVES A BLUE PERIOD "no B"** (`docs/scheduler/calendar_requirements.md`, 2026-12-06): *"under
+- **REMOVING A TASK BLOCK LEAVES A BLUE PERIOD "no B"** (`docs/scheduler/calendar requirements.md`, 2026-12-06): *"under
   the hood it actually doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script
   can't remove x."* `SchedulerReducer.removalPeriods`, from "Remove" of the Search window's
   "Blocks on the calendar", the only way there is: a period of `PeriodKinds.noTaskKind(B)` over the block's span, titled "no <B>", in the same undo unit. Whoever placed
@@ -596,11 +596,11 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   `PeriodKinds.noPeriodKind(K)` ("no period: K", titled "no <title>"); a removal itself, a break-refused marker and a
   chore leave none. The rules never lay K there, nor a kind that carries K when K is "no screen"
   (`SchedulerDomain.removalRefusesKind`, one funnel: `placedRefusing` for what the fill lays, `breakRefusals` for the
-  breaks — the three of them and the hour before bed bring "looking 20 feet away", which brings "no screen"). A "no
+  breaks — they bring "no screen"). A "no
   break" of the user's is read by the same question, and says nothing of a night. On the levels
   it is a period like another: of it and a period it refuses, the one above wins (`TimelineLevels.settle`). It refuses
   no task (`resilienceFor` = 1).
-- **A DRAG LEAVES "no A" WHERE A WENT AND IS NO MORE** (`calendar_requirements.md`, user 2026-12-06: *"each new
+- **A DRAG LEAVES "no A" WHERE A WENT AND IS NO MORE** (`calendar requirements.md`, user 2026-12-06: *"each new
   position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new
   position … the result must be equivalent"*). The equivalent result is ONE intent, `SchedulerIntent.DragBlock(move,
   swept)` → `SchedulerReducer.reduceDragBlock`: the periods "x -> no A" (kind and title from `removalOf`, the funnel a
@@ -688,7 +688,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   `CalendarBlock` and the preview overlay). The overlay had its own copy of the drawing, left behind at the
   30 % wash when task colours became opaque — so a dragged panel turned pale, lost its outline and read as a
   ghost of itself. The dragged block is drawn with the blue outline the release gives it.
-- **A BLOCK OR A PERIOD BOX IS MOVED BY A PRESS HELD AND DRAGGED** (`calendar_requirements.md` § *drag in the
+- **A BLOCK OR A PERIOD BOX IS MOVED BY A PRESS HELD AND DRAGGED** (`calendar requirements.md` § *drag in the
   calendar*, user 2026-12-20: *"they can left-click the block and drag it while keeping the mouse click pressed"*).
   It replaces the double click whose second press was held (2026-10-02, an agent rule). A second press released
   without a drag still opens the block's editor. The slop only decides *whether* it is a drag — the travel is
@@ -815,7 +815,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 ### The timeline levels (`tm_levels`)
 
 - **THE LINE IS THE USER'S EDITS, THE NEWER ONE WINNING, AND PLACING A BLOCK DESTROYS NOTHING.**
-  `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept in the order they
+  `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits, kept in the order they
   were made … Where edits contradict each other, directly or through the rules, the newer one wins. An older edit gives
   way only where, and as long as, it contradicts newer ones: when that contradiction disappears, it applies again."*
   `TimelineLevels` is that reduction for the blocks the user placed; its KDoc states what each edit says.
@@ -906,8 +906,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   same question the override rule asks — in the edit's own unit, and gives it back where it no longer stands
   (`WorkUnderBlocks`, *The timeline levels* above).
 - **ANY BLOCK CAN BE DRAGGED — A SCREEN BREAK AHEAD OF THE LINE TOO — AND IT THEN GETS A BLUE OUTLINE**
-  (`docs/scheduler/calendar_requirements.md`; the exception for breaks ahead of the line came from
-  `docs/scheduler_input_requirements.md`, removed 2026-10-17, and went 2026-12-06; user rule 2026-10-07; anomaly
+  (`docs/scheduler/calendar requirements.md`; the exception for breaks ahead of the line came from
+  a document of the user's, removed 2026-10-17, and went 2026-12-06; user rule 2026-10-07; anomaly
   2026-10-06 *"I tried to drag a past 15min screen break but I couldn't"*). Only the break the line is in, or holds at
   itself, is not the hand's: it is the line's own. The blocks that had no object behind them — a screen
   break, the Sleep band, the hour before bed — were the exception list; there is none now:
@@ -1009,7 +1009,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   those closures** — and re-keying the modifier instead is not the fix: it cancels the gesture in flight,
   leaving `dragPreview` set and the scroll lock held.
 
-- **AN EDIT OF AN INTERVAL MAKES IT THE USER'S** (`docs/scheduler/calendar_requirements.md`: *"When a user edits an
+- **AN EDIT OF AN INTERVAL MAKES IT THE USER'S** (`docs/scheduler/calendar requirements.md`: *"When a user edits an
   interval of an element, it becomes outlined in blue"*). So the blocks the generated script placed are listed in
   "Blocks on the calendar" beside the user's (`SearchDomain.scriptBlocks`, a task's runs ahead of the line), and editing
   one — its span, its task, its categories — makes it the user's and pinned. **Its categories** are the "Categories of
@@ -1144,7 +1144,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   `PanelDecor` redraws for contrast only an outline that STAYS under the panel — a grey one
   (`PanelDecorBand.outlined`). Grey and a block's plain border stay with their element. A new outlined thing drawn
   under something else owes the pass a line; one drawn topmost (a ring, a tag) does not.
-- **HOW BLOCKS SHARE THE COLUMN** (`calendar_requirements.md` § *width sharing*, 2026-12-22; `panelLayout`,
+- **HOW BLOCKS SHARE THE COLUMN** (`calendar requirements.md` § *width sharing*, 2026-12-22; `panelLayout`,
   `WidthSharingTest`). A block's percentage is the one stated for it (`TaskPanel.presence`: the block's edit window, or
   the side dragged between two blocks one of which states one); a block that states none takes what the others leave, by
   its weight. Together at most 100 %: side by side, stacked from the left. More: each layer is filled from the left, the
@@ -1162,7 +1162,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   that cross it in the contrast colour, its tiles aligned on the column so a line crossing the panel's edge does not
   break. A block with no task colour (a period-only no-screen / inactivity block, an orphan panel) has the wash as an
   opaque colour.
-- **What the column draws OVER the blocks is in their ink too** (`calendar_requirements.md` § *Colors*; `TaskBackgrounds`, 2026-12-25): the
+- **What the column draws OVER the blocks is in their ink too** (`calendar requirements.md` § *Colors*; `TaskBackgrounds`, 2026-12-25): the
   now line and its knob, the user-action lines, the names of the periods and of the breaks, the breaks' grey outlines, the midnight line
   — black or white over a task's colour, whichever reads best, and their own colour elsewhere. A blue or an orange outline says
   something: it keeps its colour. What has a background of its own (the date badge, a reminder, ticked or not) is opaque and is not over
@@ -1360,7 +1360,7 @@ User spec 2026-09-26. `scheduler/domain/CalendarLockDomain.kt`; the task cell me
 - **"Go to calendar" brings a Search window showing the calendar**, and the lock is THAT window's
   (`calendarLockWindow`, user rule 2026-11-12); another window's calendar has no "Locked on task".
 - **Space turns "Lock to now" on, and does nothing else** (user rule 2026-10-02), wherever the keyboard is in the focused
-  window showing the calendar, input fields apart (`calendar_requirements.md` § *Lock calendar window*, 2026-12-22). One
+  window showing the calendar, input fields apart (`calendar requirements.md` § *Lock calendar window*, 2026-12-22). One
   handler, `App`'s root on the PREVIEW pass (`lockFocusedCalendar`, `locksCalendar`), so no button, switch, list or tree
   cell of the window takes the key first; the window is the frame host's focused one, if `SearchDomain.showsCalendar`. A
   field being typed in is known by its open input session (`TypingWatch`), never by a list of fields.
@@ -1389,14 +1389,13 @@ User spec 2026-09-26. `scheduler/domain/CalendarLockDomain.kt`; the task cell me
 
 → ADR 0002, ADR 0018. **A task that needs the eyes banks NO record where they rest**: over what the user drew
 (`SchedulerDomain.assertedNoScreenRanges`: a period that is or carries "No screen", companions included, or a
-computer-layer period overlapping a phone-layer one), over a night and its hour, and over every banked break.
+computer-layer period overlapping a phone-layer one), over a night and its hour (`SchedulerReducer.nightsOf`), and over every banked break.
 
-**Nor where the modes left no "exhausting the eyes"** (`docs/scheduler/`; user anomaly 2026-12-22: *"tasks needing screens
-are recorded from 5AM today even though the computer was locked"*): by default, where no device of the account was
-unlocked. The line itself never waits for a lock (time passing never re-plans), so it banks what it crossed, less what it knows
+**What was planned while every screen was off stays recorded** (2026-12-27: no default mode refuses it any more). A mode that refuses
+the task does take it out: mode "inactivity" all work. The line itself never waits (time passing never re-plans), so it banks what it
+crossed, less what it knows
 (`FrozenScreenBreaks.withoutEyesUpTo`), and the record is corrected once the devices' stretches are known: each derive
-(`refreshDerivedPausesNow`) dispatches `RemoveWorkTheModesRefused` — where the eyes rested, and, under mode "inactivity",
-all work.
+(`refreshDerivedPausesNow`) dispatches `RemoveWorkTheModesRefused`.
 - **Not before this device's own lock log was read through** (`osUnlocksReadThrough`): until then a stretch at an unlocked
   screen looks like one away, and the removal syncs. A platform whose log cannot be read removes nothing.
 - It reaches as far back as a derive does (7 days), and re-plans only where something was removed. `RecordedWorkTest`,

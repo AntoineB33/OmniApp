@@ -77,7 +77,7 @@ class InstantSchedule(val model: ScoreModel) {
     }
 
     /**
-     * **The instantaneous scheduler: the script in force, repaired** (`docs/scheduler/scheduler_requirements.md`, R86 as
+     * **The instantaneous scheduler: the script in force, repaired** (`docs/scheduler/scheduler requirements.md`, R86 as
      * the user wrote it 2026-12-11: *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't satisfy
      * docs\scheduler\, the instantaneous scheduler starts. When it runs, it almost instantly publishes a generated script
      * … under 0.1s"*; R96: *"The fewest older elements are changed"*). [previous] — the runs the line was shown — laid as

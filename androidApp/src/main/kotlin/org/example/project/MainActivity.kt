@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
         SchedulerHolder.ensure(applicationContext).engine.onAppForegrounded()
     }
 
-    /** Every touch or key in the app is a "user action" (`docs/scheduler/scheduler_requirements.md`). */
+    /** Every touch or key in the app is a "user action" (`docs/scheduler/scheduler requirements.md`). */
     override fun onUserInteraction() {
         super.onUserInteraction()
         SchedulerHolder.ensure(applicationContext).engine.userAction()

@@ -110,7 +110,7 @@ object SchedulerReducer {
 
     /**
      * **When an edit of the calendar made on [state] is made** ([TaskPanel.statedAtMillis]): what says which of two edits, made on
-     * two devices, is the newer (`docs/scheduler/scheduler_requirements.md`: *"Where edits contradict each other … the newer one
+     * two devices, is the newer (`docs/scheduler/scheduler requirements.md`: *"Where edits contradict each other … the newer one
      * wins"*). By the account's clock, and after those the history made at this very instant.
      */
     private fun editDate(state: SchedulerState): Long = clock.nowMillis().let { now -> now + accountClockOffsetMillis() + chronoAt(state, now) }
@@ -396,7 +396,7 @@ object SchedulerReducer {
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md` R96: *"If a result cannot be computed in reasonable time, the edit is
+     * `docs/scheduler/scheduler requirements.md` R96: *"If a result cannot be computed in reasonable time, the edit is
      * refused and a pop-up tells the user that something is wrong with the rules."* An edit of the line — a change of
      * what the user placed on it ([SchedulerDomain.isUsersEdit]) — while the account has rules of its own, whose result
      * those rules do not compute within [SchedulerDomain.EDIT_RULES_BUDGET]: [state] as it was, with the notice. Null
@@ -1062,15 +1062,20 @@ object SchedulerReducer {
             is SchedulerIntent.AddTaskPanel -> reduceAddTaskPanel(state, intent)
             is SchedulerIntent.AddCalendarElements -> reduceAddCalendarElements(state, intent.drafts)
             is SchedulerIntent.AddRestrictivePeriod -> reduceAddRestrictivePeriod(state, intent)
-            is SchedulerIntent.UpdateTaskPanel -> reduceUpdateTaskPanel(state, intent)
+            is SchedulerIntent.UpdateTaskPanel -> asSeen(state, listOf(intent.id)).let { (s, names) -> reduceUpdateTaskPanel(s, intent.copy(id = names.getValue(intent.id))) }
             is SchedulerIntent.PinRecordAsPanel -> reducePinRecord(state, intent)
-            is SchedulerIntent.RemoveTaskPanel -> reduceRemoveBlocks(state, setOf(intent.id), emptyList(), label = "Remove panel")
+            is SchedulerIntent.RemoveTaskPanel -> asSeen(state, listOf(intent.id)).let { (s, names) -> reduceRemoveBlocks(s, names.values.toSet(), emptyList(), label = "Remove panel") }
             is SchedulerIntent.SetPanelWeights -> reduceSetPanelWeights(state, intent)
             is SchedulerIntent.SetPanelPresence -> reduceSetPanelPresence(state, intent)
             is SchedulerIntent.SetPanelsCategory -> reduceSetPanelsCategory(state, intent)
-            is SchedulerIntent.RemoveTaskPanels -> reduceRemoveBlocks(state, intent.ids.toSet(), intent.others, label = "Remove block")
-            is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(state, intent)
-            is SchedulerIntent.DragBlock -> reduceDragBlock(state, intent)
+            is SchedulerIntent.RemoveTaskPanels -> asSeen(state, intent.ids).let { (s, names) -> reduceRemoveBlocks(s, names.values.toSet(), intent.others, label = "Remove block") }
+            is SchedulerIntent.ReplaceTaskPanels -> asSeen(state, intent.removeIds).let { (s, names) -> reduceReplaceTaskPanels(s, intent.copy(removeIds = intent.removeIds.map(names::getValue))) }
+            is SchedulerIntent.DragBlock ->
+                when (val move = intent.move) {
+                    is SchedulerIntent.UpdateTaskPanel -> asSeen(state, listOf(move.id)).let { (s, names) -> reduceDragBlock(s, intent.copy(move = move.copy(id = names.getValue(move.id)))) }
+                    is SchedulerIntent.ReplaceTaskPanels -> asSeen(state, move.removeIds).let { (s, names) -> reduceDragBlock(s, intent.copy(move = move.copy(removeIds = move.removeIds.map(names::getValue)))) }
+                    else -> reduceDragBlock(state, intent)
+                }
             is SchedulerIntent.RecordDrag -> reduceRecordDrag(state, intent)
             is SchedulerIntent.RemoveRecordPeriod ->
                 reduceRemoveBlocks(state, emptySet(), listOf(SchedulerIntent.LineInterval(intent.taskId, "", intent.startEpochMillis, intent.endEpochMillis)), label = "Remove work")
@@ -2060,7 +2065,7 @@ object SchedulerReducer {
     /** The one Save of the deep-copy window writes three things: one unit. */
     private const val DEEP_COPY_SETTINGS: String = "setting/deep-copy"
 
-    /** The least percentage a block may be stated at: 0 % is no element at all (`scheduler_requirements.md`). */
+    /** The least percentage a block may be stated at: 0 % is no element at all (`scheduler requirements.md`). */
     private const val MIN_PRESENCE: Double = 0.01
 
     /**
@@ -3234,7 +3239,7 @@ object SchedulerReducer {
      *
      * Its `pins.existence` is still set (and shown, checked, by the calendar's pin box): a period the user
      * drew is a pre-placed thing, it is simply pre-placed as a period. Switched off, it is
-     * [TaskPanel.periodUnpinned] (`calendar_requirements.md`: the generated script may then remove it).
+     * [TaskPanel.periodUnpinned] (`calendar requirements.md`: the generated script may then remove it).
      */
     private fun derivePinned(pins: PanelPins, panel: TaskPanel): Boolean =
         derivePinned(pins) && !panel.isRestrictivePeriod
@@ -3350,14 +3355,7 @@ object SchedulerReducer {
         val modes = org.example.project.scheduler.domain.ModesOverBlocks
         val open = modes.openAt(state, atMillis)
         val timeZone = TimeZone.currentSystemDefault()
-        // The line as the modes find it: what they laid ends at the chip.
-        val bare =
-            if (open.isEmpty()) state
-            else {
-                fun cut(p: TaskPanel): TaskPanel? =
-                    if (!modes.isLaid(p) || p.endEpochMillis <= atMillis) p else if (p.startEpochMillis >= atMillis) null else p.copy(endEpochMillis = atMillis)
-                laidByTheApp(state, state.copy(hiddenPanels = state.hiddenPanels.mapNotNull { h -> if (h.record) h else cut(h.panel)?.let { if (it == h.panel) h else HiddenPanel(it) } }), state.panels.mapNotNull(::cut))
-            }
+        val bare = withModesUpTo(state, atMillis)
         val asked = modes.over(modes.refusedAt(bare, atMillis, mode, frozenScreenBreaks(), timeZone), atMillis)
         val still = open.filter { state.panels.any { p -> p.id == it.id } }.associate { it.restrictiveKind to it.endEpochMillis }
         // (one that is there already goes on; a block stated over it since is refused again, above it)
@@ -3375,6 +3373,37 @@ object SchedulerReducer {
             panels = TimelineLevels.placed(panels.filterNot { it.id == id } + laid, bare.hiddenPanels, id, editDate(state))
         }
         return laidByTheApp(bare, bare, panels)
+    }
+
+    /** The line as the modes find it at [atMillis]: what they laid ends there, and the blocks it was over go on. */
+    internal fun withModesUpTo(state: SchedulerState, atMillis: Long): SchedulerState {
+        val modes = org.example.project.scheduler.domain.ModesOverBlocks
+        if (modes.openAt(state, atMillis).isEmpty()) return state
+        fun cut(p: TaskPanel): TaskPanel? =
+            if (!modes.isLaid(p) || p.endEpochMillis <= atMillis) p else if (p.startEpochMillis >= atMillis) null else p.copy(endEpochMillis = atMillis)
+        return laidByTheApp(state, state.copy(hiddenPanels = state.hiddenPanels.mapNotNull { h -> if (h.record) h else cut(h.panel)?.let { if (it == h.panel) h else HiddenPanel(it) } }), state.panels.mapNotNull(::cut))
+    }
+
+    /**
+     * [state] and [ids] for an edit of blocks the calendar shows ahead of the chip under a mode
+     * ([org.example.project.scheduler.domain.ModesOverBlocks.asSeen]): the user holds what they see, so the line is as it is seen. The
+     * mode lays again what it refuses of what the edit leaves.
+     */
+    private fun asSeen(state: SchedulerState, ids: Collection<String>): Pair<SchedulerState, Map<String, String>> {
+        val modes = org.example.project.scheduler.domain.ModesOverBlocks
+        val timeZone = TimeZone.currentSystemDefault()
+        val same = ids.associateWith { it }
+        if (ids.all { PanelRepeats.panelOf(state, it, timeZone) != null }) return state to same
+        val now = clock.nowMillis()
+        val seen = withModesUpTo(state, now)
+        if (seen === state) return state to same
+        return seen to ids.associateWith { id ->
+            val name = modes.nameOf(id)
+            if (!PanelRepeats.isOccurrenceId(name)) return@associateWith name
+            // (a piece of an occurrence is named by where it begins, which is the chip)
+            val whole = PanelRepeats.baseOf(seen, name)?.let { base -> PanelRepeats.indexOf(name)?.let { PanelRepeats.occurrence(base, it, timeZone) } }
+            whole?.let { PanelRepeats.piecesOf(seen, it, timeZone).lastOrNull { p -> p.endEpochMillis > now }?.id } ?: name
+        }
     }
 
     /** [panels] on [working]'s line, what stood on [origin]'s settled with them as at an edit, but no edit of the user's: in no history. */
@@ -3532,7 +3561,7 @@ object SchedulerReducer {
                     // PRD §8: a period the user drew is a pre-placed thing, so the pin box reads checked —
                     // `pinned` itself stays false ([derivePinned]'s overload says why).
                     pins = PanelPins(existence = true),
-                    // `calendar_requirements.md`: edited, a period the user had unpinned is pinned again (blue).
+                    // `calendar requirements.md`: edited, a period the user had unpinned is pinned again (blue).
                     periodUnpinned = false,
                     auto = false,
                     tmFill = false,
@@ -3867,7 +3896,7 @@ object SchedulerReducer {
             endEpochMillis = span.endEpochMillis,
             pinned = derivePinned(pins, existing),
             pins = pins,
-            // `calendar_requirements.md`: a period's existence pin switched off is the generated script's to remove.
+            // `calendar requirements.md`: a period's existence pin switched off is the generated script's to remove.
             periodUnpinned = existing.isRestrictivePeriod && !pins.existence,
             auto = false,
             // Placed by hand, it holds nowhere "only at the line" any more ([TaskPanel.heldAtLine] is a fill's).
@@ -3921,10 +3950,10 @@ object SchedulerReducer {
     }
 
     /**
-     * The blocks [ids] name and the intervals of [others], removed in one unit. `docs/scheduler/calendar_requirements.md`: *"If
+     * The blocks [ids] name and the intervals of [others], removed in one unit. `docs/scheduler/calendar requirements.md`: *"If
      * the user wants to remove B at [20, 70], under the hood it actually doesn't remove B but places a period x outlined in blue
      * with 'x -> no B'"* — so a block that is an edit of the user's own stays the edit it is, under x, which is newer
-     * ([TimelineLevels.settle] hides it), and applies again if x goes (`docs/scheduler/scheduler_requirements.md`: *"when that
+     * ([TimelineLevels.settle] hides it), and applies again if x goes (`docs/scheduler/scheduler requirements.md`: *"when that
      * contradiction disappears, it applies again"*); so does the work done ([WorkUnderBlocks.settled]). What is no edit of
      * theirs — laid by the plan or a rule, or unpinned — goes, and so does what leaves no x. Of a block that repeats, what is
      * removed is the occurrence, the first as any other (user rule 2026-10-10: *"Deleting an occurrence should create an
@@ -3958,7 +3987,7 @@ object SchedulerReducer {
     }
 
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
+     * `docs/scheduler/calendar requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
      * doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script can't remove x."*
      * For each task block [ids] name (a panel, or an occurrence of a repeating one, which x then names) and each task's interval of [others], a
      * period of [PeriodKinds.noTaskKind] over its span, placed by the user (blue, [SchedulerDomain.isUserPlaced]): the fill
@@ -4032,7 +4061,7 @@ object SchedulerReducer {
     }
 
     /**
-     * `docs/scheduler/calendar_requirements.md`, a block dragged with the mouse ([SchedulerIntent.DragBlock]): each new
+     * `docs/scheduler/calendar requirements.md`, a block dragged with the mouse ([SchedulerIntent.DragBlock]): each new
      * position removes A — "x -> no A" where A no longer is — and places A there. The equivalent result, in ONE unit:
      * the periods "x -> no A" over what the block swept outside the span it was released on, each laid as the edits were
      * made (before the A placed last, which is the newest), then the move. The swept spans that the released A stands on
@@ -4141,7 +4170,7 @@ object SchedulerReducer {
             val w = weights[panel.id].takeIf { !PanelRepeats.isOccurrence(panel) }
             if (w != null && w != panel.layoutWeight) {
                 changed = true
-                // `calendar_requirements.md`: the width is the block's, so an edit of it — the user's from then on.
+                // `calendar requirements.md`: the width is the block's, so an edit of it — the user's from then on.
                 val ofTheScript = SchedulerDomain.isOfTheScript(panel)
                 val (panelId, allocated) = if (ofTheScript) working.allocatePanelId() else panel.id to working
                 working = allocated
@@ -4235,7 +4264,7 @@ object SchedulerReducer {
     }
 
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
+     * `docs/scheduler/calendar requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
      * blue"* — [panel] as the user's and pinned ([SchedulerDomain.panelOutline]'s `User`): no longer the generated
      * script's, its existence pin on (a period's [TaskPanel.periodUnpinned] off). A reminder tag keeps what it is.
      */
@@ -4250,7 +4279,7 @@ object SchedulerReducer {
      * PRD §8 edit/drag/resize commit on a merged block: several panels of one task drawn as one.
      *
      * Where the plan laid them all, they become one panel of the user's over the committed bounds, used as-is — as with
-     * [reduceAddTaskPanel]. Where the user placed some of them, each is an interval of its own (`calendar_requirements.md`:
+     * [reduceAddTaskPanel]. Where the user placed some of them, each is an interval of its own (`calendar requirements.md`:
      * *"Any interval of element can be associated with a category"*), with the parts of it newer blocks hide, and is moved as
      * one held alone would be: all by as much, or the ones at a dragged edge resized and those the block no longer reaches
      * taken away. An occurrence of a repeating block leaves its pattern first, as it does dragged alone.
@@ -4628,7 +4657,7 @@ object SchedulerReducer {
      * it too.
      *
      * [nowMillis] and [mode] are carried because the returned rules are *parameterized by* them
-     * (`docs/scheduler/scheduler_requirements.md`): the same instruction list read at another position of the line, or
+     * (`docs/scheduler/scheduler requirements.md`): the same instruction list read at another position of the line, or
      * at another mode, is a different schedule, so a row that did not name them would name no schedule.
      */
     private fun recordRun(
@@ -6389,6 +6418,14 @@ private fun noScreenRangesFor(
     )
 }
 
+/**
+ * Where the night and the hour before it stand, by kind: *"sleep" → no task* and *task T → no "relaxing without screen"* keep the
+ * tasks out by themselves, the record like the plan. Not the kinds the user's rules put [SchedulerDomain.isBroughtByRules] with a run.
+ */
+private fun nightsOf(state: SchedulerState): Map<String, List<TaskTimeRange>> =
+    SchedulerDomain.statedKindRegions(state.panels.filterNot(SchedulerDomain::isBroughtByRules), state.periodKindConfig)
+        .filterKeys { it == PeriodKinds.SLEEP || it == PeriodKinds.BEFORE_BED }
+
 /** Whether the user's rules put [taskId] in "no screen", or it with the task: its work is done without one, whatever its own setting. */
 private fun doneWithoutScreen(state: SchedulerState, taskId: TaskId): Boolean =
     org.example.project.scheduler.domain.UserRules.periodsOfTasks(state).somewhere[taskId]?.contains(PeriodKinds.NO_SCREEN) == true
@@ -6410,6 +6447,7 @@ private fun advanceSchedule(
     // the app must not assume the on-screen work happened, so the period reads as past inactivity (the
     // no-screen panel stays on the calendar; the task is still owed that work).
     val noScreenRanges = noScreenRangesFor(state, nowMillis)
+    val nights = nightsOf(state)
     val conducted = conductedBreaksOf(state)
     // PRD §7 "Switch task": the standing refusal is SPENT as soon as some other task's work is actually
     // banked past the instant it was made — that is what "the plan started something else" means, and it is
@@ -6430,7 +6468,9 @@ private fun advanceSchedule(
             startSpent = true
         }
         val outside = if (taskId != null && doneWithoutScreen(state, taskId)) emptyList() else noScreenRanges
-        tasks = appendRecordOutsideNoScreen(tasks, outside, taskId, startMillis, endMillis, state.periodKindConfig, conducted)
+        // (a kind the user's rules ask for with this task does not turn it away)
+        val asked = if (nights.isEmpty()) emptySet() else taskId?.let { org.example.project.scheduler.domain.UserRules.periodsOfTasks(state).somewhere[it] }.orEmpty()
+        tasks = appendRecordOutsideNoScreen(tasks, outside, taskId, startMillis, endMillis, state.periodKindConfig, conducted, nights.filterKeys { it !in asked })
     }
     val remaining = ArrayList<TaskPanel>(state.panels.size)
     var changed = false
@@ -6510,7 +6550,7 @@ private fun advanceSchedule(
  * that part reads as past inactivity instead of completed work. An off-screen task (allowed inside a
  * no-screen period) banks the whole span.
  *
- * `docs/scheduler/scheduler_requirements.md`: the three dynamic periods are of the kind "no task allowed", so a task is
+ * `docs/scheduler/scheduler requirements.md`: the three dynamic periods are of the kind "no task allowed", so a task is
  * never recorded as having run inside one the line has banked ([SchedulerReducer.frozenScreenBreaks]) — unless it
  * was given a resilience to that kind. The record is what happened, and the banked break is too: without this a plan
  * built around another placement of the breaks (a plan made by an earlier build, or before the environment moved)
@@ -6525,6 +6565,8 @@ private fun appendRecordOutsideNoScreen(
     config: PeriodKindConfig,
     // The look-aways the app CONDUCTED ([conductedBreaksOf]): breaks too, recorded as periods rather than banked.
     conductedBreaks: List<TaskPanel> = emptyList(),
+    /** [nightsOf]. */
+    nights: Map<String, List<TaskTimeRange>> = emptyMap(),
 ): Map<TaskId, Task> {
     if (taskId == null || endMillis <= startMillis) return tasks
     val task = tasks[taskId]
@@ -6539,7 +6581,8 @@ private fun appendRecordOutsideNoScreen(
                 .filter { it.endEpochMillis > startMillis && it.startEpochMillis < endMillis }
                 .flatMap { SchedulerDomain.breakRefusedRanges(it, task, config) }
     // (mode "inactivity" lets nothing be at the chip)
-    val excluded = (if (onScreen) noScreenRanges else emptyList()) + breaks + SchedulerReducer.frozenScreenBreaks()?.withoutTaskUpTo(endMillis).orEmpty()
+    val asleep = nights.filterKeys { SchedulerDomain.periodRefuses(task, it, config) }.values.flatten()
+    val excluded = (if (onScreen) noScreenRanges else emptyList()) + breaks + asleep + SchedulerReducer.frozenScreenBreaks()?.withoutTaskUpTo(endMillis).orEmpty()
     if (excluded.isEmpty()) return appendRecordMap(tasks, taskId, startMillis, endMillis)
     var out = tasks
     for (piece in SchedulerDomain.subtractRegions(listOf(TaskTimeRange(startMillis, endMillis)), SchedulerDomain.mergeOccupied(excluded))) {

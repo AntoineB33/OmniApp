@@ -14,7 +14,7 @@ import org.example.project.scheduler.ruleline.TransitionCount
 import org.example.project.scheduler.ruleline.Trigger
 
 /**
- * **The generated script in force** (`docs/scheduler/scheduler_requirements.md`): *"The "rules generator" takes the current
+ * **The generated script in force** (`docs/scheduler/scheduler requirements.md`): *"The "rules generator" takes the current
  * state of the line, the current generated script and the chip's position and produces a "generated script""*.
  *
  * A script is a list of instructions, each `if <trigger>, then <actions>.` (`scheduler/ruleline/Script.kt`):
@@ -177,7 +177,7 @@ data class GeneratedScript(
 }
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"$i_r = [now, now + 10s] U [c_{s0}, c_{e0} + 10s] U …$ (each open calendar
+ * `docs/scheduler/scheduler requirements.md`: *"$i_r = [now, now + 10s] U [c_{s0}, c_{e0} + 10s] U …$ (each open calendar
  * window) … it almost instantly publishes a generated script so that $i_r$ has a scheduler that is not obviously wrong and
  * satisfies docs\\scheduler\\"* — what the instantaneous scheduler's script places in the calendar windows open past the plan
  * ([SchedulerDomain.instantDisplayPlan]): from [fromMillis] on, where what the big scheduler had placed ended then.

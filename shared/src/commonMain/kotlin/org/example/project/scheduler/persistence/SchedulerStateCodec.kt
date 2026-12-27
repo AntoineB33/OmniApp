@@ -816,7 +816,7 @@ object SchedulerStateCodec {
             // never edited them writes nothing (and one row, a field, once it has: an emptied list included).
             periodCombinations =
                 periodCombinations.takeIf { it != PeriodKinds.DEFAULT_COMBINATIONS }?.let { rules ->
-                    PersistedPeriodCombinations(rules.map { it.toPersisted() }, folded = true, lookingAway = true)
+                    PersistedPeriodCombinations(rules.map { it.toPersisted() }, folded = true, lookingAway = true, awayFromScreen = true)
                 },
             // PRD §5: the account's categories and the rules they impose. The tasks carrying each one are
             // written on the TASKS (`categoryIds`), so nothing here is a second copy of that; what lives
@@ -2170,6 +2170,7 @@ private data class PersistedState(
     val sleepingSinceMillis: Long? = null,
     // The user's modes as they were switched ([SchedulerState.modeSwitches]); none in a payload written before 2026-12-25: those
     // on by default, which is what the app did.
+    @Serializable(with = org.example.project.scheduler.domain.ModeSwitchesSerializer::class)
     val modeSwitches: List<org.example.project.scheduler.domain.ModeSwitch> = emptyList(),
     // PRD §7 "Switch task" (see [org.example.project.scheduler.model.ForcedTaskSwitch]): the task the user
     // refused and the instant they refused it. Missing values decode to no outstanding refusal — which is
@@ -3323,7 +3324,7 @@ private data class PersistedPanel(
      * of the flags exactly as it always has.
      */
     val periodKind: String = "",
-    /** `calendar_requirements.md`: the user unpinned this period ([TaskPanel.periodUnpinned]); missing = pinned. */
+    /** `calendar requirements.md`: the user unpinned this period ([TaskPanel.periodUnpinned]); missing = pinned. */
     val periodUnpinned: Boolean = false,
     /** When the user last placed this block or period ([TaskPanel.statedAtMillis]); missing = unknown (an older row). */
     val statedAtMillis: Long? = null,
@@ -3608,6 +3609,8 @@ private data class PersistedPeriodCombinations(
     val rules: List<PersistedPeriodCombination> = emptyList(),
     val folded: Boolean = false,
     val lookingAway: Boolean = false,
+    /** Since 2026-12-27, when the night and its hour came to bring nothing. */
+    val awayFromScreen: Boolean = false,
 )
 
 /**
@@ -3706,7 +3709,7 @@ private fun decodePeriodCombinations(
     styles: List<PersistedPeriodKindStyle>,
     known: List<String>,
 ): List<org.example.project.scheduler.domain.PeriodCombination> {
-    if (stored?.folded == true) return stored.toPeriodCombinations(known).let { if (stored.lookingAway) it else PeriodKinds.healedCombinations(it) }
+    if (stored?.folded == true) return stored.toPeriodCombinations(known).let { if (stored.awayFromScreen) it else PeriodKinds.healedCombinations(it) }
     val knownSet = known.toSet()
     val legacyStyles =
         styles.filterNot { it.folded }.associateBy { PeriodKinds.migrateStoredKind(it.id) }

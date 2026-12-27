@@ -5,7 +5,7 @@ import org.example.project.scheduler.model.TaskTimeRange
 
 /**
  * **Who is in the screen breaks**. A break turns away who needs the eyes, and *"Minimize "inactivity" as much as possible"* comes before every other goal
- * (`docs/scheduler/default_scheduler_rules_english.md`): where the account has a task that does not need them, it is there.
+ * (`docs/scheduler/default constraints and optimization goals.md`): where the account has a task that does not need them, it is there.
  *
  * The plan goes around them, whoever it plans: a run goes on after one. Each is then given to one of those tasks — the one whose
  * run it touches ([laid]), else the one that has had the least of its share ([chosen]). What they have there counts for the rest of the

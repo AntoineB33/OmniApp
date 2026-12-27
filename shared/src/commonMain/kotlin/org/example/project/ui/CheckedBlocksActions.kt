@@ -148,7 +148,7 @@ internal fun CheckedBlocksActionEditor(
             }
         }
         SearchDomain.AddedAction.BlockCategories -> {
-            // `calendar_requirements.md`: "Any interval of element can be associated with a category" — the intervals the
+            // `calendar requirements.md`: "Any interval of element can be associated with a category" — the intervals the
             // state holds as panels, and those a pattern lays (a night of a rule, an occurrence of a repeating block),
             // which the category takes out of their pattern where they stand ([SearchDomain.blockAdoptIntent]).
             val labelled = panels.filter { (_, panel) -> !panel.chore }

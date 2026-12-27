@@ -102,15 +102,14 @@ class PoseWindowRulesTest {
 
     @Test
     fun the_environment_reaches_the_rules() {
-        // The set is a function of the same environment the fill and the cue sweep are handed. A no-screen period ahead of
-        // 15 minutes or more is in the window of every pose falling due in it (R5/R6's left side): none is placed there,
-        // and it is the i the next ones count from — so the server is told exactly that.
+        // The set is a function of the same environment the fill and the cue sweep are handed: a sleep ahead counts as a break
+        // and is what the next one is counted from — so the server is told exactly that.
         val night =
             listOf(
                 org.example.project.scheduler.domain.RestrictivePeriod(
                     NOW + 90 * MIN, NOW + 12 * HOUR,
-                    org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN,
-                    "No screen",
+                    org.example.project.scheduler.domain.PeriodKinds.SLEEP,
+                    "Sleep",
                 ),
             )
         val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW, basePeriods = night, frozen = anchoredRecord(NOW, breaks))

@@ -19,7 +19,7 @@ import org.example.project.time.AppClock
 
 /**
  * [TimelineLevelsFuzzTest]'s sessions with **blocks that repeat** among those that stand once, over four days: each occurrence is
- * the pattern's edit there (`docs/scheduler/scheduler_requirements.md`: *"the newer one wins. An older edit gives way only where,
+ * the pattern's edit there (`docs/scheduler/scheduler requirements.md`: *"the newer one wins. An older edit gives way only where,
  * and as long as, it contradicts newer ones"*), and one that is dragged, given a percentage or removed leaves the others as they are
  * (user rule 2026-10-10). The model is a list of edits, each with its unit of the history: at every slot the timeline is what those
  * still made say, whichever window made or undid them.

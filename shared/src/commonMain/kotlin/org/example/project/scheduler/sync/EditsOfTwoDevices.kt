@@ -19,7 +19,7 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * **The calendar two devices edited without seeing each other's edits, as one line** — the calendar's half of
- * [SnapshotMerge]. `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept in the
+ * [SnapshotMerge]. `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits, kept in the
  * order they were made … Where edits contradict each other, directly or through the rules, the newer one wins. An older edit
  * gives way only where, and as long as, it contradicts newer ones"*, and *"Delays in syncing between devices can modify data
  * retroactively."*

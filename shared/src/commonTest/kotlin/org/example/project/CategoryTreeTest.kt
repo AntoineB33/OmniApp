@@ -125,4 +125,26 @@ class CategoryTreeTest {
         assertFalse(SearchDomain.Config.decode("""{"kinds":["Md"]}""")!!.categoryTree)
         assertFalse(SearchDomain.Config().categoryTree)
     }
+
+    /** `docs/general/window_row.md` § Tree navigation: the order of the categories and where a row expands are the configuration's. */
+    @Test
+    fun the_order_and_the_pop_up_expansion_are_stored_and_absent_in_what_was_written_before() {
+        val config = SearchDomain.Config(categoryOrder = listOf("Category/a", "Category/b"), expandInPopup = true)
+        val back = SearchDomain.Config.decode(config.encode())!!
+        assertEquals(config.categoryOrder to true, back.categoryOrder to back.expandInPopup)
+        assertEquals(null, SearchDomain.Config.decode(config.copy(treeRoot = "Category/a").encode())!!.treeRoot, "a pop-up's own, never stored")
+        val before = SearchDomain.Config.decode(config.encode().replace(Regex(""","(categoryOrder|expandInPopup)":(\[[^]]*]|true)"""), ""))!!
+        assertEquals(emptyList<String>() to false, before.categoryOrder to before.expandInPopup)
+    }
+
+    /** What the pop-up of a task's row lists: its children, whose own rows open the same way. */
+    @Test
+    fun a_row_expanded_in_a_pop_up_lists_what_is_under_it() {
+        val config = SearchDomain.Config(expandInPopup = true, query = "x")
+        val popup = SearchDomain.expandedPopupConfig(org.example.project.scheduler.state.SchedulerState.empty(), config, "Task/t", "Task/t", inTree = false)
+        assertEquals(setOf("Task/t"), popup.filters.childrenOf)
+        assertEquals("", popup.query)
+        assertEquals(true, popup.expandInPopup)
+        assertEquals("CategoryNode/c", SearchDomain.expandedPopupConfig(org.example.project.scheduler.state.SchedulerState.empty(), config, "Category/c", "CategoryNode/c", inTree = true).treeRoot)
+    }
 }

@@ -90,7 +90,7 @@ object ContextDomain {
     /** What a named drop-down's context id starts with, before its name ([DROP_DOWNS]). */
     const val DROP_DOWN_PREFIX: String = "drop-down:"
 
-    /** `calendar_requirements.md` § *drag in the calendar*: the name P, the list of what a press could drag, is drawn under. */
+    /** `calendar requirements.md` § *drag in the calendar*: the name P, the list of what a press could drag, is drawn under. */
     const val CALENDAR_DRAG_CHOICE: String = "calendar drag choice"
     const val MD_LINKS_MENU: String = "md links"
 
@@ -329,7 +329,7 @@ object ContextDomain {
             DROP_DOWNS.map { (name, what) ->
                 val config = when (name) {
                     MD_LINKS_MENU -> SearchDomain.MD_LINK_SEARCH
-                    // calendar_requirements.md § drag in the calendar: "The search configuration of P enables the display mode
+                    // calendar requirements.md § drag in the calendar: "The search configuration of P enables the display mode
                     // “user drag on calendar option”, so each row has a check box and an arrow."
                     CALENDAR_DRAG_CHOICE -> SearchDomain.OPTION_SEARCH.copy(userDragOnCalendarOption = true)
                     BUBBLE -> SearchDomain.OPTION_SEARCH.copy(pinned = emptyList())

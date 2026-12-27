@@ -20,7 +20,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.state.categoriesGiven
 
 /**
- * `docs/scheduler/calendar_requirements.md`: *"Any interval of element can be associated with a category."* and *"When a
+ * `docs/scheduler/calendar requirements.md`: *"Any interval of element can be associated with a category."* and *"When a
  * user edits an interval of an element, it becomes outlined in blue."* A label (user 2026-12-06): the interval carries it
  * ([TaskPanel.categoryIds]), as a child of the category ([ElementTree]); giving it is an edit, so the interval is the
  * user's and pinned from then on.

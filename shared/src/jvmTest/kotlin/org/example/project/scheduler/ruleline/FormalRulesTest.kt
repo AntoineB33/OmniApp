@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * A set of rules the user writes in the formal syntax (`docs/scheduler/scheduler_requirements.md` R35–R49), run by
+ * A set of rules the user writes in the formal syntax (`docs/scheduler/scheduler requirements.md` R35–R49), run by
  * the formal engine. Each case is an example the requirements give, with the answer they give.
  */
 class FormalRulesTest {
@@ -100,7 +100,7 @@ class FormalRulesTest {
         assertEquals(true, runCatching { parseFormal("- \"A\" → p(\"A\") + p(\"B\") = 3\n") }.exceptionOrNull() is TimedError)
     }
 
-    /** default_scheduler_rules.md § given: "task A 80% → no task B or task B 20%". */
+    /** default constraints and optimization goals.md § given: "task A 80% → no task B or task B 20%". */
     @Test
     fun a_constraint_of_the_task_tree_with_percentages() {
         val rule = "- \"A\" 80% → no \"B\" or \"B\" 20%\n"
@@ -242,10 +242,11 @@ class FormalRulesTest {
         assertEquals(true, refusal(parseFormal("- mode 1 → \"D\"\n- \"D\" → no \"D\"\n")) != null, "impossible in mode 1")
     }
 
-    private val defaultText: String by lazy {
-        val repo = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "docs/scheduler").isDirectory }
-        java.io.File(repo, "docs/scheduler/default_scheduler_rules.md").readText()
-    }
+    /** The default constraints of `docs/scheduler/default constraints and optimization goals.md` that are at one position, in the formal syntax. */
+    private val defaultText = "- kept: \"sleep\"\n" +
+        "- \"sleep\" → \"relaxing without screen\" on [l − 1h, l] where possible\n" +
+        "- \"away from screen and moving\" → no \"intensive screen tasks\"\n- \"away from screen and moving\" → no \"less intensive screen tasks\"\n" +
+        "- \"intensive screen tasks\" → no \"less intensive screen tasks\"\n- \"user action\" → \"intensive screen tasks\"\n"
 
     private val nights = mapOf("Nights" to IntervalSet.of(Interval.make(Pos.of(22 * 3_600), Pos.of(30 * 3_600), true, false)!!))
 
@@ -274,7 +275,7 @@ class FormalRulesTest {
         assertEquals("(-inf, 75600) U [108000, +inf)", on(line, "up").toString())
     }
 
-    /** "E allowed" (head of `default_scheduler_rules.md`): what the user keeps out, and what would break a rule, cannot be chosen. */
+    /** "E allowed" (head of `default constraints and optimization goals.md`): what the user keeps out, and what would break a rule, cannot be chosen. */
     @Test
     fun what_is_allowed_is_what_can_be_chosen() {
         val rule = "- \"A\" → if \"B\" allowed at p then \"C\" else \"D\"\n- \"B\" → no \"E\"\n"
@@ -348,11 +349,10 @@ class FormalRulesTest {
         assertEquals(setOf("sleep"), parseFormal(defaultText).kept)
     }
 
-    /** The default rules, as the document holds them, are accepted. */
+    /** The default constraints are accepted. */
     @Test
     fun the_default_rules_are_accepted() {
-        val repo = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "docs/scheduler").isDirectory }
-        assertEquals(null, refusal(parseFormal(java.io.File(repo, "docs/scheduler/default_scheduler_rules.md").readText())))
+        assertEquals(null, refusal(parseFormal(defaultText)))
     }
 
     /** R37: `no "B"` is B 0% — a requirement of absence, reported even where nothing is there to take away. */

@@ -10,7 +10,7 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * Presence ratio targets that evolve along the timeline — each weight's own formula of the instant (`TimeFormula`).
- * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: the targets are matched as much
+ * `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: the targets are matched as much
  * as possible in every window, a window's target being the evolution integrated over it, and a past is not caught up.
  * (The rule this file tested until 2026-12-19 — each stretch planned under the rule state in force there alone, a new
  * state catching up on the past — was removed from the requirements on 2026-11-12.)

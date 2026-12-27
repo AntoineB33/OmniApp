@@ -26,7 +26,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * **A launch after the app was closed** (`docs/scheduler/scheduler_requirements.md` l. 3, 86, 114, 126; 2026-12-11).
+ * **A launch after the app was closed** (`docs/scheduler/scheduler requirements.md` l. 3, 86, 114, 126; 2026-12-11).
  *
  * The chip is at the clock; the instantaneous scheduler's ten seconds are published at once, on the line as loaded; the
  * walk through the closed stretch is a calculation behind the display — the window shows the line it began from, an edit

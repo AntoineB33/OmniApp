@@ -2,23 +2,41 @@ package org.example.project.scheduler.domain
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import org.example.project.scheduler.model.TaskTimeRange
 
 /**
- * **The user's modes** (`docs/scheduler/default_scheduler_rules_english.md`, 2026-12-25): five switches, each on or off. What they
- * ask is asked of the chip alone, *"at the position of the chip"*, by the devices' state there ([LineModes.atChip]).
+ * **The user's modes** (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-27): five switches, each on or off. What
+ * they ask is asked of the chip alone, *"at the position of the chip"*, by the devices' state there ([LineModes.atChip]).
+ *
+ * Those of 2026-12-25 ("no break", "not resting when unlocked", "looking 20 feet away when locked", "resting when locked") are gone: a
+ * switch of one, in a payload an older build wrote, is dropped ([ModeSwitchesSerializer]).
  */
 @Serializable
 enum class LineMode(
     val title: String,
-    /** Before the user ever touched it: *"By default: mode "not resting when unlocked" is off, …"*. */
+    /** Before the user ever touched it: *"Modes on by default"*. */
     val onByDefault: Boolean = false,
 ) {
-    @SerialName("noBreak") NoBreak("no break"),
-    @SerialName("notRestingWhenUnlocked") NotRestingWhenUnlocked("not resting when unlocked"),
-    @SerialName("lookingWhenLocked") LookingWhenLocked("looking 20 feet away when locked"),
-    @SerialName("restingWhenLocked") RestingWhenLocked("resting when locked", onByDefault = true),
+    @SerialName("intensiveWhenScreenOn") IntensiveWhenScreenOn("intensive screen tasks when screen on", onByDefault = true),
+    @SerialName("readingABook") ReadingABook("reading a book"),
+    @SerialName("lessIntensiveWhenScreenOn") LessIntensiveWhenScreenOn("less intensive screen tasks when screen on"),
+    @SerialName("lessIntensive") LessIntensive("less intensive screen tasks"),
     @SerialName("inactivity") Inactivity("inactivity"),
+}
+
+/** The switches as stored, those of a mode this build does not have left out: an older build's, or a newer one's. */
+object ModeSwitchesSerializer : JsonTransformingSerializer<List<ModeSwitch>>(ListSerializer(ModeSwitch.serializer())) {
+    private val known by lazy { LineMode.serializer().descriptor.let { d -> (0 until d.elementsCount).mapTo(HashSet()) { d.getElementName(it) } } }
+
+    override fun transformDeserialize(element: JsonElement): JsonElement =
+        if (element !is JsonArray) element
+        else JsonArray(element.filter { ((it as? JsonObject)?.get("mode") as? JsonPrimitive)?.content in known })
 }
 
 /** The user switched [mode] on or off at [atMillis]: from there on, up to the next switch of that mode. */
@@ -83,49 +101,27 @@ object LineModes {
     }
 
     /**
-     * What the modes [on] ask of the chip, a device of the account [unlocked] or none: one of [ChipMode]'s codes. *"The mode at the
-     * chip can be the combination of the states of all devices"*, and of every switch that is on: where two of them cannot both
-     * be, the one switched on last is, and of the others what it leaves possible ("no break" is "exhausting the eyes": where the eyes
-     * rest by a mode switched on after it, it is not there and refuses nothing).
-     *
-     * Where they say nothing of "exhausting the eyes" there is none with no device unlocked (*"If the app looks at the records of
-     * locks and unlocks …"*, `scheduler_requirements.md`), nor in mode "inactivity": a task would put it there.
+     * What the modes [on] ask of the chip, a screen of the account being on ([unlocked]) or none: one of [ChipMode]'s codes. "intensive
+     * screen tasks" and "less intensive screen tasks" cannot both be: of two modes that ask one each, the one switched on last has it.
+     * With every screen off, and no mode that asks for one all the same, nothing is asked: what is planned goes on.
      */
     fun atChip(on: List<LineMode>, unlocked: Boolean): Int {
-        var eyes: Boolean? = null
-        var looking: Boolean? = null
-        var noBreak = false
-        fun eyes(there: Boolean) {
-            if (eyes != null || there && looking == true) return
-            eyes = there
-            if (there) looking = false
-        }
-        fun looking() {
-            if (looking != null || eyes == true) return
-            looking = true
-            eyes = false
-        }
-        for (mode in on.asReversed()) when (mode) {
-            LineMode.NoBreak -> { eyes(true); if (eyes == true) noBreak = true }
-            LineMode.NotRestingWhenUnlocked -> if (unlocked) eyes(true)
-            LineMode.LookingWhenLocked -> if (!unlocked) looking()
-            LineMode.RestingWhenLocked -> if (!unlocked) eyes(false)
-            LineMode.Inactivity -> Unit
-        }
-        if (!unlocked || LineMode.Inactivity in on) eyes(false)
-        val code = when {
-            looking == true -> ChipMode.LOOKING
-            eyes == true -> if (noBreak) ChipMode.EYES_NO_BREAK else ChipMode.EYES
-            eyes == false -> if (noBreak) ChipMode.RESTING else ChipMode.NO_EYES
-            else -> ChipMode.NOTHING
-        }
-        val asked = if (LineMode.Inactivity in on) code or ChipMode.NO_TASK else code
-        return if (unlocked || ChipMode.locked(asked)) asked else asked or ChipMode.LOCKED
+        val eyes = on.asReversed().firstNotNullOfOrNull { mode ->
+            when (mode) {
+                LineMode.IntensiveWhenScreenOn -> ChipMode.INTENSIVE.takeIf { unlocked }
+                LineMode.ReadingABook -> ChipMode.INTENSIVE
+                LineMode.LessIntensiveWhenScreenOn -> ChipMode.LESS_INTENSIVE.takeIf { unlocked }
+                LineMode.LessIntensive -> ChipMode.LESS_INTENSIVE
+                LineMode.Inactivity -> null
+            }
+        } ?: ChipMode.NOTHING
+        val asked = if (LineMode.Inactivity in on) eyes or ChipMode.NO_TASK else eyes
+        return if (unlocked) asked else asked or ChipMode.LOCKED
     }
 
     /**
      * What the modes left on the line over `[fromMillis, untilMillis)`, no device of the account being unlocked over [locked] (in order,
-     * apart): the stretches where they left something ([ChipMode.leaves]), what was asked of the chip in each.
+     * apart): the stretches the machine keeps ([ChipMode.remembered]), what was asked of the chip in each.
      */
     fun passed(switches: List<ModeSwitch>, locked: List<TaskTimeRange>, fromMillis: Long, untilMillis: Long): List<BreakMachine.Rest> {
         if (untilMillis <= fromMillis) return emptyList()
@@ -137,7 +133,7 @@ object LineModes {
         for ((a, b) in edges.zipWithNext()) {
             while (next < locked.size && locked[next].endEpochMillis <= a) next++
             val mode = atChip(onAt(switches, a), unlocked = next >= locked.size || locked[next].startEpochMillis > a)
-            if (!ChipMode.leaves(mode)) continue
+            if (!ChipMode.remembered(mode)) continue
             val last = out.lastOrNull()
             if (last != null && last.endMillis == a && last.mode == mode) out[out.size - 1] = last.copy(endMillis = b) else out += BreakMachine.Rest(a, b, mode)
         }
@@ -147,70 +143,64 @@ object LineModes {
 
 /**
  * **What is asked of the chip where it is** ([LineModes.atChip]), as one number: it travels with the line's instant through the plan,
- * the break machine and the calendar (`tpMode`). [NOTHING] and [RESTING] are what builds before 2026-12-25 called "at the screen"
- * and "away".
+ * the break machine and the calendar (`tpMode`). The codes are in the stored machine: never renumber one a release wrote.
  */
 object ChipMode {
     const val NOTHING: Int = 1
-    /**
-     * No "exhausting the eyes" and no "looking 20 feet away": none of the breaks, each being one. No mode asks it since the user's text
-     * of 2026-12-26 ("resting when locked" lets the breaks be); a stored machine of an older build can still say it.
-     */
+    /** What builds before 2026-12-27 asked where the eyes rested: only read, in a machine one of them stored. */
     const val RESTING: Int = 2
+    private const val NO_EYES: Int = 4
+    private const val LOOKING: Int = 5
+    private const val EYES: Int = 6
     /** What the calendar shows of the chip inside a break ([DynamicPeriods.MODE_ON_BREAK]); no switch asks it. */
     const val ON_BREAK: Int = 3
-    /** No "exhausting the eyes": a break may be there. */
-    const val NO_EYES: Int = 4
-    const val LOOKING: Int = 5
-    /** "20s break" or "exhausting the eyes". */
-    const val EYES: Int = 6
-    const val EYES_NO_BREAK: Int = 7
-    /** *"Mode "inactivity" → "inactivity""*, with any of the others but [NOTHING]. */
+    /** "intensive screen tasks": no "away from screen and moving". */
+    const val INTENSIVE: Int = 7
+    /** "less intensive screen tasks": no "away from screen and moving" either. */
+    const val LESS_INTENSIVE: Int = 8
+    /** *"mode "inactivity" → no task"*, with any of the others. */
     const val NO_TASK: Int = 16
-    /** No device of the account is unlocked, with one of the others that does not say it ([locked]). */
+    /** No device of the account has its screen on, with any of the others. */
     const val LOCKED: Int = 32
 
     private fun eyesOf(mode: Int): Int = mode and (NO_TASK - 1)
 
-    /** Is there no "exhausting the eyes" at the chip? */
+    /** Is there no screen task at the chip? No mode asks it any more. */
     fun restsEyes(mode: Int): Boolean = eyesOf(mode).let { it == RESTING || it == NO_EYES || it == LOOKING }
 
-    /** Is there "looking 20 feet away" at the chip? */
-    fun looksAway(mode: Int): Boolean = eyesOf(mode) == LOOKING
+    /** Is there a screen task at the chip, of either kind, whatever is planned? */
+    fun usesEyes(mode: Int): Boolean = eyesOf(mode).let { it == EYES || it == INTENSIVE || it == LESS_INTENSIVE }
 
-    /** Is there "exhausting the eyes" at the chip, but in a 20s break? */
-    fun usesEyes(mode: Int): Boolean = eyesOf(mode).let { it == EYES || it == EYES_NO_BREAK }
+    fun lessIntensive(mode: Int): Boolean = eyesOf(mode) == LESS_INTENSIVE
 
     /** Can the break [label] not be at the chip? */
-    fun refuses(mode: Int, label: String): Boolean = when (eyesOf(mode)) {
-        RESTING, EYES_NO_BREAK -> true
-        EYES -> label != DynamicPeriods.LABEL_20S
-        else -> false
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun refuses(mode: Int, label: String): Boolean = refusesEveryBreak(mode)
 
-    fun refusesEveryBreak(mode: Int): Boolean = eyesOf(mode).let { it == RESTING || it == EYES_NO_BREAK }
+    fun refusesEveryBreak(mode: Int): Boolean = usesEyes(mode) || eyesOf(mode) == RESTING
 
     /** Is no task at the chip? */
     fun noTask(mode: Int): Boolean = mode and NO_TASK != 0
 
-    /** Is no device of the account unlocked? */
-    fun locked(mode: Int): Boolean = mode and LOCKED != 0 || eyesOf(mode) == RESTING || looksAway(mode)
+    /** Has no device of the account its screen on? */
+    fun locked(mode: Int): Boolean = mode and LOCKED != 0 || eyesOf(mode) == RESTING || eyesOf(mode) == LOOKING
 
     /** [mode] in words. */
     fun label(mode: Int): String {
         val eyes = when (eyesOf(mode)) {
             NOTHING, 0 -> null
-            RESTING -> "locked: no \"exhausting the eyes\", no break"
+            RESTING, NO_EYES, LOOKING -> "no screen task"
             ON_BREAK -> "on a break"
-            NO_EYES -> "no \"exhausting the eyes\""
-            LOOKING -> "\"looking 20 feet away\""
-            EYES -> "\"20s break\" or \"exhausting the eyes\""
-            EYES_NO_BREAK -> "\"exhausting the eyes\", no break"
+            EYES, INTENSIVE -> "\"intensive screen tasks\""
+            LESS_INTENSIVE -> "\"less intensive screen tasks\""
             else -> "unknown"
         }
-        return listOfNotNull("locked".takeIf { mode and LOCKED != 0 }, eyes, "no task".takeIf { noTask(mode) }).joinToString(", ").ifEmpty { "a device unlocked" }
+        return listOfNotNull(if (mode and LOCKED != 0) "every screen off" else null, eyes, "no task".takeIf { noTask(mode) }).joinToString(", ").ifEmpty { "a screen on" }
     }
 
     /** Is anything left where the chip goes in it, for the breaks to read? */
     fun leaves(mode: Int): Boolean = restsEyes(mode) || usesEyes(mode)
+
+    /** Is it kept where the line went in it? Every screen off is too, though it changes no break ahead: one begun there was told to nobody. */
+    fun remembered(mode: Int): Boolean = leaves(mode) || locked(mode)
 }

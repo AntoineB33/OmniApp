@@ -15,35 +15,48 @@ package org.example.project.scheduler.domain
  * category of it is in no smaller set there is: that one is the node's own. Any node added only to reach another can be a
  * root of a single category (whatever it stood under is under S too), so what is left is which categories get a root of their
  * own: for every S, all but one of those no smaller set holds — a vertex cover. Solved exactly while it costs less than
- * [WORK], the greedy choice from there on. Counted, not timed: every device makes the same DAG.
+ * [WORK], the greedy choice from there on. Counted, not timed: the same data and `q` make the same DAG.
  *
  * Where several are as small, the category more files have is the higher one, then the first by title.
+ *
+ * **The user's own order** (`window_row.md` § *Tree navigation*: *"If the user wants another order, they can change it in the search
+ * configuration"*): the categories they put in order come one under the other in it, whatever nodes that takes; the rest is as above.
  */
 object CategoryDag {
-    /** Elementary steps of the exact search, past which each choice left is the greedy one. */
+    /** Elementary steps of the exact search at the default `q`, past which each choice left is the greedy one. */
     private const val WORK = 100_000
+
+    /** *"The minimum-node DAG is calculated according to q, so it is never significant in CPU usage"*: as many steps as [q] gives. */
+    fun workFor(q: Double): Int = (WORK * q / org.example.project.scheduler.state.DEFAULT_PLAN_RESOURCES).toInt().coerceAtLeast(1)
 
     /** [parents] are indices in the list of nodes, always before this one. [path]: the categories of its files, the root's first. */
     class Node(val category: String, val parents: List<Int>, val files: List<String>, val path: List<String>)
 
-    /** [files]: each file's categories, all of them; [titles]: a category's name. A file with no category is in no node. */
-    fun of(files: Map<String, Set<String>>, titles: Map<String, String>): List<Node> {
+    /**
+     * [files]: each file's categories, all of them; [titles]: a category's name. A file with no category is in no node. [first]: the
+     * categories the user put in order, the highest first; [work]: [workFor].
+     */
+    fun of(files: Map<String, Set<String>>, titles: Map<String, String>, first: List<String> = emptyList(), work: Int = WORK): List<Node> {
         val count = HashMap<String, Int>()
         for (set in files.values) for (c in set) count[c] = (count[c] ?: 0) + 1
         // The highest first: every category is its place in this order from here on.
-        val order = count.keys.sortedWith(compareBy({ -count.getValue(it) }, { titles[it].orEmpty().lowercase() }, { it }))
+        val order = count.keys.sortedWith(compareBy({ first.indexOf(it).let { i -> if (i < 0) first.size else i } }, { -count.getValue(it) }, { titles[it].orEmpty().lowercase() }, { it }))
         val place = order.withIndex().associate { it.value to it.index }
         val filesOf = LinkedHashMap<Set<Int>, MutableList<String>>()
         for ((file, set) in files) if (set.isNotEmpty()) filesOf.getOrPut(set.mapTo(HashSet(), place::getValue), ::ArrayList).add(file)
 
+        // One node per step down the user's order.
+        val asked = first.count { it in count }
+        val steps = filesOf.keys.flatMapTo(HashSet()) { set -> set.filter { it < asked }.sorted().let { chain -> chain.indices.map { chain.take(it + 1).toSet() } } }
+
         // What no smaller set holds of each: all but one of them get a root.
         val near = HashMap<Int, MutableSet<Int>>()
-        val given = Smaller(filesOf.keys)
+        val given = Smaller(filesOf.keys + steps)
         for (set in filesOf.keys) {
             val left = set - given.of(set).flatten().toSet()
             for (a in left) for (b in left) if (a != b) near.getOrPut(a, ::HashSet).add(b)
         }
-        val all = filesOf.keys + Cover().of(near).map { setOf(it) }
+        val all = filesOf.keys + steps + Cover(work).of(near).map { setOf(it) }
         val sets = all.sortedWith { a, b ->
             if (a.size != b.size) a.size - b.size
             else a.sorted().zip(b.sorted()).firstOrNull { it.first != it.second }?.let { it.first - it.second } ?: 0
@@ -80,7 +93,7 @@ object CategoryDag {
     }
 
     /** The fewest vertices touching every edge, the first ones (the highest categories) where as few do. */
-    private class Cover {
+    private class Cover(private val most: Int) {
         private var work = 0
 
         fun of(start: Map<Int, Set<Int>>): Set<Int> {
@@ -98,11 +111,11 @@ object CategoryDag {
             val queue = ArrayDeque(part)
             while (queue.isNotEmpty()) for (n in graph.getValue(queue.removeFirst())) if (part.add(n)) queue.addLast(n)
             if (part.size < graph.size) return taken + of(graph.filterKeys { it in part }) + of(graph.filterKeys { it !in part })
-            val most = graph.keys.sorted().maxBy { graph.getValue(it).size }
-            val with = of(graph.minus(setOf(most))) + most
-            if (work > WORK) return taken + with
-            val near = graph.getValue(most)
-            val without = of(graph.minus(near + most)) + near
+            val top = graph.keys.sorted().maxBy { graph.getValue(it).size }
+            val with = of(graph.minus(setOf(top))) + top
+            if (work > most) return taken + with
+            val near = graph.getValue(top)
+            val without = of(graph.minus(near + top)) + near
             return taken + if (without.size < with.size) without else with
         }
 

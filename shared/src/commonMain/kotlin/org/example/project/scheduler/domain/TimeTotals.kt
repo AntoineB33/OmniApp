@@ -130,7 +130,7 @@ object TimeTotals {
      * The totals of [state]'s rules as the constraints the plan keeps (`docs/scheduler_score.md` § *Quantities by a
      * date*, [ScoreModel.quantities]): each one's tasks (the leaves of [memberTasks]: only a leaf is ever on the line),
      * counted from [nowMillis], with what the lived line gave them behind it. A total whose stretch is past is kept
-     * already (`docs/scheduler/consequences.md`: an interval in the past satisfies the constraints) and is not passed.
+     * already (what is behind the chip can no longer change) and is not passed.
      */
     fun quantitiesOf(state: SchedulerState, nowMillis: Long, tz: TimeZone = TimeZone.currentSystemDefault()): List<PlanQuantity> {
         if (state.userRules.isBlank()) return emptyList()
@@ -157,7 +157,7 @@ object TimeTotals {
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
+     * `docs/scheduler/scheduler requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
      * [total] of [state]'s rules can still have at [nowMillis] — what was lived in its stretch, and every stretch ahead
      * where one of its tasks may run as the plan sees it ([SchedulerDomain.quantityMost]) — when that is less than it
      * asks; null when it can be met (or its stretch is past: kept already).

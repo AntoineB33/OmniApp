@@ -18,6 +18,8 @@ import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.EyeBreaks
 import org.example.project.scheduler.domain.GeneratedScript
+import org.example.project.scheduler.domain.LineMode
+import org.example.project.scheduler.domain.LineModes
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.ScriptInWords
@@ -34,10 +36,10 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * The modes of the chip in the running engine: with "resting when locked" alone on, as by default, nothing is asked of it while
- * a device of the account is unlocked, and while none is it has no "exhausting the eyes"
- * (`docs/scheduler/default_scheduler_rules_english.md`): a break due is taken there, told to nobody. Over a stretch the app was asleep the line went on
- * as it would have, the devices locked and unlocked as they were.
+ * The modes of the chip in the running engine (`docs/scheduler/default constraints and optimization goals.md`). With "intensive screen
+ * tasks when screen on", on by default, a break due waits as long as a screen is on ([withTheDefaultMode]); the others are run with it off:
+ * nothing is asked of the chip, and a break due is taken there. Over a stretch the app was asleep the line went on as it would have, the
+ * devices locked and unlocked as they were.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModesInTheEngineTest {
@@ -147,7 +149,7 @@ class ModesInTheEngineTest {
     }
 
     private fun account(rules: String = ""): SchedulerState {
-        var s = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        var s = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, modeSwitches = LineModes.switched(emptyList(), LineMode.IntensiveWhenScreenOn, false, 0L))
         for ((i, title) in listOf("Read", "Write", "Walk").withIndex()) {
             s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[i], title))
         }
@@ -161,7 +163,23 @@ class ModesInTheEngineTest {
     private fun TestScope.run(account: SchedulerState = account(), unlocked: Boolean = true, tells: Boolean = true, lastBreaks: Long = 30) =
         Run(this, account, unlocked, tells, lastBreaks)
 
-    private val breaksOfKind = listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
+    private fun withTheDefaultMode(account: SchedulerState = account()) = account.copy(modeSwitches = emptyList())
+
+    /** *""intensive screen tasks" when screen on"*, and the break as early as it can be from then on: at the lock. */
+    @Test
+    fun by_default_a_break_due_waits_for_the_screen_to_go_off() = runTest {
+        val h = run(withTheDefaultMode())
+        h.goTo(40 * MIN)
+        assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_5MIN), "due at 30 min, and a screen is on")
+        assertEquals(listOf(30 * 60L), h.toldOfBreaks(), "told once, where it fell due")
+        h.lock(true)
+        h.goTo(50 * MIN)
+        assertEquals(listOf(40 * 60L to 45 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
+        h.lock(false)
+        h.goTo(60 * MIN)
+        assertEquals(1, h.breaks(DynamicPeriods.LABEL_5MIN).size)
+        assertEquals(listOf(30 * 60L), h.toldOfBreaks())
+    }
 
     /** *"A "mode rule" is the same as an element rule, but can add or remove elements only at the position of the chip"*. */
     @Test
@@ -185,7 +203,6 @@ class ModesInTheEngineTest {
         assertEquals(setOf("Read"), who())
         h.goTo(40 * MIN)
         assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_5MIN), "due at 30 min, and refused in this mode")
-        assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_20S), "Read, which the rule wants wherever the chip is in this mode, needs the eyes")
         h.lock(true)
         assertEquals(setOf("Read", "Write", "Walk"), who(), "every device locked, the rule asks nothing")
     }
@@ -210,7 +227,6 @@ class ModesInTheEngineTest {
         val h = run(account("- mode 1 → no \"5min break\""))
         h.goTo(40 * MIN + 30 * SEC)
         assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_5MIN))
-        assertTrue(h.breaks(DynamicPeriods.LABEL_20S).isNotEmpty(), "the rule says nothing of the others")
         h.vm.dispatch(SchedulerIntent.SetUserRules(""))
         h.settle()
         h.goTo(42 * MIN)
@@ -318,20 +334,20 @@ class ModesInTheEngineTest {
         assertEquals(emptyList(), h.refusals().filter { it.third > 22 })
     }
 
-    /** A break they placed is not drawn where mode "no break" kept it out. */
+    /** A break they placed is not drawn where mode "reading a book" kept it out. */
     @Test
     fun a_break_the_user_placed_is_not_drawn_where_a_mode_refused_it() = runTest {
-        val placed = SchedulerReducer.reduce(account(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.BREAK_15MIN, T0 + 10 * MIN, T0 + 25 * MIN))
+        val placed = SchedulerReducer.reduce(account(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.BREAK_5MIN, T0 + 10 * MIN, T0 + 25 * MIN))
         val h = run(placed)
-        fun drawn() = h.vm.state.value.panels.filter { it.restrictiveKind == PeriodKinds.BREAK_15MIN && SchedulerDomain.isUsersEdit(it) }
+        fun drawn() = h.vm.state.value.panels.filter { it.restrictiveKind == PeriodKinds.BREAK_5MIN && SchedulerDomain.isUsersEdit(it) }
             .map { (it.startEpochMillis - T0) / MIN to (it.endEpochMillis - T0) / MIN }
         h.goTo(5 * MIN)
-        h.vm.dispatch(SchedulerIntent.SetLineMode(org.example.project.scheduler.domain.LineMode.NoBreak, true))
+        h.vm.dispatch(SchedulerIntent.SetLineMode(org.example.project.scheduler.domain.LineMode.ReadingABook, true))
         h.goTo(9 * MIN)
         assertEquals(listOf(10L to 25L), drawn())
         h.goTo(15 * MIN)
         assertEquals(emptyList(), drawn())
-        h.vm.dispatch(SchedulerIntent.SetLineMode(org.example.project.scheduler.domain.LineMode.NoBreak, false))
+        h.vm.dispatch(SchedulerIntent.SetLineMode(org.example.project.scheduler.domain.LineMode.ReadingABook, false))
         h.settle()
         h.goTo(20 * MIN)
         assertEquals(listOf(15L to 25L), drawn())
@@ -342,12 +358,12 @@ class ModesInTheEngineTest {
     @Test
     fun a_break_is_taken_on_a_device_locked_since_the_launch_and_told_to_nobody() = runTest {
         val h = run(unlocked = false)
-        h.goTo(10 * MIN)
+        h.goTo(40 * MIN)
         assertEquals(DynamicPeriods.MODE_AWAY, h.engine.tpModeNow())
-        assertEquals(listOf(listOf(0L to 20L), emptyList(), emptyList()), breaksOfKind.map(h::breaks))
+        assertEquals(listOf(30 * 60L to 35 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
         h.lock(false)
-        h.goTo(11 * MIN)
-        assertEquals(listOf(0L to 20L), h.breaks(DynamicPeriods.LABEL_20S))
+        h.goTo(41 * MIN)
+        assertEquals(listOf(30 * 60L to 35 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
         assertEquals(emptyList(), h.toldOfBreaks())
     }
 
@@ -370,9 +386,9 @@ class ModesInTheEngineTest {
     @Test
     fun a_device_that_cannot_tell_its_lock_is_never_at_rest() = runTest {
         val h = run(unlocked = false, tells = false)
-        h.goTo(MIN)
+        h.goTo(31 * MIN)
         assertEquals(DynamicPeriods.MODE_AT_SCREEN, h.engine.tpModeNow())
-        assertEquals(listOf(0L to 20L), h.breaks(DynamicPeriods.LABEL_20S))
+        assertEquals(listOf(30 * 60L to 35 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
     }
 
     /** *"if 1 mode transition happened, then run the generator again"*: at the return, where the lock moved what is planned. */
@@ -381,19 +397,12 @@ class ModesInTheEngineTest {
         val h = run()
         // No break was due in it.
         h.goTo(MIN)
-        val next = h.nextOf(DynamicPeriods.LABEL_20S)
-        h.lockedOver(next - 5 * MIN, next - 2 * MIN)
+        h.lockedOver(5 * MIN, 8 * MIN)
         val before = h.script
-        h.goTo(next - MIN)
+        h.goTo(9 * MIN)
         assertEquals(emptyList(), h.stages, "no run")
         assertEquals(before, h.script, "nor repair")
-        // Only the 20s one was.
-        h.lockedOver(next - 30 * SEC, next + 2 * MIN)
-        assertEquals(emptyList(), h.stages, "no run")
-        assertEquals(GeneratedScript.By.Instantaneous to h.now, h.script.by to h.script.chipMillis, "laid again around it")
-        h.goTo(next + 2 * MIN + SEC)
-        assertEquals(next / SEC, h.breaks(DynamicPeriods.LABEL_20S).last().first, "taken in the lock")
-        // The 5min one was.
+        // One was.
         val five = h.nextOf(DynamicPeriods.LABEL_5MIN)
         h.lockedOver(five - MIN, five + 3 * MIN)
         // (the return is an action in it: the run comes once that break has ended)
@@ -417,43 +426,23 @@ class ModesInTheEngineTest {
         assertEquals(five / SEC to (five + 8 * MIN) / SEC, h.breaks(DynamicPeriods.LABEL_5MIN).last(), "the break is where the rules have it all the same")
     }
 
-    /** A 15min break the user placed two minutes into the 5min one due there: both stand, as the plan knew them. */
-    @Test
-    fun a_5min_break_a_15min_one_meets_is_taken_and_asks_for_nothing() = runTest {
-        // (the 5min one falls at 30 min)
-        assertEquals(30 * 60L, run().nextOf(DynamicPeriods.LABEL_5MIN) / SEC)
-        val h = run(SchedulerReducer.reduce(account(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.BREAK_15MIN, T0 + 32 * MIN, T0 + 47 * MIN)))
-        h.goTo(29 * MIN)
-        h.stages.clear()
-        val before = h.script
-        h.goTo(33 * MIN)
-        assertEquals(listOf(30 * 60L to 35 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
-        assertEquals(emptyList(), h.stages)
-        assertEquals(before, h.script)
-    }
-
-    /** A longer break puts off the 20s one: one notice; and one a rule of the user's places is told like any other. */
+    /** One notice a break; and one a rule of the user's places is told like any other. */
     @Test
     fun what_is_announced() = runTest {
-        val rules = "- \"gym\" → \"15min break\" on [l, l + 15min]"
-        // (the 5min one is due at 38 min; the third 20s one, at 40, twenty minutes after it)
+        val rules = "- \"gym\" → \"away from screen and moving\" on [l, l + 15min]"
+        // (the other one is due at 38 min)
         val h = run(SchedulerReducer.reduce(account(rules), SchedulerIntent.AddRestrictivePeriod("gym", T0 + 60 * MIN, T0 + 80 * MIN)), lastBreaks = 22)
-        h.goTo(37 * MIN)
-        h.told.clear()
-        h.goTo(39 * MIN)
-        assertEquals(listOf(38 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN).map { it.first })
-        assertEquals(1, h.told.size, "${h.told}")
         h.goTo(59 * MIN)
-        assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_20S).filter { it.first >= 37 * 60 }, "the 20s one is put off")
+        assertEquals(h.breaks(DynamicPeriods.LABEL_5MIN).map { it.first }, h.toldOfBreaks())
         h.told.clear()
         h.goTo(61 * MIN)
-        assertEquals(listOf(60L to 75L), h.laid(PeriodKinds.BREAK_15MIN))
+        assertEquals(listOf(60L to 75L), h.laid(PeriodKinds.BREAK_5MIN))
         assertEquals(listOf(60 * 60L), h.told.map { it.first }, "${h.told}")
     }
 
     /** A break the line was in when every device went to sleep goes on to its end, and stays so once the pauses are read again. */
     @Test
-    fun a_break_the_sleep_finds_the_line_in_goes_on_and_the_rest_answers_the_longer_one() = runTest {
+    fun a_break_the_sleep_finds_the_line_in_goes_on() = runTest {
         val h = run()
         h.goTo(30 * MIN + 30 * SEC)
         assertEquals(listOf(30 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN).map { it.first })
@@ -461,7 +450,6 @@ class ModesInTheEngineTest {
         assertEquals(listOf(30 * 60L to 35 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
         h.goTo(75 * MIN)
         assertEquals(listOf(30 * 60L to 35 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
-        // The rest answers the 15min one, due two hours after the last: the next is counted from where it ended.
-        assertEquals((70 * MIN + 30 * SEC + 120 * MIN) / SEC, h.nextOf(DynamicPeriods.LABEL_15MIN) / SEC)
+        assertEquals(95 * 60L, h.nextOf(DynamicPeriods.LABEL_5MIN) / SEC)
     }
 }

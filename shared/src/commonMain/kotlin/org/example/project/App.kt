@@ -655,7 +655,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         val liveSchedulerState by vm.state.collectAsState()
         // Read as a pop-up is placed, outside any composition too.
         androidx.compose.runtime.SideEffect { org.example.project.ui.PopupPlacementSwitch.farFromBottomRight = liveSchedulerState.popupsFarFromBottomRight }
-        // `docs/scheduler/scheduler_requirements.md` l. 114: while a calculation runs behind the display (the launch's walk
+        // `docs/scheduler/scheduler requirements.md` l. 114: while a calculation runs behind the display (the launch's walk
         // through the stretch the app was closed, [TaskSchedulerViewModel.holdDisplay]), the window shows the line as it
         // was when it began, going on with the clock, and then its result at once.
         val heldDisplay by vm.held.collectAsState()
@@ -1335,7 +1335,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // re-samples presence the moment it flips, instead of at the next minute beat. No-op on Android (the
         // service wires it directly) and iOS/web (no such signal).
         LaunchedEffect(engine) { installPlatformActivityListener { engine.onPlatformActivityChanged() } }
-        // `docs/scheduler/scheduler_requirements.md`: "user action" is at the chip while the user acts on this device. On
+        // `docs/scheduler/scheduler requirements.md`: "user action" is at the chip while the user acts on this device. On
         // Windows the platform's hooks see every input; elsewhere what reaches the app's own window does (below).
         val inputActivity = org.example.project.ui.LocalInputActivity.current
         DisposableEffect(engine, inputActivity) {
@@ -3890,7 +3890,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         }
         // The source for the calendar's real task BLOCKS: the near panels as usual, or the async far-week fill
         // (falling back to the near panels while it is still computing, so past/pinned blocks stay visible).
-        // `docs/scheduler/scheduler_requirements.md`: pre-placed tasks and restrictive periods can repeat for ever, so every
+        // `docs/scheduler/scheduler requirements.md`: pre-placed tasks and restrictive periods can repeat for ever, so every
         // occurrence of one over the displayed span is drawn — derived here like everywhere else it is asked for.
         // While the next fill computes, what the state holds now (a block being dragged where it is dragged) and the
         // last plan's own runs past the front, with the periods the user's rules put there, so the window is never drawn
@@ -3976,6 +3976,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // of the tasks ([SchedulerDomain.planTasksOf] carries a task's priority, minimum and resilience, and
         // no title), none of which a rename moves. Held here, typing pays only what it actually changed.
         val dynamicBaseMemo = remember { CalendarDisplayMemo<SchedulerDomain.BreakEnvironment>() }
+        val withoutModesMemo = remember { CalendarDisplayMemo<SchedulerState>() }
         val pastSidePanelsMemo = remember { CalendarDisplayMemo<List<TaskPanel>>() }
         val sidePanelsMemo = remember { CalendarDisplayMemo<List<TaskPanel>>() }
         val reminderPanelsMemo = remember { CalendarDisplayMemo<List<TaskPanel>>() }
@@ -4074,11 +4075,19 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // — and never one read ahead of the line ([CalendarChain]).
             val layersHolder = if (publish && displayState === schedulerState) calendarLayers else CalendarLayersHolder()
             // The plan's panels as drawn: the stored ones (held above), or a preview's own.
-            val shownPlanPanels =
+            val expandFromMillis = visibleSpanStartMillis - 24L * 60 * 60 * 1000
+            val expandedPanels =
                 if (displayState === schedulerState) workPlanPanels
-                else org.example.project.scheduler.domain.PanelRepeats.expand(
-                    displayState, visibleSpanStartMillis - 24L * 60 * 60 * 1000, visibleSpanEndMillis, tz,
-                )
+                else org.example.project.scheduler.domain.PanelRepeats.expand(displayState, expandFromMillis, visibleSpanEndMillis, tz)
+            // A block a mode refuses is eaten by the line as it goes: ahead of it, it is still there. (What it is under is read once per
+            // edit, whatever the line does.)
+            val withoutModes =
+                withoutModesMemo.get(listOf(displayState.panels, displayState.hiddenPanels, displayState.tasks, displayState.periodCombinations)) {
+                    SchedulerReducer.withModesUpTo(displayState.copy(automaticSchedule = false), nowMillis)
+                }
+            val shownPlanPanels =
+                if (withoutModes.panels === displayState.panels) expandedPanels
+                else org.example.project.scheduler.domain.ModesOverBlocks.asSeen(displayState, expandedPanels, withoutModes, nowMillis, expandFromMillis, visibleSpanEndMillis, tz)
             val declaredAwayRegions =
                 SchedulerDomain.declaredAwayRegions(declaredAwaySpans, null, nowMillis)
             // What the modes the user has on ask of the chip, as the engine reads it (`SchedulerEngine.devicesTpMode`).
@@ -4150,7 +4159,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 ) {
                     Perf.measure("display.dynamicBase") {
                         SchedulerDomain.breakEnvironment(
-                            // (while a block is held, where a release would put the breaks: `calendar_requirements.md`,
+                            // (while a block is held, where a release would put the breaks: `calendar requirements.md`,
                             // *"each new position of the mouse under the hood actually removes A […] and places A"*)
                             state = displayState,
                             nowMillis = nowMillis,
@@ -4394,7 +4403,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // the ~150 a displayed week holds, and each one was clipped, wrapped and handed to the
                     // calendar to cull again. Nothing outside `[displayFloor, the end of the days on screen]`
                     // can be drawn, and scrolling re-derives (the span is one of the memo's own keys).
-                        // calendar_requirements.md § width sharing: *"A task that has task children doesn't have a block
+                        // calendar requirements.md § width sharing: *"A task that has task children doesn't have a block
                         // on the calendar (even if scheduled)."*
                         if (task.record.isEmpty() || !SchedulerDomain.isLeafTask(displayState, task.id)) emptyList() else task.record.filter {
                             it.endEpochMillis >= displayFloorMillis && it.startEpochMillis <= visibleSpanEndMillis
@@ -4450,7 +4459,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 if (inactivityFillIds.isEmpty()) baseCalendarRecords
                 else baseCalendarRecords.filterNot { it.entryId != null && it.entryId in inactivityFillIds }
             // A task with sub-tasks has no block to draw, but where it is on the timeline a task is: `Inactivity` *"is where
-            // there is no task"* (`default_scheduler_rules_english.md`).
+            // there is no task"* (`default constraints and optimization goals.md`).
             val pastCoveredRegions =
                 drawnBaseRecords
                     .filterNot { it.reminder || it.alarm || it.screenBreak || it.noScreen }
@@ -4544,7 +4553,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             untilMillis = nowMillis,
                         )
                     // The "I'm away" stretches belong to THIS device's FAKE layer alone — a press on the computer says
-                    // nothing about the phone, and a device declared away is unlocked (`docs/scheduler/scheduler_requirements.md`
+                    // nothing about the phone, and a device declared away is unlocked (`docs/scheduler/scheduler requirements.md`
                     // § *$now line$ 3 modes*: "not on a computer", drawn as its own band below).
                     val layerAway = if (layer == ownLayer) declaredAwayRegions else emptyList()
                     // What the RULES promise for this layer: the breaks and the future sleep windows whose kind
@@ -4847,7 +4856,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
 
         // ---- The display's own clock ------------------------------------------------------------------
         //
-        // `docs/scheduler/scheduler_requirements.md`: the scheduler returns a SET OF RULES, and everything above is read
+        // `docs/scheduler/scheduler requirements.md`: the scheduler returns a SET OF RULES, and everything above is read
         // out of it. So the display is a piecewise function of the now-line and there is nothing to poll:
         // nothing in the past is a function of the line (the past is frozen — only an event changes it), and
         // nothing in the future is either until the line crosses a boundary the rules themselves name. What
@@ -4969,7 +4978,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         ) {
         // Whether anything in the app holds the keyboard: with nothing, a key reaches no modifier here ([AppKeyFallback]).
         var keyboardHeld by remember { mutableStateOf(false) }
-        // `calendar_requirements.md` § Lock calendar window: Space, wherever the keyboard is in a window showing the calendar.
+        // `calendar requirements.md` § Lock calendar window: Space, wherever the keyboard is in a window showing the calendar.
         val typingWatch = remember { org.example.project.ui.TypingWatch() }
         fun lockFocusedCalendar(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
             if (!org.example.project.ui.locksCalendar(event, typingWatch)) return false
@@ -5671,7 +5680,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                     org.example.project.ui.CalendarGridWithProblems(schedulerState) {
                                     SideEffect {
                                         calendarElementDrag.record = { puts, widths, unit ->
-                                        // `calendar_requirements.md` § Drag in the calendar: one drag, one history unit. What it
+                                        // `calendar requirements.md` § Drag in the calendar: one drag, one history unit. What it
                                         // did is taken back first, so its moves are asked of the calendar it began on.
                                         fun moved(intent: SchedulerIntent) = dispatchFromCalendar(searchId, intent)
                                         if (unit != null) moved(SchedulerIntent.RecordDrag(emptyList(), unit))
@@ -6658,7 +6667,7 @@ internal fun calendarMoveOf(
                     ),
                 )
             }
-        // `docs/scheduler/calendar_requirements.md` § drag in the calendar: a PART of an interval moved alone — "x -> no A"
+        // `docs/scheduler/calendar requirements.md` § drag in the calendar: a PART of an interval moved alone — "x -> no A"
         // where the part was and on what it swept, and the part laid where it is released, as a block of its own (the rest
         // of the interval stays where it is: the x laid over the part takes it there, being newer).
         block.movedPart -> {
@@ -6687,7 +6696,7 @@ internal fun calendarMoveOf(
                 else -> null
             }
         }
-        // `docs/scheduler/calendar_requirements.md`: a break dragged — behind the line or ahead of it — is removed where
+        // `docs/scheduler/calendar requirements.md`: a break dragged — behind the line or ahead of it — is removed where
         // it no longer is ("x -> no <break>") and placed where it is released: the user's period of the break's kind,
         // synced as any edit, which the break machine reads as that break (`DynamicPeriods.Spec.placed`).
         block.screenBreak ->

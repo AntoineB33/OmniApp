@@ -15,7 +15,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/scheduler_requirements.md` R77: *"A generated script must never change the left side of the chip."*
+ * `docs/scheduler/scheduler requirements.md` R77: *"A generated script must never change the left side of the chip."*
  *
  * A plan made, the chip moved on through it, then a change of the tasks and a new run of the generator from the chip
  * (and its extension further): everything on the line before the chip is what it was. Random accounts, random walks.

@@ -8,13 +8,10 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.example.project.scheduler.domain.ChipMode
 import org.example.project.scheduler.domain.DynamicPeriods
-import org.example.project.scheduler.domain.PeriodKinds
-import org.example.project.scheduler.domain.PlanTask
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
-import org.example.project.scheduler.model.TaskId
-import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
@@ -22,7 +19,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * **Waking from device sleep is a JOURNEY of the now-line, never a landing** (`docs/scheduler/scheduler_requirements.md`):
+ * **Waking from device sleep is a JOURNEY of the now-line, never a landing** (`docs/scheduler/scheduler requirements.md`):
  * the line moves over the stretch step by step, through the plan and the breaks the rules place there — the same it would
  * have met with the program awake.
  */
@@ -32,10 +29,6 @@ class NowLineSweepTest {
     private val MIN = 60_000L
     private val HOUR = 3_600_000L
     private val NOW = 1_000_000_000_000L
-
-    private val breaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS
-    private val lookAway = breaks.first { it.durationMillis == 20 * SEC }.title
-    private val pose15 = breaks.first { it.durationMillis == 15 * MIN }.title
 
     @AfterTest
     fun resetSeams() {
@@ -116,8 +109,8 @@ class NowLineSweepTest {
         val walk = h.walk(sleepStart, NOW)
         assertTrue(walk.size > 1, "the line teleported: one commit for eight hours of ground ($walk)")
         assertEquals(NOW, walk.last().first, "the journey must end at the wake instant")
-        assertEquals(setOf(DynamicPeriods.MODE_AWAY), walk.map { it.second }.toSet(), "caught up in mode \"rest\", a device unlocked at the arrival or not")
-        assertEquals(DynamicPeriods.MODE_AT_SCREEN, h.engine.tpModeNow(NOW), "and out of it once there")
+        assertEquals(setOf(ChipMode.NOTHING or ChipMode.LOCKED), walk.map { it.second }.toSet(), "caught up as with every screen off, a device unlocked at the arrival or not")
+        assertEquals(ChipMode.INTENSIVE, h.engine.tpModeNow(NOW), "and out of it once there")
         assertEquals(NOW, h.engine.nowMillis.value)
 
         // Monotone, and no step wider than the minimum execution time in force — the line skipped no slot.
@@ -149,14 +142,5 @@ class NowLineSweepTest {
     private companion object {
         /** `SchedulerEngine`'s production advance cadence, in seconds. */
         const val ADVANCE_TICK_SECONDS = 30L
-    }
-
-    /** A ScreenBreak fixture guard: the three the README names are what the bars above are written against. */
-    @Test
-    fun the_fixture_is_the_three_the_readme_names() {
-        assertEquals(3, breaks.size)
-        assertTrue(breaks.any { it.durationMillis == 20 * SEC && it.intervalMillis == 20 * MIN })
-        assertTrue(breaks.any { it.durationMillis == 5 * MIN && it.intervalMillis == HOUR })
-        assertTrue(breaks.any { it.durationMillis == 15 * MIN && it.intervalMillis == 2 * HOUR })
     }
 }

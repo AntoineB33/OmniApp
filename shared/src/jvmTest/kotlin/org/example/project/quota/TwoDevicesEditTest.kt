@@ -26,7 +26,7 @@ import org.example.project.time.AppClock
  *    half-typed letter's task lands in any cell of either device (`sync-and-accounts.md`);
  *  - **an id is unique across the devices**: two tasks made at once on two devices stay two tasks;
  *  - **the calendar is one line, made of the edits of both in the order they were made** (2026-12-24,
- *    `docs/scheduler/scheduler_requirements.md`; every case at random: `CalendarEditsOnTwoDevicesTest`).
+ *    `docs/scheduler/scheduler requirements.md`; every case at random: `CalendarEditsOnTwoDevicesTest`).
  */
 class TwoDevicesEditTest {
     private val t0 = 1_788_343_200_000L

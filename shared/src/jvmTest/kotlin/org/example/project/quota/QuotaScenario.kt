@@ -109,7 +109,7 @@ class QuotaScenario(
                 postNotification = { _, _, _ -> },
                 clearNotifications = {},
                 sleepGapQuery = { emptyList() },
-                // `docs/scheduler/scheduler_requirements.md` (2026-12-19): the OS record of unlocks is activity of the account.
+                // `docs/scheduler/scheduler requirements.md` (2026-12-19): the OS record of unlocks is activity of the account.
                 // A heavy phone: unlocked a minute in every five, all day, mostly in other apps — one row each, read at
                 // each lock and unlock the app sees. The desktop's sessions cover its unlocks while the app runs.
                 recordOsUnlocks = kind == org.example.project.scheduler.platform.DeviceKind.Phone,

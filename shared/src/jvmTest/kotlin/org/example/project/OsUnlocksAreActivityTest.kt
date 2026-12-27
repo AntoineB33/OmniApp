@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * `docs/scheduler/scheduler_requirements.md` (2026-12-19): *"If the app looks at the records of locks and unlocks of the
+ * `docs/scheduler/scheduler requirements.md` (2026-12-19): *"If the app looks at the records of locks and unlocks of the
  * device, and for each period no device associated with the account at that time was unlocked, there is a no
  * "exhausting the eyes" period."* Before, the account's pauses (its stretches with no "exhausting the eyes") were the
  * complement of the stretches the APP ran in: a device unlocked with the app closed, or a phone used in other apps, was
@@ -90,7 +90,7 @@ class OsUnlocksAreActivityTest {
      * at. Where it cannot be read, nothing says the device was locked before the app ever ran, nor that it was unlocked since.
      */
     @Test
-    fun work_that_needs_a_screen_is_not_recorded_where_no_device_was_unlocked() = kotlinx.coroutines.runBlocking {
+    fun the_work_planned_where_no_device_was_unlocked_stays_recorded() = kotlinx.coroutines.runBlocking {
         fun titled(s: SchedulerState, i: Int, title: String): SchedulerState =
             SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds.let { it.getOrNull(i) ?: it.last() }, title))
         val s = titled(titled(SchedulerState.empty(), 0, "Screen"), 1, "Walk")
@@ -123,11 +123,11 @@ class OsUnlocksAreActivityTest {
 
         engine.refreshDerivedPausesAndWait()
         engine.recordOsUnlocksForTest()
-        assertEquals(listOf(TaskTimeRange(now - 9 * hour, now - 7 * hour)), recordOf(screen.id), "the locks could not be read: nothing says the device was locked before the app first ran")
+        assertEquals(worked, recordOf(screen.id), "no default mode takes the tasks out where every screen is off")
 
         locks = listOf(DeviceSleepGap(now - 160 * hour, now - 8 * hour - hour / 2), DeviceSleepGap(now - 6 * hour, now - hour))
         engine.recordOsUnlocksForTest()
-        assertEquals(listOf(TaskTimeRange(now - 8 * hour - hour / 2, now - 7 * hour)), recordOf(screen.id))
+        assertEquals(worked, recordOf(screen.id))
         assertEquals(worked, recordOf(walk.id), "a task that needs no screen is where it was")
     }
 

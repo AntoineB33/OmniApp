@@ -35,7 +35,7 @@ import org.example.project.scheduler.state.TaskTreeEntry
  * edited it. No ancestor (a DB upgraded from schema v9, an account never yet synced here) ⇒ [merge] is not
  * called at all and the engine keeps the old pull.
  *
- * **Where both sides changed a row, the NEWER edit wins** (ADR 0018 stage 6, `docs/scheduler/scheduler_requirements.md`:
+ * **Where both sides changed a row, the NEWER edit wins** (ADR 0018 stage 6, `docs/scheduler/scheduler requirements.md`:
  * *"Where edits contradict each other, directly or through the rules, the newer one wins"*): [RowNewer] says, per row,
  * which side made its latest edit — the dates the rows carry (`scheduler_entity.edited_at`). It decides a value both
  * sides changed, the order of a list both reordered, and a deletion against an edit. Fields only one side changed are
@@ -588,7 +588,7 @@ object SnapshotMerge {
 }
 
 /**
- * Which side of a merge made a row's LATEST edit (`docs/scheduler/scheduler_requirements.md`: *"Where edits contradict
+ * Which side of a merge made a row's LATEST edit (`docs/scheduler/scheduler requirements.md`: *"Where edits contradict
  * each other, directly or through the rules, the newer one wins"*). A row is `kind` + `id` as [EntityRows] cuts the
  * payload. `true`: this device's edit is the newer; `false`: the peer's; `null`: a date is unknown (a row an older
  * build wrote), and the merge keeps its older rules there — the remote wins a conflict, an edit wins over a deletion.

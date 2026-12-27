@@ -39,7 +39,7 @@ fun WatchTyping(watch: TypingWatch, content: @Composable () -> Unit) {
 }
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *Lock calendar window*: the press of Space that locks the focused window's
+ * `docs/scheduler/calendar requirements.md` § *Lock calendar window*: the press of Space that locks the focused window's
  * calendar to the now-line — no chord, and no input field there to take it.
  */
 fun locksCalendar(event: KeyEvent, watch: TypingWatch): Boolean =

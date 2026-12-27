@@ -130,7 +130,7 @@ class ScheduleScoreTest {
 
     @Test
     fun nothing_is_left_to_nobody_where_leaving_it_cannot_score_lower() {
-        // `docs/scheduler/scheduler_requirements.md` requires no task anywhere, but criterion 1 asks for the percentages over
+        // `docs/scheduler/scheduler requirements.md` requires no task anywhere, but criterion 1 asks for the percentages over
         // schedulable time, and they add up to 100 %: time left to nobody puts every task behind. With nothing
         // restricting anybody and no panel to cut short, it can only cost.
         for (tasks in listOf(listOf(task("A", 1.0, 30)), listOf(task("A", 0.5, 20), task("B", 0.5, 20)))) {

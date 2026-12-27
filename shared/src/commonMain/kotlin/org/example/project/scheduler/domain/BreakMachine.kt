@@ -1,7 +1,8 @@
 package org.example.project.scheduler.domain
 
 import kotlinx.serialization.Serializable
-import org.example.project.scheduler.domain.DynamicPeriods.LABEL_20S
+import org.example.project.scheduler.domain.DynamicPeriods.LABEL_15MIN
+import org.example.project.scheduler.domain.DynamicPeriods.LABEL_5MIN
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_ON_BREAK
 import org.example.project.scheduler.domain.DynamicPeriods.Span
@@ -9,7 +10,7 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
 import org.example.project.scheduler.domain.EyeBreaks.Around
 
 /**
- * **The line moved over the three screen breaks**: what it has entered, what the user's actions cut, and the next instant
+ * **The line moved over the screen breaks**: what it has entered, what the user's actions cut, and the next instant
  * something happens. WHERE the breaks fall is [EyeBreaks]' alone, read from what is on the line.
  *
  * The line enters each break where it falls, for its whole length. What it could not know of — a "user action" ([act]), a mode that
@@ -51,7 +52,7 @@ object BreakMachine {
         val cancelled: Boolean = false,
     )
 
-    /** A stretch the line went through in a mode that leaves something there ([ChipMode.leaves]): "resting" in a row a build before 2026-12-25 wrote. */
+    /** A stretch the line went through in a mode that leaves something there ([ChipMode.leaves]), or with every screen off: "resting" in a row a build before 2026-12-25 wrote. */
     @Serializable
     data class Rest(val startMillis: Long, val endMillis: Long, val mode: Int = ChipMode.RESTING)
 
@@ -104,6 +105,9 @@ object BreakMachine {
         /** Something at [atMillis] stops the break — an action, or ([byMode]) a mode that refuses it there: it ends there, unfinished. */
         data class Cut(val label: String, val startMillis: Long, override val atMillis: Long, val byMode: Boolean = false) : Event
 
+        /** The break is due at [atMillis] while the mode at the chip refuses it: it is pushed on, and the user is told ([SchedulerDomain.cueCrossings]). */
+        data class Due(val label: String, override val atMillis: Long) : Event
+
         /** A break the line was in ended. */
         data class Ended(val label: String, val startMillis: Long, val endMillis: Long, val conducted: Boolean = false, val byUser: Boolean = false) : Event {
             override val atMillis: Long get() = endMillis
@@ -134,8 +138,8 @@ object BreakMachine {
         val used = spans { it.kind == PeriodKinds.NO_BREAK }
         return Around(
             rests = spans { it.kind == PeriodKinds.EYES_REST || PeriodKinds.coversNoScreen(it.kind) }.let { rests -> if (used.isEmpty()) rests else rests.flatMap { without(it, used) } },
-            looking = spans { it.kind == PeriodKinds.LOOKING_AWAY },
             sleeps = spans { it.kind == PeriodKinds.SLEEP },
+            less = spans { it.kind == PeriodKinds.EYES_LESS },
         )
     }
 
@@ -258,7 +262,7 @@ object BreakMachine {
             events += out.sortedWith(compareBy({ it.atMillis }, { if (it is Event.Started) 1 else 0 }))
         }
         return state.copy(atMillis = toMillis, coming = pieces.filter { it.startMillis >= bound })
-            .let { if (toMillis > at && ChipMode.leaves(state.baseMode)) it.withRests(state.rests + Rest(at, toMillis, state.baseMode), specs) else it }
+            .let { if (toMillis > at && ChipMode.remembered(state.baseMode)) it.withRests(state.rests + Rest(at, toMillis, state.baseMode), specs) else it }
             .withLived(state.lived.orEmpty() + entered.filter { !it.byUser }.map { Lived(it.label, it.startMillis, it.endMillis) }, specs)
             .withActives(inside.filter { it.endMillis > toMillis })
     }
@@ -294,7 +298,7 @@ object BreakMachine {
     fun knowingActions(state: State, around: Around, secondsIn: (Span) -> List<Long>): State {
         val from = state.atMillis - ACTIONS_REACH_MILLIS
         val known = state.actions.mapTo(HashSet()) { it.floorDiv(1000) }
-        val said = merged(around.rests + around.looking + around.sleeps)
+        val said = merged(around.rests + around.sleeps)
             .map { Span(maxOf(it.startMillis, from), minOf(it.endMillis, state.atMillis)) }.filter { it.endMillis > it.startMillis }
             // (a second the rest begins or ends in is no point inside it)
             .flatMap { rest -> secondsIn(rest).filter { it !in known && it * 1000 >= rest.startMillis && it * 1000 + 1000 <= rest.endMillis } }
@@ -311,7 +315,7 @@ object BreakMachine {
     fun restsAt(state: State, at: Long, around: Around): Boolean =
         ChipMode.restsEyes(state.baseMode) || (activesOf(state) + state.coming).isNotEmpty() ||
             state.rests.any { ChipMode.restsEyes(it.mode) && it.startMillis <= at && at <= it.endMillis } ||
-            listOf(around.rests, around.looking, around.sleeps).any { l -> l.any { it.startMillis <= at && at < it.endMillis } }
+            listOf(around.rests, around.sleeps).any { l -> l.any { it.startMillis <= at && at < it.endMillis } }
 
     /**
      * **A "user action" at [atMillis]** (*"a point in time with a user action on a device also has "exhausting the eyes""*): the line
@@ -375,35 +379,22 @@ object BreakMachine {
     }
 
     /**
-     * PRD §15 **"Look away now"**: the app conducts a 20 s break from the line — a 20s break, so it anchors the next. Inside
-     * a 20s break already, it is that break. It is never banked: it is recorded as the conducted panel once it completes.
+     * **History read again**: the breaks behind the line are [banked], less those the user removed. A break whose end the machine knows keeps it.
      */
-    fun conduct(state: State, specs: List<Spec>, events: MutableList<Event>? = null): State {
-        val spec = specs.firstOrNull { it.label == LABEL_20S } ?: return state
-        if (activesOf(state).any { it.label == LABEL_20S }) return state
-        val a = Active(LABEL_20S, state.atMillis, state.atMillis + spec.durationMillis, conducted = true)
-        events?.add(Event.Started(a.label, a.startMillis, a.endMillis, conducted = true))
-        return state.withLived(state.lived.orEmpty() + Lived(a.label, a.startMillis, a.endMillis), specs).withActives(activesOf(state) + a)
-    }
-
-    /**
-     * **History read again**: the breaks behind the line are [banked] (and [dynamic], the 20s breaks the app conducted),
-     * less those the user removed. A break whose end the machine knows keeps it.
-     */
-    fun absorbHistory(state: State, specs: List<Spec>, banked: List<BankedBreak> = emptyList(), dynamic: List<Span> = emptyList()): State {
+    fun absorbHistory(state: State, specs: List<Spec>, banked: List<BankedBreak> = emptyList()): State {
         val byLabel = specs.associateBy { it.label }
         val own = state.lived.orEmpty()
         val known = own.mapTo(HashSet()) { it.label to it.startMillis }
         val history =
             banked.mapNotNull { b ->
-                val s = byLabel[b.label] ?: return@mapNotNull null
+                val label = labelNow(b.label)
+                val s = byLabel[label] ?: return@mapNotNull null
                 // One longer than its kind was cut by the user's actions and placed again after each: its last piece is the one that
                 // counts. One that the machine holds a piece of says nothing more.
                 if (b.startMillis > state.atMillis || b.endMillis <= b.startMillis) return@mapNotNull null
-                if (own.any { it.label == b.label && it.startMillis < b.endMillis && b.startMillis < it.endMillis }) return@mapNotNull null
-                Lived(b.label, maxOf(b.startMillis, b.endMillis - s.durationMillis), b.endMillis)
-            } +
-                dynamic.filter { it.startMillis <= state.atMillis && it.endMillis > it.startMillis }.map { Lived(LABEL_20S, it.startMillis, it.endMillis) }
+                if (own.any { it.label == label && it.startMillis < b.endMillis && b.startMillis < it.endMillis }) return@mapNotNull null
+                Lived(label, maxOf(b.startMillis, b.endMillis - s.durationMillis), b.endMillis)
+            }
         val all = (own + history.filter { (it.label to it.startMillis) !in known })
             .filterNot { b -> byLabel[b.label]?.let { removedOver(it, b.startMillis, b.endMillis) } == true }
         return state.withLived(all, specs)
@@ -439,11 +430,14 @@ object BreakMachine {
         return out
     }
 
+    /** The 15-minute breaks a build before 2026-12-27 lived were "away from screen and moving" too. */
+    private fun labelNow(label: String): String = if (label == LABEL_15MIN) LABEL_5MIN else label
+
     /** The configuration moved (a break added, removed or retimed): labels that are gone leave the state. */
     fun withSpecs(state: State, specs: List<Spec>): State {
         val labels = specs.map { it.label }.toSet()
         if ((activesOf(state) + state.coming).all { it.label in labels } && state.lived.orEmpty().all { it.label in labels }) return state
-        return state.copy(lived = state.lived?.filter { it.label in labels }, coming = state.coming.filter { it.label in labels }).withActives(activesOf(state).filter { it.label in labels })
+        return state.copy(lived = state.lived?.map { it.copy(label = labelNow(it.label)) }?.filter { it.label in labels }, coming = state.coming.filter { it.label in labels }).withActives(activesOf(state).filter { it.label in labels })
     }
 
     /** One break the machine places, or a piece of one: `[startMillis, endMillis)`. */

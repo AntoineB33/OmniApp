@@ -48,15 +48,10 @@ class RestPosePresenceWindowTest {
     )
 
     @Test
-    fun both_poses_are_published_each_under_its_own_key() {
-        // The spec's row: the account plus the scheduled time of apparition of BOTH breaks. No selection is
-        // made client-side — the server picks the longest one that was already overdue at the last beat.
+    fun the_break_is_published_under_its_own_key_and_one_of_before_is_not() {
         val breaks = listOf(pose5(), pose15())
         val dues = SchedulerEngine.restPoseDueMillisByKey(breaks, NOW, frozen = anchoredRecord(NOW, breaks))
-        assertEquals(
-            setOf(SchedulerDomain.FIVE_MIN_BREAK_KEY, SchedulerDomain.FIFTEEN_MIN_BREAK_KEY),
-            dues.keys,
-        )
+        assertEquals(setOf(SchedulerDomain.FIVE_MIN_BREAK_KEY), dues.keys)
         assertTrue(dues.values.all { it >= NOW }, "a placed start is never behind the now-line: $dues")
     }
 

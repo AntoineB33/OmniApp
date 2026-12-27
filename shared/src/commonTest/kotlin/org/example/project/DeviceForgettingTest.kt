@@ -15,7 +15,7 @@ import org.example.project.scheduler.sync.DeviceForgetting
 import org.example.project.scheduler.sync.EntityRows
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
+ * `docs/scheduler/scheduler requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
  * starting from the most useless data."* — this device's memory limit manager ([DeviceForgetting]).
  */
 class DeviceForgettingTest {

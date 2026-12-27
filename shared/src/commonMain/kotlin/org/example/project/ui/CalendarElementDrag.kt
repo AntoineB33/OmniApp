@@ -87,7 +87,7 @@ class CalendarElementDrag {
 
     /**
      * **One drag**, from its press to whatever is later said of it: what it holds, how far it went, and the history unit
-     * it made. It outlives its release, since `calendar_requirements.md` § *Drag in the calendar* comes back to it twice:
+     * it made. It outlives its release, since `calendar requirements.md` § *Drag in the calendar* comes back to it twice:
      * P rewrites it ([change]), and Ctrl pauses it and takes it up again ([pause], [resume]).
      */
     class Drag internal constructor(
@@ -144,7 +144,7 @@ class CalendarElementDrag {
     private var heldState: Held? by mutableStateOf(null)
 
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"each new position of the mouse under the hood actually removes A and
+     * `docs/scheduler/calendar requirements.md`: *"each new position of the mouse under the hood actually removes A and
      * place x where A no longer is, and places A in the new position."* **The spans each held block has stood on since
      * the press**, where it was at rest included, by [calendarDragKey]: the release leaves "x -> no A" over them outside
      * the span it is released on ([org.example.project.scheduler.state.SchedulerIntent.DragBlock]). Two positions read

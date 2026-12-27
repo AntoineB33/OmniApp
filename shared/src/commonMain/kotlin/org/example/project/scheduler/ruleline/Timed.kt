@@ -2,7 +2,7 @@ package org.example.project.scheduler.ruleline
 
 /**
  * Timed rules — a port of `C:\code\line_manager\scripts\timed.py`: the element rules of the requirements that look
- * along the line. [parseFormal] reads `docs/scheduler/default_scheduler_rules.md`, the formal syntax the
+ * along the line. [parseFormal] reads `docs/scheduler/default constraints and optimization goals.md`, the formal syntax the
  * requirements define (names, `↔`, `end of E`, `E for ≥ d`, `-∞`, `first x ≥ a for R where C`, `(if C then a else b)`,
  * ε offsets, `E from x`, `or` on a right side, `where possible`, `reserved:`, `start:`, `given:`; since 2026-12-04
  * `chip` — a name of the anchor now —, `E just before x` in a condition — E at x − ε —, `end of "K" at x` placed — no
@@ -158,7 +158,7 @@ data object MinusInf : Formula() {
     override fun toString() = "-∞"
 }
 
-/** "K" allowed (formal, `default_scheduler_rules.md`): where K could be, as it is said of "R can be chosen". */
+/** "K" allowed (formal, `default constraints and optimization goals.md`): where K could be, as it is said of "R can be chosen". */
 data class Allowed(val kind: String) : Formula() {
     override fun kinds() = listOf(kind)
 
@@ -173,7 +173,7 @@ data class Allowed(val kind: String) : Formula() {
     override fun toString() = show(this)
 }
 
-/** f ignoring [left] (formal, `default_scheduler_rules.md`): f on the line as it would be if no rule placed these elements. */
+/** f ignoring [left] (formal, `default constraints and optimization goals.md`): f on the line as it would be if no rule placed these elements. */
 data class Ignoring(val f: Formula, val left: Set<String>) : Formula() {
     override fun kinds() = f.kinds()
 
@@ -430,7 +430,7 @@ data class TimedRule(
     val label: String, val base: Formula, val windows: List<Window>, val rhs: Rhs, val text: String = "",
     /** A mode rule (R66): read only at the chip, while the mode given from outside is this one. */
     val mode: String? = null,
-    /** A rule under "in turn:" (formal, `default_scheduler_rules.md`): what its left side says of p ([base] is empty). */
+    /** A rule under "in turn:" (formal, `default constraints and optimization goals.md`): what its left side says of p ([base] is empty). */
     val turn: FCond? = null,
 ) {
     val scheduling: Boolean get() = mode == null && turn == null && (windows.isNotEmpty() || !closureRhs(rhs))
@@ -877,7 +877,7 @@ private val DURATION_LINE = Regex("""-?\s*"([^"]+)"\s*:\s*(exact|minimum)\s+dura
 private val RESTRICTION_LINE = Regex("""-?\s*"([^"]+)"\s*:\s*generated script may (?:place only via rules? \(([^)]*)\)|never place).*$""")
 
 /**
- * default_scheduler_rules.md: its duration constraints, its placement restrictions and its element rules, each
+ * default constraints and optimization goals.md: its duration constraints, its placement restrictions and its element rules, each
  * "(Rn) ..." until the next one, a blank line or a heading. A section whose heading says "(examples)" is not read.
  */
 fun parseDocument(text: String): TimedRules {
@@ -942,7 +942,7 @@ fun straightQuotes(text: String): String =
     if ('“' !in text && '„' !in text) text else QUOTED_NAME.replace(text) { m -> m.groups[1]?.let { "\"${it.value}\"" } ?: m.value }
 
 /**
- * The formal syntax of a set of rules (`docs/scheduler/scheduler_requirements.md` § *Formal syntax*): element types
+ * The formal syntax of a set of rules (`docs/scheduler/scheduler requirements.md` § *Formal syntax*): element types
  * between quotation marks, names without them ([names]: name -> formula).
  */
 private class FormalParser(
@@ -1613,7 +1613,7 @@ private val START_ITEM = Regex("""-\s*(not user edit|user edit):\s*(.+)""")
 private val START_PART = Regex(""""([^"]+)"\s+on\s+(.+)""")
 
 /**
- * A set of rules in the formal syntax (`docs/scheduler/default_scheduler_rules.md`). [tasks]: the element types
+ * A set of rules in the formal syntax (`docs/scheduler/default constraints and optimization goals.md`). [tasks]: the element types
  * the user gives as "element types"; [treeRules]: the rules the user gives as "rules", in the same syntax. The rules
  * are labelled R1, R2, ... in their order ("A ↔ B" gives two).
  */

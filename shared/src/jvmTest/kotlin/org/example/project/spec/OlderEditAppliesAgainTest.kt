@@ -12,9 +12,9 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"Where edits contradict each other, directly or through the rules, the
+ * `docs/scheduler/scheduler requirements.md`: *"Where edits contradict each other, directly or through the rules, the
  * newer one wins. An older edit gives way only where, and as long as, it contradicts newer ones: when that contradiction
- * disappears, it applies again."* With `calendar_requirements.md`: removing B places "x -> no B".
+ * disappears, it applies again."* With `calendar requirements.md`: removing B places "x -> no B".
  *
  * The case: a block of a task that refuses "no screen" (older), a "no screen" period drawn inside it (newer: the block
  * gives way there), then the period removed (its "x" is newer still, so the period gives way, and the block applies

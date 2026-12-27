@@ -97,7 +97,7 @@ class NoScreenPeriodUnifyTest {
         )
         val inner = noScreenPeriods(s).single { span(it) == (NOW + HOUR to NOW + 2 * HOUR) && it.tmBlockId != wide.id }
         s = SchedulerReducer.reduce(s, SchedulerIntent.RemoveTaskPanel(inner.id))
-        // `calendar_requirements.md`: removing B places "x -> no B" over it, the newest edit — so the wider "no screen"
+        // `calendar requirements.md`: removing B places "x -> no B" over it, the newest edit — so the wider "no screen"
         // stands only where x is not (it is whole underneath, and so is B, which *"it actually doesn't remove"*).
         assertEquals(listOf(NOW to NOW + HOUR, NOW + 2 * HOUR to NOW + 4 * HOUR), noScreenPeriods(s).map(::span))
         val x = s.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }

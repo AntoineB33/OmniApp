@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /**
- * `docs/scheduler/scheduler_requirements.md` R79: *"If the generator is called to run again while it is already running,
+ * `docs/scheduler/scheduler requirements.md` R79: *"If the generator is called to run again while it is already running,
  * the previous run is cancelled and the new one starts."*
  *
  * A run of the generator is the engine's `progressivePlan` job. Every function that launches one cancels the run in

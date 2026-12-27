@@ -90,7 +90,8 @@ class ScheduleHorizonTest {
         // (now + 168h) whatever horizon it was itself filling, so a one-day fill still carried a week of
         // break panels — and a far-week DISPLAY fill stopped its breaks dead at 168h.
         val breaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS
-        val s = SchedulerState.empty().copy(screenBreaks = breaks)
+        // (a break is for work at a screen: an account with none has none)
+        val s = SchedulerState.empty().let { SchedulerReducer.reduce(it, SchedulerIntent.SetCellTitle(it.lists[it.rootListId]!!.cellIds[0], "Work")) }.copy(screenBreaks = breaks)
         val horizon = NOW + DAY
 
         val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = horizon, frozenBreaks = anchoredRecord(NOW)).filter { it.screenBreak }

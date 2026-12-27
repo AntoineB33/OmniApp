@@ -16,7 +16,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 
 /**
- * **Does the calendar on a real account obey `docs/scheduler/default_scheduler_rules_english.md`?** — the line the app draws
+ * **Does the calendar on a real account obey `docs/scheduler/default constraints and optimization goals.md`?** — the line the app draws
  * ahead of now ([DrawnLine]) on a COPY of a real database, judged by [EyesRulesOracle].
  *
  * Opt-in: nothing unless `omniapp.specCheckDir` names the directory holding the copy, which `./gradlew :shared:specCheck`
@@ -69,11 +69,11 @@ class DefaultRulesOnRealAccountTest {
         val violations = line.check()
         println(
             "default rules on ${File(dir, "scheduler-state.db").length() / 1_000_000} MB account, next $hours h " +
-                "(${line.breaks20.size} 20s, ${line.breaks5.size} 5min, ${line.breaks15.size} 15min breaks, ${line.sleeps.size} sleeps, ${line.tasks.size} task runs):\n" +
+                "(${line.breaks5.size} breaks, ${line.sleeps.size} sleeps, ${line.tasks.size} task runs):\n" +
                 line.report(violations),
         )
         violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
-        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
+        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default constraints and optimization goals.md (printed above)")
     }
 
     companion object {

@@ -17,7 +17,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
+ * `docs/scheduler/scheduler requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
  * starting from the most useless data."* — and `server-quota.md`: *"A device's own limit forgets on its own side the
  * same way."* Through the real view model, sync engine and client against `FakeSupabase`: a device past 90 % of its
  * own limit forgets its old history, sends no deletion of it, and a later full read does not bring it back.

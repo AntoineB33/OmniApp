@@ -29,7 +29,7 @@ import org.example.project.scheduler.sync.SnapshotMerge
 import org.example.project.time.AppClock
 
 /**
- * A block the user made repeat is an edit as any other: `docs/scheduler/scheduler_requirements.md`, *"The line is computed from all
+ * A block the user made repeat is an edit as any other: `docs/scheduler/scheduler requirements.md`, *"The line is computed from all
  * the user's edits, kept in the order they were made … Where edits contradict each other … the newer one wins. An older edit gives
  * way only where, and as long as, it contradicts newer ones: when that contradiction disappears, it applies again."* — at each of
  * its occurrences. And the user, 2026-10-10: *"Deleting an occurrence should create an 'exception' … for that specific instance,

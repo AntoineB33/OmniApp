@@ -76,7 +76,7 @@ class RowSyncTest {
     }
 
     /**
-     * ADR 0018 stage 6, `scheduler_requirements.md`: *"Where edits contradict each other … the newer one wins."* The
+     * ADR 0018 stage 6, `scheduler requirements.md`: *"Where edits contradict each other … the newer one wins."* The
      * phone renames the alarm AFTER the desk did, but syncs last: its rename is kept, on both devices — where "the
      * remote wins" kept the desk's.
      */
@@ -205,7 +205,7 @@ class RowSyncTest {
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits … the newer one wins"*, of two
+     * `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits … the newer one wins"*, of two
      * devices that sync in the same instant too: neither writes over rows it has not read ([FakeSupabase.refusesUnseenRows]).
      */
     @Test

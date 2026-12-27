@@ -20,7 +20,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"The rules generator must be able to resume its run after a program
+ * `docs/scheduler/scheduler requirements.md`: *"The rules generator must be able to resume its run after a program
  * sleep."* With *"A generated script must never change the left side of the chip"* and *"If the program gets
  * interrupted, this pace can be adjusted."*
  *

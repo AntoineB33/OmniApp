@@ -59,7 +59,7 @@ class ScoreModel(
      */
     val minimumTierOffset: Int = 0,
     /**
-     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: the **presence ratio target
+     * `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: the **presence ratio target
      * evolution** — the priorities along the timeline, when they change over it (null: [tasks]' own everywhere). Each
      * piece's target is read from the priorities where it lies, so criterion 1 matches every window against the target
      * integrated over it ([integrateWindows]).
@@ -172,7 +172,7 @@ class ScoreModel(
     private val qMost = DoubleArray(qCount)
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
+     * `docs/scheduler/scheduler requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
      * quantity [k] can have: what was served, its own pre-placed blocks, and every piece ahead where one of its tasks
      * may run (not barred by a period, not another task's block) — wall time past the model's end.
      */
@@ -1203,7 +1203,7 @@ class ScoreModel(
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: **"the presence ratio
+     * `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: **"the presence ratio
      * targets are matched as much as possible in any windows"** — criterion 1, as of 2026-12-19.
      *
      * `e_i(t)` is task `i`'s service minus its target since the windows began ([ScoreCursor.windowsU]: the schedule's own
@@ -1469,7 +1469,7 @@ class ScoreCursor(
      */
     val tiers: DoubleArray = DoubleArray(0),
     /**
-     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: where the windows the
+     * `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: where the windows the
      * presence ratios are matched in begin, on the schedulable clock. A schedule made from scratch has no window before
      * its start ([ScoreModel.cursor]); not finite, they begin at [originU].
      */
@@ -1484,7 +1484,7 @@ class ScoreCursor(
 }
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"goals: G₁ ≫ G₂ means G₂ is only a tie-breaker of G₁, each goal being
+ * `docs/scheduler/scheduler requirements.md`: *"goals: G₁ ≫ G₂ means G₂ is only a tie-breaker of G₁, each goal being
  * reached as much as possible."* A score is its tiers, the first the most important ([ScoreModel.scoreOf]); two are
  * compared tier by tier, a tier deciding only where every tier before it ties (`docs/scheduler_score.md` § *Ties*: within
  * [ScheduleOptimizer.TIE] relative, or [ABS_TIE] absolute — the rounding of an integral is no difference).

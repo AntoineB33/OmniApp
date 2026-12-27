@@ -7,7 +7,7 @@ import org.example.project.scheduler.state.SchedulerState
 /**
  * User 2026-12-09 (*"The user can customize as much as they want the optimization goals and the constraints of the
  * scheduler"*): **the goals of the user's rules** — a `goals:` line in the spec's own syntax
- * (`docs/scheduler/scheduler_requirements.md`: *"goals: G₁ ≫ G₂"*, *"(G₁, G₂)"*, *"minimize E"*), which replaces the
+ * (`docs/scheduler/scheduler requirements.md`: *"goals: G₁ ≫ G₂"*, *"(G₁, G₂)"*, *"minimize E"*), which replaces the
  * default set's `goals: minimize "inactivity" ≫ (PresenceRatios, MinimumTimes)`:
  *
  *     goals: minimize "inactivity" ≫ minimize "Gym" ≫ (PresenceRatios, MinimumTimes)

@@ -63,14 +63,14 @@ class SchedulerSleepTest {
 
     @Test
     fun sleep_panels_are_nightly_windows_ending_at_wake() {
-        // Default: wake 07:30, 8h30 in bed → each window is [23:00, 07:30].
+        // Default: wake 06:50, 8h in bed → each window is [22:50, 06:50].
         val now = utc(2024, 1, 1, 10, 0)
         val panels = SchedulerDomain.sleepPanels(SchedulerDomain.DEFAULT_SLEEP, now, now + 3L * 24 * HOUR_MS, tz)
-        // The just-ended window (07:30 today) is in the past, so the first one starts tonight at 23:00.
-        assertEquals(utc(2024, 1, 1, 23, 0), panels.minByOrNull { it.startEpochMillis }!!.startEpochMillis)
+        // The just-ended window (06:50 today) is in the past, so the first one starts tonight at 22:50.
+        assertEquals(utc(2024, 1, 1, 22, 50), panels.minByOrNull { it.startEpochMillis }!!.startEpochMillis)
         panels.forEach {
             assertTrue(it.sleep && it.taskId == null && it.title == "Sleep")
-            assertEquals(510L * MIN, it.endEpochMillis - it.startEpochMillis) // 8h30
+            assertEquals(480L * MIN, it.endEpochMillis - it.startEpochMillis)
         }
         // null schedule ⇒ no windows.
         assertTrue(SchedulerDomain.sleepPanels(null, now, now + HOUR_MS, tz).isEmpty())
@@ -159,10 +159,10 @@ class SchedulerSleepTest {
 
     @Test
     fun a_sleep_window_breaks_the_display_merge_even_when_screen_break_gaps_are_bridged() {
-        // Two same-task panels straddling tonight's [23:00, 07:30] sleep window.
+        // Two same-task panels straddling tonight's [22:50, 06:50] sleep window.
         val taskId = TaskId("t")
-        val a = TaskPanel("a", taskId, "Solo", utc(2024, 1, 1, 20, 0), utc(2024, 1, 1, 23, 0), auto = true)
-        val b = TaskPanel("b", taskId, "Solo", utc(2024, 1, 2, 7, 30), utc(2024, 1, 2, 9, 0), auto = true)
+        val a = TaskPanel("a", taskId, "Solo", utc(2024, 1, 1, 20, 0), utc(2024, 1, 1, 22, 50), auto = true)
+        val b = TaskPanel("b", taskId, "Solo", utc(2024, 1, 2, 6, 50), utc(2024, 1, 2, 9, 0), auto = true)
         val sleep = SchedulerDomain.sleepRegions(SchedulerDomain.DEFAULT_SLEEP, utc(2024, 1, 1, 20, 0), utc(2024, 1, 2, 9, 0), tz)
         // The sleep window in the gap keeps them as two display blocks despite gap-bridging.
         assertEquals(2, SchedulerDomain.groupSameTaskPanelsForDisplay(listOf(a, b), bridgeGaps = true, sleepRegions = sleep).size)

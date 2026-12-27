@@ -24,7 +24,7 @@ import org.example.project.ui.percentOf
 import org.example.project.ui.blockPercentText
 import org.example.project.ui.weightHandles
 
-/** `docs/scheduler/calendar_requirements.md` § *width sharing*. */
+/** `docs/scheduler/calendar requirements.md` § *width sharing*. */
 class WidthSharingTest {
     private val HOUR = 3_600_000L
 

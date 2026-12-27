@@ -8,6 +8,25 @@ Newest first within each section.
 
 ---
 
+### One screen break, on two goals; new elements, constraints and modes — 2026-12-27
+
+The user's rewritten `docs/scheduler/` and `docs/general/` (HEAD 8da3ae61).
+- **The 20s and 15min breaks and their cues are gone.** One break, "away from screen and moving", 5 minutes, placed by the two *"Screen
+  breaks"* goals (`EyeBreaks`): once an hour after intensive screen tasks, twice after less intensive ones. "Look away now" is kept, and
+  bars nothing.
+- **Elements**: "relaxing without screen" (was the hour before bed), the category "less intensive screen tasks" (the user makes it).
+  "Sleep" is 22:50–06:50 by default, and refuses every task; neither it nor the hour before it brings "no screen" any more.
+- **Modes**: "intensive screen tasks when screen on" (on by default: a break due waits ahead of the chip while a screen is on), "reading a
+  book", "less intensive screen tasks when screen on", "less intensive screen tasks", "inactivity". A switch of an older one is dropped.
+- **What was planned while every screen was off stays recorded.**
+- **The now-line eats a block its mode refuses** as it goes; what is left ahead is drawn, and dragged as the block (`ModesOverBlocks.asSeen`).
+- `"sleep" → "<task>"` is refused in the user's rules. The former names of the elements are read as the new ones.
+- `docs/general/`: a file lists the files associated with it; the category tree has the user's order (`Config.categoryOrder`), its search
+  is bounded by q, and a row can open its sub-list in a pop-up window (`Config.expandInPopup`).
+- `FormalDefaultRulesTest` went with the formal document it ran.
+- Storage: no migration of SQLite or Supabase. A payload from before is healed on decode (`PersistedPeriodCombinations.awayFromScreen`,
+  `ModeSwitchesSerializer`). The client apps need a rebuild.
+
 ### The user's own mode rules win over their blocks — 2026-12-26
 
 *"Mode rules win over user edits"* (`scheduler_requirements.md`), for the rules the user writes and for how a refused break is drawn.

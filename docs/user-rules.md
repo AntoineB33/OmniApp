@@ -2,17 +2,18 @@
 
 User 2026-12-09: *"The user can customize as much as they want the optimization goals and the constraints of the
 scheduler (both schedulers)."* The user's rules (the **Rules** app setting, the Calendar's **Rules** action, the
-`MenuControl.UserRules` field) are written in the syntax of `docs/scheduler/scheduler_requirements.md` and run on the
+`MenuControl.UserRules` field) are written in the syntax of `docs/scheduler/scheduler requirements.md` and run on the
 formal engine (`ruleline/Timed.kt`, `domain/UserRules.kt`). This file lists what the app reads there that the spec's
 syntax does not say. It is the app's interpretation, not the spec: `docs/scheduler/` belongs to the user.
 
 ## Elements
 
 - A task's title: every task of that title.
-- A kind of restrictive period, by the spec's name (`"20s break"`, `"no screen"`…).
+- A kind of restrictive period, by the spec's name (`"away from screen and moving"`, `"relaxing without screen"`, `"no screen"`, `"sleep"`…). A rule
+  written with a name of before 2026-12-27 is read with the one of now: `"5min break"` and `"15min break"`, `"1h before bed"`.
 - **A category of tasks** (2026-12-09): its name is the "or" of the tasks carrying it, as `given: N, element types`
   says of a set. Where a rule places it, a task of it is laid, the leaves first (only a leaf is laid).
-- **A task with tasks under it** is where one of them is (`docs/general/default behaviors.md`: a parent needs one of its
+- **A task with tasks under it** is where one of them is (`docs/general/defaults.md`: a parent needs one of its
   children, a child one of its parents). A rule reads it there, and what it asks of it is asked of them.
 - `"exhausting the eyes"` is where no "no screen" is: `"A" → "exhausting the eyes"` is `"A" → no "no screen"`.
 - **`"computer"` and `"phone"` cannot be read** by these rules: which device it is, the app tells no rule of yours. Refused, with
@@ -23,16 +24,15 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 
 - `[l − 1h, l]`, `[−1h, 0] at l` and `on [l − 1h, l]` are one thing; `where possible` and `where it is possible` too.
 - `("A" or "B") on [l, r]` is `"A" on [l, r] or "B" on [l, r]`, and `"exhausting the eyes" on […]` is `no "no screen" on […]`.
-- `docs/scheduler/default_scheduler_rules.md` is written with three words more — `allowed`, `ignoring`, `in turn:` — defined at its
-  head. They are the default rules' alone: one of these rules saying one is refused.
+- `allowed`, `ignoring` and `in turn:` are the engine's own words: a rule saying one is refused.
 
-## Modes (2026-12-25)
+## Modes (2026-12-27)
 
-    - mode "no break" → "Work"
+    - mode "reading a book" → "Work"
     - mode 1 and mode "inactivity" → no "Work" or "Walk"
 
-- A rule beginning with a mode is about the now-line alone. The modes: the five switches by their names (`"no break"`, `"not
-  resting when unlocked"`, `"looking 20 feet away when locked"`, `"resting when locked"`, `"inactivity"`), `1` — a device of the
+- A rule beginning with a mode is about the now-line alone. The modes: the five switches by their names (`"intensive screen tasks
+  when screen on"`, `"reading a book"`, `"less intensive screen tasks when screen on"`, `"less intensive screen tasks"`, `"inactivity"`), `1` — a device of the
   account is unlocked — and `"rest"` — none is.
 - Several can be on at once, and each asks what it asks. Where two of them ask what cannot both be, the one switched on last has
   it, rule by rule.
@@ -46,17 +46,18 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 - **A break is on the line too.** A rule may read one, keep one out or place one. One that empties the time before the very break
   it reads has a plan that holds: that break's own time is then left without a task needing the screen.
 - **What a rule demands keeps the breaks and the hour before bed out, as a block of yours does**: with `"gym" → "Read"`, no break is
-  in the gym where Read needs the eyes. What it demands because of a run of the plan does not: that run draws back instead
-  (`docs/scheduler/consequences.md`: what is proposed for the goals is ignored when a break is placed).
+  in the gym where Read needs the eyes. What it demands because of a run of the plan does not: that run draws back instead:
+  what is proposed for the goals is ignored when a break is placed.
 - **A break is a pause** in a run, and in what a rule asks after a run of the plan: with `"Read" → "Write" on [r, r + 30min]`, the
-  20s breaks stay inside those 30 minutes. By the letter such a plan is invalid, but Read could then never be planned.
+  breaks stay inside those 30 minutes. By the letter such a plan is invalid, but Read could then never be planned.
 - **What a break itself asks for** (`"5min break" → "Read" on [l − 10min, l]`): where an earlier break, a night, the hour before one
   or the now-line keeps it out, the break begins later; the hour before bed likewise.
-- **A task that needs the eyes is never asked for where they rest**: `"5min break" → "Read"`, `"no screen" → "Read"`, `"1h before bed" →
-  "Read"`, `"sleep" → "Read"` are refused with the reason. One that needs no screen may be asked for there, in a night too.
+- **A task that needs the eyes is never asked for where they rest**: `"away from screen and moving" → "Read"`, `"no screen" → "Read"` are
+  refused with the reason. One that needs no screen may be asked for there. `"sleep" → "Read"` is refused whatever the task (*"sleep" → no
+  task*); `"relaxing without screen" → "Read"` is not: refusing that hour is a task's own default, which a rule may override.
 - **An "or" no goal settles** takes what the plan already holds, and else its leftmost operand that can be there.
-- **A task whose rule would leave time to nobody** is laid only where that time is nobody's anyway. A night stays: a rule can put a
-  task that needs no screen in it, and none takes a piece of it.
+- **A task whose rule would leave time to nobody** is laid only where that time is nobody's anyway. A night stays: no
+  rule takes a piece of it.
 - **What was lived stays**: a change of the rules does not rewrite it.
 - **An occurrence of a block that repeats only stands**: a rule read at a distance keeps other blocks away from it, and never
   takes a piece of it.
@@ -143,9 +144,8 @@ Tuesday at 08:00, cut:
     // What is under one "if" is done from top to bottom: a task put where another one is takes its place.
 
     if the chip is at or after 08:00, then
-      put "20s break" on (08:20, 08:20:20] U (08:40:20, 08:40:40] U …;
+      put "away from screen and moving" on (09:00, 09:05] U (10:05, 10:10] U …;
       put "5min break" on (09:00, 09:05] U (11:15, 11:20] U …;
-      put "15min break" on (10:00, 10:15] U (12:15, 12:30] U …;
       put "1h before bed" on (22:30, 23:30];
       put "Read" on (08:00, 08:20] U (08:20:20, 08:40:20] U (08:40:40, 08:45:40];
       put "Walk" on (08:45:40, 09:00] U (09:05, 09:25] U (09:25:20, 09:36];

@@ -25,7 +25,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"For the rules generator however, when a new generated script is
+ * `docs/scheduler/scheduler requirements.md`: *"For the rules generator however, when a new generated script is
  * published, it is applied and doesn't revert the display. When the rules generator starts, it takes a snapshot of the
  * current state of the line and the chip's position, and uses it to compute the generated script."*
  * (`docs/invariants/scheduler.md` § *The run's snapshot*.)

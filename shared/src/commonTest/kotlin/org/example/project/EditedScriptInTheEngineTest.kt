@@ -18,6 +18,8 @@ import org.example.project.scheduler.domain.BankedBreak
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.GeneratedScript
+import org.example.project.scheduler.domain.LineMode
+import org.example.project.scheduler.domain.LineModes
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.ScriptInWords
 import org.example.project.scheduler.engine.SchedulerEngine
@@ -35,7 +37,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"The generated script is changed only when the generator finds a new one or
+ * `docs/scheduler/scheduler requirements.md`: *"The generated script is changed only when the generator finds a new one or
  * the user edits it"* and *"Edits from the user (including mode switches) win over what is on the line"* — the script the
  * user edited, in the running engine: what they wrote in it is done when its trigger is met, and a run that started before
  * the edit puts nothing over it.
@@ -70,7 +72,7 @@ class EditedScriptInTheEngineTest {
     }
 
     private fun account(): SchedulerState {
-        var s = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        var s = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, modeSwitches = LineModes.switched(emptyList(), LineMode.IntensiveWhenScreenOn, false, 0L))
         for ((i, title) in listOf("Read", "Write", "Walk").withIndex()) {
             s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[i], title))
         }

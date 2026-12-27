@@ -126,7 +126,7 @@ class DeviceDataTest {
         assertEquals(payload(both), payload(DeviceData.into(both, payload(guest), "guest-1", fresh())), "added twice, there once")
     }
 
-    /** `scheduler_requirements.md`: *"Where edits contradict each other … the newer one wins"* — and the older one is there under it. */
+    /** `scheduler requirements.md`: *"Where edits contradict each other … the newer one wins"* — and the older one is there under it. */
     @Test
     fun a_block_of_each_at_one_place_leaves_the_newer_on_the_line() {
         var at = t0 - 86_400_000L

@@ -8,7 +8,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
+ * `docs/scheduler/scheduler requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
  * starting from the most useless data."* — **this device's own memory limit manager**, the device half of
  * `server-quota.md` § *Near the limit, the server forgets* (*"A device's own limit forgets on its own side the same
  * way"*).

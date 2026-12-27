@@ -236,7 +236,7 @@ internal object ScheduleFill {
      * What a fill returns: the placements, the repeating part of the rules when they repeat, what the extra passes
      * did ([report]) and the score of the continuation that was searched ([cost], null when nothing was searched).
      * [idle] is the schedulable time between the start and the horizon the rules leave to NOBODY — a decision like a
-     * placement (`docs/scheduler/scheduler_requirements.md` requires no task anywhere), told apart from a stretch nobody may
+     * placement (`docs/scheduler/scheduler requirements.md` requires no task anywhere), told apart from a stretch nobody may
      * run in, which is not on the schedulable clock at all.
      */
     class Result(
@@ -286,7 +286,7 @@ internal object ScheduleFill {
         observeInput?.invoke(input)
         val states = input.ruleStates?.let(::readOncePerInstant) ?: return runSegment(input)
         if (input.unrollOnly) return runSegment(input.copy(ruleState = states.at(input.startMillis)))
-        // `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: the targets are matched in
+        // `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: the targets are matched in
         // every window, a window's target being the presence ratio target evolution integrated over it. So the rule states
         // along the timeline are ONE evolution of the score's targets, and the fill is one search under it — not a walk
         // deciding each stretch under the state at its own instant, which no window reads.
@@ -498,7 +498,7 @@ internal object ScheduleFill {
         )
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
+     * `docs/scheduler/scheduler requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
      * each of [input]'s quantities can have, read off the model the search itself builds ([ScoreModel.quantityMost]) —
      * the same periods, blocks and history, so what is refused is exactly what the plan could not give.
      */
@@ -839,7 +839,7 @@ internal object ScheduleFill {
         { c, until -> ScheduleOptimizer(scratch).windowPlan(c, until) }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: *"If the past already has
+     * `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: *"If the past already has
      * tasks, we take the result without taking them into account, decide a window [x, inf) of it from the past tasks
      * and place it at the now line."*
      *

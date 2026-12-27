@@ -36,7 +36,7 @@ import org.example.project.ui.stickOffset
 import org.example.project.ui.withImplied
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *drag in the calendar* (user 2026-12-20): a press drags what it is on; an
+ * `docs/scheduler/calendar requirements.md` § *drag in the calendar* (user 2026-12-20): a press drags what it is on; an
  * ambiguity opens P with every edit it could mean, sorted, grouped, the ones a press a little elsewhere would be on below;
  * a bound among blocks is no ambiguity; what one checked edit cannot go without is checked with it.
  */
@@ -114,7 +114,7 @@ class CalendarDragChoiceTest {
         val found = dragEditsAt(100f, 1003f, listOf(panel(work), period(sameStart)), emptyList(), nearPx = 16f)
         val choice = chooseDrag(found)
         assertIs<DragChoice.Ambiguous>(choice)
-        // docs/scheduler/calendar_requirements.md: "There can be several kinds of editing in P" — a group per kind.
+        // docs/scheduler/calendar requirements.md: "There can be several kinds of editing in P" — a group per kind.
         assertEquals(listOf(DragEditKind.Top, DragEditKind.Block), dragEditGroups(choice.exact).map { it.kind }, "the bounds before the blocks")
         dragEditGroups(choice.exact).forEach { g -> assertTrue(g.edits.size == 2 && g.edits.all { it.kind == g.kind }) }
         // Near: the period's top a little above the press; the panel's bottom is too far to be listed.

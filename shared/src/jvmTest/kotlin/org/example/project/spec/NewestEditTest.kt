@@ -23,7 +23,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept in the order they were
+ * `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits, kept in the order they were
  * made … Where edits contradict each other, directly or through the rules, the newer one wins. An older edit gives way only
  * where, and as long as, it contradicts newer ones: when that contradiction disappears, it applies again."* — asked of the
  * edits that restate a block already there: moved, an edge dragged, given a percentage or another kind, alone or drawn as one
@@ -244,7 +244,7 @@ class NewestEditTest {
         assertEquals(listOf(10L to 12L), over.on("Write"))
     }
 
-    /** `docs/scheduler/calendar_requirements.md` § *Width sharing*: *"When there is task A and task B with p_b + p_a ≤ 1, then they both share the width"*. */
+    /** `docs/scheduler/calendar requirements.md` § *Width sharing*: *"When there is task A and task B with p_b + p_a ≤ 1, then they both share the width"*. */
     @Test
     fun blocks_whose_percentages_fit_share_the_width() {
         for ((read, write) in listOf(0.6 to 0.4, 0.8 to 0.2, 0.3 to 0.3)) {

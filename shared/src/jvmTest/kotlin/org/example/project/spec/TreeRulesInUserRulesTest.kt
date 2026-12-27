@@ -24,7 +24,7 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * The rules the user writes, held with the constraints of the task trees and with the default rules, on the calendar
- * (`docs/scheduler/scheduler_requirements.md`: the rules hold all at once; `docs/general/default behaviors.md`: a parent goes with one of its
+ * (`docs/scheduler/scheduler requirements.md`: the rules hold all at once; `docs/general/default behaviors.md`: a parent goes with one of its
  * children, siblings do not overlap). One account: Work{Read, Write} and Rest, all of them needing the eyes, a "gym" from 11:00 to 12:00, the
  * chip at 9:00. Minutes are from the chip.
  */
@@ -219,11 +219,11 @@ class TreeRulesInUserRulesTest {
 
     @Test
     fun the_hour_before_bed_gives_way_to_a_rule() {
-        val late = account().period("gym", 13 * 60 + 15, 13 * 60 + 45) // 22:15 – 22:45, the night at 23:00
+        val late = account().period("gym", 13 * 60 + 5, 13 * 60 + 35) // 22:05 – 22:35, the night at 22:50
         fun bed(s: SchedulerState) = SchedulerDomain.beforeBedPanels(s, now, now + day, TimeZone.UTC).filter { it.startEpochMillis < now + 15 * hour }.map { (it.startEpochMillis - now) / min to (it.endEpochMillis - now) / min }
-        assertEquals(listOf(780L to 840L), bed(late))
-        assertEquals(listOf(780L to 795L, 825L to 840L), bed(late.ruled("- \"gym\" → \"Read\"")))
-        assertEquals(listOf(780L to 795L, 825L to 840L), bed(late.ruled("- \"gym\" → no \"no screen\"")))
+        assertEquals(listOf(770L to 830L), bed(late))
+        assertEquals(listOf(770L to 785L, 815L to 830L), bed(late.ruled("- \"gym\" → \"Read\"")))
+        assertEquals(listOf(770L to 785L, 815L to 830L), bed(late.ruled("- \"gym\" → no \"relaxing without screen\"")))
         assertEquals(emptyList(), bed(late.ruled("- \"sleep\" → no \"1h before bed\" on [l - 1h, l]")))
     }
 
@@ -247,30 +247,34 @@ class TreeRulesInUserRulesTest {
         }
     }
 
-    // --- what cannot be is refused, with the reason (`scheduler_requirements.md`: a set of rules that is impossible to satisfy is refused)
+    // --- what cannot be is refused, with the reason (`scheduler requirements.md`: a set of rules that is impossible to satisfy is refused)
 
     @Test
     fun a_rule_that_could_never_hold_is_refused_with_its_reason() {
         val s = account()
         for (rule in listOf(
             "- \"5min break\" → \"Read\"", "- \"15min break\" → \"Read\"", "- \"20s break\" → \"Read\"", "- \"no screen\" → \"Read\"", "- \"5min break\" → \"Read\" on [l, r]",
-            "- \"5min break\" → no \"5min break\"", "- \"5min break\" → no \"looking 20 feet away\"", "- \"1h before bed\" → \"Read\"", "- \"sleep\" → \"Read\"",
+            "- \"5min break\" → no \"5min break\"", "- \"5min break\" → no \"no screen\"", "- \"sleep\" → \"Read\"",
         )) {
             val refused = s.on(SchedulerIntent.SetUserRules(rule))
             val told = assertNotNull(refused.categoryRuleError, "$rule is accepted")
             assertTrue("could be nowhere" in told, told)
             assertEquals("", refused.userRules, "a refused rule is not kept")
         }
+        // (*"task T → no "relaxing without screen""* is a default of the task, which a rule of the user's wins over)
+        assertEquals(null, s.on(SchedulerIntent.SetUserRules("- \"1h before bed\" → \"Read\"")).categoryRuleError)
         assertTrue("needs the eyes" in s.on(SchedulerIntent.SetUserRules("- \"5min break\" → \"Read\"")).categoryRuleError!!)
     }
 
     @Test
-    fun a_task_that_needs_no_screen_may_be_asked_for_in_a_break_or_a_night() {
+    fun a_task_that_needs_no_screen_may_be_asked_for_in_a_break_or_before_bed_and_none_in_a_night() {
         val s = account().offScreen("Rest")
-        for (rule in listOf("- \"5min break\" → \"Rest\"", "- \"15min break\" → \"Rest\"", "- \"1h before bed\" → \"Rest\"", "- \"sleep\" → \"Rest\"", "- \"5min break\" → \"Read\" on [r, r + 30min]", "- \"5min break\" → \"Read\" on [l - 10min, l]")) s.ruled(rule)
-        val p = s.ruled("- \"15min break\" → \"Rest\"").planned()
-        val breaks = p.panels.filter { it.screenBreak && it.restrictiveKind == PeriodKinds.BREAK_15MIN && it.endEpochMillis < at(600) }
-        for (b in breaks) assertAllAlong(15.0, p.minutesOf("Rest", ((b.startEpochMillis - now) / min).toInt(), ((b.startEpochMillis - now) / min).toInt() + 15).let { if (it > 14.0) 15.0 else it }, "Rest in the 15min break")
+        for (rule in listOf("- \"5min break\" → \"Rest\"", "- \"15min break\" → \"Rest\"", "- \"1h before bed\" → \"Rest\"", "- \"5min break\" → \"Read\" on [r, r + 30min]", "- \"5min break\" → \"Read\" on [l - 10min, l]")) s.ruled(rule)
+        assertNotNull(s.on(SchedulerIntent.SetUserRules("- \"sleep\" → \"Rest\"")).categoryRuleError, "\"sleep\" → no task")
+        val p = s.ruled("- \"5min break\" → \"Rest\"").planned()
+        val breaks = p.panels.filter { it.screenBreak && it.endEpochMillis < at(600) }
+        assertTrue(breaks.isNotEmpty())
+        for (b in breaks) ((b.startEpochMillis - now) / min).toInt().let { m -> assertTrue(p.minutesOf("Rest", m, m + 5) > 4.0, "Rest in the break at $m") }
     }
 
     @Test

@@ -33,31 +33,31 @@ class SleepScheduleEditTest {
     @Test
     fun the_three_times_are_one_night_and_stating_any_of_them_moves_the_whole_night() {
         fun times(s: SleepSchedule) = SchedulerDomain.NightTime.entries.map { SchedulerDomain.nightTimeMinutes(s, it) }
-        assertEquals(listOf(7 * 60 + 30, 23 * 60, 22 * 60), times(sleep))
+        assertEquals(listOf(6 * 60 + 50, 22 * 60 + 50, 21 * 60 + 50), times(sleep), "10:50pm - 6:50am")
         // Whichever time is stated, the night moves whole: neither length changes.
         val moves = listOf(
             SchedulerDomain.withNightTime(sleep, SchedulerDomain.NightTime.WakeUp, 8 * 60 + 15),
-            SchedulerDomain.withNightTime(sleep, SchedulerDomain.NightTime.GoToBed, 23 * 60 + 45),
-            SchedulerDomain.withNightTime(sleep, SchedulerDomain.NightTime.StopScreens, 22 * 60 + 45),
+            SchedulerDomain.withNightTime(sleep, SchedulerDomain.NightTime.GoToBed, 15),
+            SchedulerDomain.withNightTime(sleep, SchedulerDomain.NightTime.StopScreens, 23 * 60 + 15),
         )
         for (moved in moves) {
-            assertEquals(listOf(8 * 60 + 15, 23 * 60 + 45, 22 * 60 + 45), times(moved), "$moved")
+            assertEquals(listOf(8 * 60 + 15, 15, 23 * 60 + 15), times(moved), "$moved")
             assertEquals(sleep.sleepDurationMinutes, moved.sleepDurationMinutes)
             assertEquals(sleep.beforeBedMinutes, moved.beforeBedMinutes)
             assertEquals(sleep.goalWakeMinutes, moved.goalWakeMinutes, "the goal is its own statement")
         }
-        // The goal is said as the same time of the night: "goal stop screens time" 21:00 is a goal wake time of 06:30.
-        assertEquals(22 * 60, SchedulerDomain.goalNightTimeMinutes(sleep, SchedulerDomain.NightTime.StopScreens))
+        // The goal is said as the same time of the night: "goal stop screens time" 21:00 is a goal wake time of 06:00.
+        assertEquals(21 * 60 + 50, SchedulerDomain.goalNightTimeMinutes(sleep, SchedulerDomain.NightTime.StopScreens))
         val goal = SchedulerDomain.withGoalNightTime(sleep, SchedulerDomain.NightTime.StopScreens, 21 * 60)
-        assertEquals(6 * 60 + 30, goal.goalWakeMinutes)
+        assertEquals(6 * 60, goal.goalWakeMinutes)
         assertEquals(21 * 60, SchedulerDomain.goalNightTimeMinutes(goal, SchedulerDomain.NightTime.StopScreens))
         assertEquals(22 * 60, SchedulerDomain.goalNightTimeMinutes(goal, SchedulerDomain.NightTime.GoToBed))
         assertEquals(sleep.wakeMinutes, goal.wakeMinutes)
         // A longer period before bed moves the time screens stop, and nothing else.
         val longer = sleep.copy(beforeBedMinutes = 105)
-        assertEquals(listOf(7 * 60 + 30, 23 * 60, 21 * 60 + 15), times(longer))
-        // Round the clock: bed at 00:15 is a wake at 08:45.
-        assertEquals(8 * 60 + 45, SchedulerDomain.withNightTime(sleep, SchedulerDomain.NightTime.GoToBed, 15).wakeMinutes)
+        assertEquals(listOf(6 * 60 + 50, 22 * 60 + 50, 21 * 60 + 5), times(longer))
+        // Round the clock: bed at 00:15 is a wake at 08:15.
+        assertEquals(8 * 60 + 15, SchedulerDomain.withNightTime(sleep, SchedulerDomain.NightTime.GoToBed, 15).wakeMinutes)
     }
 
     /**
@@ -130,8 +130,8 @@ class SleepScheduleEditTest {
         val nights = SchedulerDomain.sleepPanels(sleep, from, to, tz).map { it.startEpochMillis }.toSet()
         val periods = SchedulerDomain.beforeBedPanels(sleep.copy(beforeBedMinutes = 105), from, to, tz)
         assertTrue(periods.isNotEmpty() && periods.all { it.endEpochMillis in nights })
-        assertEquals("No screen before bed", periods.first().title)
-        assertEquals("No screen before bed", PeriodKinds.periodTitle(PeriodKinds.BEFORE_BED))
+        assertEquals("Relaxing without screen", periods.first().title)
+        assertEquals("Relaxing without screen", PeriodKinds.periodTitle(PeriodKinds.BEFORE_BED))
         // The kind is what resilience values and drawings are stored under: it keeps its name.
         assertEquals("before bed", PeriodKinds.BEFORE_BED)
     }

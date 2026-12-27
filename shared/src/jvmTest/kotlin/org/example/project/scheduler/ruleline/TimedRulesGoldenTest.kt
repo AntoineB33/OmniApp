@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 /**
  * The port of `C:\code\line_manager\scripts\timed.py` against the reference: `resources/ruleline/timed-rules-golden.json`
- * holds `docs/scheduler/default_scheduler_rules.md` as the reference read it (alone and with given tasks and tree
+ * holds the default rules of before 2026-12-12 as the reference read them (alone and with given tasks and tree
  * rules), formal and engine rule texts (and the errors it raised), the placement restrictions it refused, and random
  * lines evaluated under those rules and under a set of other rules. The port must give the same answers.
  *
@@ -21,12 +21,11 @@ import kotlin.test.assertTrue
  * (or the whole script).
  *
  * The golden keeps the document as it was before 2026-12-12 ("no screen", the two devices' elements): it tests the
- * reader. That the file as it is now still read as the golden's is no longer checked, the user having rewritten the rules
- * ("exhausting the eyes", "user action"); `FormalRulesTest` reads the file itself.
+ * reader. The user has rewritten the rules since.
  *
  * Nine cases were removed on 2026-12-23, their answers wrong by the user's rules: a break due behind the chip was asked for at
  * the chip in the middle of the rest it was waiting for ("t = max(i + d, now)", as long as it is not met), and one was kept
- * whose own condition ("if "15min break" at u then nothing") the whole line no longer met. `FormalDefaultRulesTest` holds both.
+ * whose own condition ("if "15min break" at u then nothing") the whole line no longer met.
  *
  * Two more on 2026-12-25: `first x ≥ l(E, x)` looked from the first position E holds, where E leaves its left edge out; "l(E, x)
  * is the left edge", which can be that x (`FormalRulesTest.the_left_edge_is_that_position`). They were ε off.

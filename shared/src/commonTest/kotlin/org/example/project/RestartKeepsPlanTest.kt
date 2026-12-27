@@ -172,7 +172,7 @@ class RestartKeepsPlanTest {
 
     @Test
     fun the_script_at_the_absolute_start_is_only_an_instruction_to_run_the_generator_once() {
-        // docs/scheduler/scheduler_requirements.md: "At the absolute start of the program, the generated script is only an
+        // docs/scheduler/scheduler requirements.md: "At the absolute start of the program, the generated script is only an
         // instruction to run the rules generator once as soon as possible."
         val fresh = SchedulerState.empty()
         assertTrue(fresh.script.isInitial)
@@ -185,7 +185,7 @@ class RestartKeepsPlanTest {
 
     @Test
     fun a_run_the_program_stopped_in_goes_on_at_the_next_launch() = runTest {
-        // docs/scheduler/scheduler_requirements.md: "The rules generator must be able to resume its run after a program
+        // docs/scheduler/scheduler requirements.md: "The rules generator must be able to resume its run after a program
         // sleep."
         val first = harness(withATask())
         val stages = ArrayList<Long>()

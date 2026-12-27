@@ -18,12 +18,12 @@ object DynamicPeriods {
     /** After a >= 15-minute rest stretch (or a 5 min break), no 5 min period for an hour. */
     const val BAR_5MIN_AFTER_STRETCH_MILLIS: Long = 60L * 60_000L
 
-    /** After a >= 15-minute rest stretch, a 15 min period at least two hours on (`docs/scheduler/default_scheduler_rules.md`). */
+    /** After a >= 15-minute rest stretch, a 15 min period at least two hours on (`docs/scheduler/default constraints and optimization goals.md`). */
     const val BAR_15MIN_AFTER_LONG_MILLIS: Long = 2L * 60L * 60_000L
 
     /**
      * The length at which a rest stretch starts barring the 5-minute and the 15-minute periods
-     * (`docs/scheduler/default_scheduler_rules.md`: *"… a 5min break or a 15 minute 'no screen' at least 1 hour after it"*;
+     * (`docs/scheduler/default constraints and optimization goals.md`: *"… a 5min break or a 15 minute 'no screen' at least 1 hour after it"*;
      * the 5-minute threshold the app had until 2026-11-28 is not the user's).
      */
     const val STRETCH_LONG_MILLIS: Long = 15L * 60_000L
@@ -50,8 +50,8 @@ object DynamicPeriods {
      */
     const val MODE_AT_SCREEN: Int = ChipMode.NOTHING
 
-    /** No device unlocked, in the modes on by default: no "exhausting the eyes"; the three breaks may be there. */
-    const val MODE_AWAY: Int = ChipMode.NO_EYES or ChipMode.LOCKED
+    /** Every screen off, in the modes on by default: nothing is asked, so a break may be there. */
+    const val MODE_AWAY: Int = ChipMode.NOTHING or ChipMode.LOCKED
 
     /** The line is in a screen break ([BreakMachine.effectiveMode]). */
     const val MODE_ON_BREAK: Int = ChipMode.ON_BREAK
@@ -75,7 +75,7 @@ object DynamicPeriods {
 
     /**
      * One of the three: a label, how long it lasts, its own recurrence bar, and the spans where it cannot be chosen
-     * ([refused], sorted): `docs/scheduler/scheduler_requirements.md` R42, *"first x … for R"* takes only an R that *"can
+     * ([refused], sorted): `docs/scheduler/scheduler requirements.md` R42, *"first x … for R"* takes only an R that *"can
      * be chosen"* — *"without removing what a generated script must not remove"*, R78: what the user added. A block the
      * user placed of a task whose tree rules refuse this break is one ([SchedulerDomain.breakEnvironment]).
      */

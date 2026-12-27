@@ -14,7 +14,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/scheduler_requirements.md` on the user's edits, read together:
+ * `docs/scheduler/scheduler requirements.md` on the user's edits, read together:
  * - R96–R100: *"Edits from the user (including mode switches) win over what is on the line. The fewest older elements are
  *   changed."* — and its example: `"A → B 100% or C 100%"`, A and B on [1, 2], the user removes B at 1.5: B on
  *   [1, 1.5) ∪ (1.5, 2] and C at 1.5.

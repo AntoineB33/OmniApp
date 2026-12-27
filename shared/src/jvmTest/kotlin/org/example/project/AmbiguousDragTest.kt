@@ -35,7 +35,7 @@ import org.example.project.ui.calendarDragPointer
 import org.example.project.ui.transientMenuDismissRoot
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *Drag in the calendar* (user 2026-12-22): *"if there is an ambiguity on what
+ * `docs/scheduler/calendar requirements.md` § *Drag in the calendar* (user 2026-12-22): *"if there is an ambiguity on what
  * to resize or move, a pop-up window P opens … The drag is not cancelled, as it is done with the default option checked in
  * P"*, and what the user checks or unchecks in P then is what that drag moved — on the real grid: a task inside a period.
  */

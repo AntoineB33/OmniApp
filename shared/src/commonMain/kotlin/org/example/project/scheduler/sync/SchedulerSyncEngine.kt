@@ -782,7 +782,7 @@ open class SchedulerSyncEngine(
             // Only rows recorded under this install's real device id are ours to push: rows written while
             // signed out ("local") or by the retired remote-activity adoption never leave the device. Its app sessions and
             // the unlocks its OS recorded go to this account only where the device was associated with it
-            // (`docs/scheduler/scheduler_requirements.md`, DeviceAssociation): never what it did under another account.
+            // (`docs/scheduler/scheduler requirements.md`, DeviceAssociation): never what it did under another account.
             val log = runCatching { (metaStore as? org.example.project.scheduler.persistence.DeviceAccountLogStore)?.loadDeviceAccountLog() }
                 .getOrNull().orEmpty()
             val own =

@@ -195,7 +195,7 @@ class CalendarLineMotionTest {
         val t0 = NOW + 2 * MIN
         val read = withLineMotion(readRules(state, plan, t0), readRules(state, plan, t0 + 1))
 
-        // (A line at a screen drags no pose any more — default_scheduler_rules.md, 2026-11-29 — so this reading may hold no
+        // (A line at a screen drags no pose any more — default constraints and optimization goals.md, 2026-11-29 — so this reading may hold no
         // record that follows the line; what is asked is that its motion is the rules' own.)
 
         val (fixed, offsets) = displayBoundsOf(read, t0)

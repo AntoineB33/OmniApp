@@ -4,7 +4,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 /**
- * The scheduler's steps — a port of `C:\code\line_manager\scripts\pace.py` (`docs/scheduler/scheduler_requirements.md`:
+ * The scheduler's steps — a port of `C:\code\line_manager\scripts\pace.py` (`docs/scheduler/scheduler requirements.md`:
  * "Big scheduler. When it runs, it has a minimum pace to schedule the future", t_def growing by 10 minutes every 10
  * seconds).
  *

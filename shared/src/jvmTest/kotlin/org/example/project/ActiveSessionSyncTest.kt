@@ -188,7 +188,7 @@ class ActiveSessionSyncTest {
 
     @Test
     fun own_rows_go_only_to_the_account_the_device_was_associated_with() = runTest {
-        // docs/scheduler/scheduler_requirements.md (2026-12-19): a device is associated with the account at t if the next
+        // docs/scheduler/scheduler requirements.md (2026-12-19): a device is associated with the account at t if the next
         // account it is logged to after t is that one. This device was in user-0 until 1000, then in user-1 (the sign-in).
         val server = FakeServer()
         val store = FakeSessionStore()
@@ -342,7 +342,7 @@ class ActiveSessionSyncTest {
         assertEquals(1_000_000L, extended.startMillis)
         assertEquals(1_120_000L, extended.endMillis)
 
-        // A lock the app sees ends the session there: mode "rest" begins (`default_scheduler_rules_english.md`, 2026-12-23).
+        // A lock the app sees ends the session there: mode "rest" begins (`default constraints and optimization goals.md`, 2026-12-23).
         // The lease bounds what an app that was killed can claim.
         clock.now = 1_090_000
         engine.heartbeatSampleForTest(active = false, suspended = false)

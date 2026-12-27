@@ -42,7 +42,7 @@ import org.example.project.scheduler.state.TaskTreeEntry
 import org.example.project.scheduler.state.TreeSnapshot
 
 /**
- * PRD §6 / `docs/scheduler/scheduler_requirements.md`: what one run of the scheduler read and what it answered, kept
+ * PRD §6 / `docs/scheduler/scheduler requirements.md`: what one run of the scheduler read and what it answered, kept
  * apart.
  *
  * [ruleState] is the § *Rule State Definition* — the tasks with their priority percentages, minimum
@@ -1357,7 +1357,7 @@ object SchedulerDomain {
     }
 
     /**
-     * `docs/scheduler/calendar_requirements.md` § *width sharing*: *"A task that has task children doesn't have a block on
+     * `docs/scheduler/calendar requirements.md` § *width sharing*: *"A task that has task children doesn't have a block on
      * the calendar (even if scheduled)."* — [panels] without those of such a task. A reminder's tag and a period stay.
      */
     fun panelsWithABlock(state: SchedulerState, panels: List<TaskPanel>): List<TaskPanel> {
@@ -2330,7 +2330,7 @@ object SchedulerDomain {
         isOfTheScript(panel) && panel.endEpochMillis > definitiveFrontMillis
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"When q is lower, then … the current generated script will trigger less
+     * `docs/scheduler/scheduler requirements.md`: *"When q is lower, then … the current generated script will trigger less
      * frequently a new rules generator run"* — **how long after a script was published it asks for the next run**, where
      * nothing else asks for one before: `1 h / q` (1 h at 1, 4 h at the default 0.25), at most
      * [RUN_AGAIN_AT_MOST_MILLIS] and never past the middle of the [coveredMillis] the script places, so what it placed
@@ -2374,44 +2374,22 @@ object SchedulerDomain {
     const val FIFTEEN_MIN_BREAK_KEY: String = "15min_break"
 
     /**
-     * PRD §15: the hardcoded set of screen breaks — periodic activities placed on the calendar with a real
-     * spanning time. The §9 fill weaves them in without letting them reduce the surrounding task's minimum.
+     * The screen breaks an account has: one, *"away from screen and moving"* for 5 minutes, an hour after the last at most
+     * (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-27; [EyeBreaks]). The 20-second and the 15-minute ones
+     * of before are gone. Its [ScreenBreak.key] is the break type the server configures (`break_config`) and the phone's cue names.
      */
     val DEFAULT_SCREEN_BREAKS: List<ScreenBreak> = listOf(
-        // The 20-20-20 micro-break. Its interval IS the requirements' own bar: after the end of a 20 s break, no
-        // 20 s break in the next 20 minutes — and only a 20 s break bars it (`docs/scheduler/scheduler_requirements.md`
-        // § *screen breaks*). Nothing has to "serve" it — the break machine reads what the line has crossed.
         ScreenBreak(
-            "look 20 feet away",
-            intervalMillis = 20L * 60_000,
-            durationMillis = 20L * 1_000,
-            key = LOOK_AWAY_KEY,
-            // `side-dev` test 11's sliding 20 s window: a period that accepts nothing.
-        ),
-        // The rest poses: after a pause of at least their length, the next one is due an interval later. The
-        // 5-min pose merges up into the 15-min pose when their windows would overlap (PRD §15). Their [key]s are
-        // the two break types the server configures (`break_config`) and the phone cue names.
-        ScreenBreak(
-            "take a 5min pose and blink hard",
+            "away from screen and moving",
             intervalMillis = 60L * 60_000,
             durationMillis = 5L * 60_000,
             restBreak = true,
             key = FIVE_MIN_BREAK_KEY,
-            // `side-dev` test 11's five-minute stretch, verbatim: "1min: nothing" then "4min: only A".
-        ),
-        ScreenBreak(
-            "take a 15min pose",
-            // `docs/scheduler/default_scheduler_rules.md`: a 15min break at least 2 hours after 15 minutes of continuous
-            // "no screen" — and a 15min break IS one (the three breaks induce "no screen").
-            intervalMillis = 2L * 60L * 60_000,
-            durationMillis = 15L * 60_000,
-            restBreak = true,
-            key = FIFTEEN_MIN_BREAK_KEY,
-            // NOT a longer copy of the 5-minute pose: a plain fifteen-minute period accepting every task that
-            // needs no screen. No closed head (a quarter of an hour is not a stretch one has to be eased into)
-            // and no *doable during a break* gate (it is real off-screen working time, not a pose to fill).
         ),
     )
+
+    /** What "Look away now" runs when the user presses it: 20 seconds, theirs alone. No rule asks for one. */
+    val LOOK_AWAY: ScreenBreak = ScreenBreak("look 20 feet away", intervalMillis = 20L * 60_000, durationMillis = 20L * 1_000, key = LOOK_AWAY_KEY)
 
     /**
      * The screen breaks to actually seed into the running app — [DEFAULT_SCREEN_BREAKS] in production, or with
@@ -2869,7 +2847,7 @@ object SchedulerDomain {
 
     /**
      * [beforeBedPanels] of [state]'s schedule, the nights whose window was dragged included — and **the hour before
-     * each stretch of a night that resumes after a block the user placed in it** (`default_scheduler_rules.md`:
+     * each stretch of a night that resumes after a block the user placed in it** (`default constraints and optimization goals.md`:
      * `"sleep" → "1h before bed" on [l − 1h, l) where possible`). The night gives way to the block
      * ([placedRefusing], R96: *"edits from the user win over what is on the line"*), so where it resumes is a left
      * edge `l` of "sleep" like its bedtime is. Where the block itself stands the hour cannot be chosen; the readers
@@ -2997,7 +2975,7 @@ object SchedulerDomain {
 
     /**
      * Whether a period of [removalKind] — the "x -> no B" of a period B removed ([PeriodKinds.noPeriodKind],
-     * `docs/scheduler/calendar_requirements.md`), or a "no break" ([PeriodKinds.periodsKeptOutBy]) — refuses an element of [kind]:
+     * `docs/scheduler/calendar requirements.md`), or a "no break" ([PeriodKinds.periodsKeptOutBy]) — refuses an element of [kind]:
      * B's own kind, and every kind that brings it (*""sleep" → "looking 20 feet away""*, *""looking 20 feet away" → no "exhausting
      * the eyes""*: a night there would bring back the "no screen" the user removed). A "no break" says nothing of a night: *"the
      * placement of "sleep" has a higher priority than the constraints"*.
@@ -3204,7 +3182,16 @@ object SchedulerDomain {
             for (k in read.under.keptAround) {
                 read.keeps += RestrictivePeriod(nowMillis, seenUntil, PeriodKinds.breakKeepsKind(breakLabelOfKind(k.by) ?: continue, breakLabelOfKind(k.kind) ?: continue, k.fromMillis, k.toMillis), "the rules")
             }
-            val refused = breaksKeptOut(read.under.keptOut) + read.unfit + read.keeps + onTheWay
+            // (whom a break itself asks for is no rest it could be put in: it would follow its own demand)
+            val itsOwn =
+                if (read.ruled.underTheBreaks == null) emptyList()
+                else {
+                    fun only(of: UserRules.Outputs) = mergeOccupied(of.periods.filter { it.kind == PeriodKinds.ONLY_TASKS }.map { TaskTimeRange(it.startMillis, it.endMillis) })
+                    subtractRegions(only(read.ruled), only(read.under)).flatMap { t ->
+                        dynamicPeriodSpecs(state.screenBreaks).map { RestrictivePeriod(t.startEpochMillis, t.endEpochMillis, PeriodKinds.breakPausedKind(it.label), "the rules") }
+                    }
+                }
+            val refused = breaksKeptOut(read.under.keptOut) + read.unfit + read.keeps + onTheWay + itsOwn
             // (one of a break's own kind is that break: the machine enters it there, as it does the user's, [breakRefusals])
             val placed = laid.mapNotNull { p -> breakLabelOfKind(p.kind)?.let { RestrictivePeriod(p.startMillis, p.endMillis, PeriodKinds.breakPlacedKind(it), p.label) } }
             return withRests(
@@ -3347,7 +3334,7 @@ object SchedulerDomain {
 
     /**
      * **Where nothing puts "exhausting the eyes"** over `[fromMillis, untilMillis)`, the breaks and what the modes do left aside
-     * (`docs/scheduler/default_scheduler_rules_english.md`: *"task A >0% → "exhausting the eyes""*, and the first startup of the
+     * (`docs/scheduler/default constraints and optimization goals.md`: *"task A >0% → "exhausting the eyes""*, and the first startup of the
      * program puts none): what the breaks are placed by ([BreakMachine.aroundOf]), as periods of [PeriodKinds.EYES_REST].
      *
      *  - Behind the chip at [nowMillis]: where no work that needs the eyes is. What is missing of it because of a break
@@ -3504,7 +3491,44 @@ object SchedulerDomain {
             }
         }
         for (p in periods + whoMayBe) if (p.kind == PeriodKinds.NO_BREAK || PeriodKinds.refusedPeriodOf(p.kind) == PeriodKinds.NO_SCREEN) put(maxOf(p.startMillis, fromMillis), minOf(p.endMillis, until))
-        return marks + subtractRegions(listOf(TaskTimeRange(fromMillis, until)), mergeOccupied(eyes)).map { RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.EYES_REST) }
+        val lessIntensive = lessIntensiveWhere(state, blocks, planned, fromMillis, nowMillis, until)
+        // (and before what is read, nobody is known to have been at a screen: no break is due for it)
+        return marks + lessIntensive + subtractRegions(listOf(TaskTimeRange(BEFORE_ANY_WORK_MILLIS, until)), mergeOccupied(eyes)).map { RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.EYES_REST) }
+    }
+
+    /** (where the walk of the breaks starts from when none is known, [EyeBreaks]) */
+    private const val BEFORE_ANY_WORK_MILLIS: Long = Long.MIN_VALUE / 4
+
+    /** *"less intensive screen tasks"*: the category that makes a task's screen time that, instead of the default "intensive screen tasks". */
+    const val LESS_INTENSIVE_CATEGORY: String = "less intensive screen tasks"
+
+    /** The tasks in [LESS_INTENSIVE_CATEGORY], by the category's title: the user may make it like any other. */
+    fun lessIntensiveTasks(state: SchedulerState): Set<TaskId> {
+        val ids = state.categories.filter { it.title.trim().equals(LESS_INTENSIVE_CATEGORY, ignoreCase = true) }.mapTo(HashSet()) { it.id }
+        return if (ids.isEmpty()) emptySet() else state.tasks.values.filter { t -> t.categoryIds.any { it in ids } }.mapTo(HashSet()) { it.id }
+    }
+
+    /**
+     * The tasks one of which must be at the chip in [mode], or null for any: *"intensive screen tasks" → no "less intensive screen
+     * tasks"*, and a task is one or the other. Null too where the account has none it asks for: the plan ahead is then what comes when
+     * the mode ends.
+     */
+    fun tasksOfMode(state: SchedulerState, mode: Int): Set<TaskId>? {
+        if (!ChipMode.usesEyes(mode) || ChipMode.noTask(mode)) return null
+        val less = lessIntensiveTasks(state).ifEmpty { return null }
+        val (of, others) = schedulableLeaves(state).partition { it in less }
+        if (of.isEmpty() || others.isEmpty()) return null
+        return (if (ChipMode.lessIntensive(mode)) of else others).toSet()
+    }
+
+    /** Where such a task is over `[fromMillis, until)`: what was worked behind the chip, what is placed or planned ahead. */
+    private fun lessIntensiveWhere(state: SchedulerState, blocks: List<TaskPanel>, planned: List<TaskPanel>?, fromMillis: Long, nowMillis: Long, until: Long): List<RestrictivePeriod> {
+        val of = lessIntensiveTasks(state).ifEmpty { return emptyList() }
+        val where = ArrayList<TaskTimeRange>()
+        for (id in of) for (r in state.tasks[id]?.record.orEmpty()) if (r.endEpochMillis > fromMillis && r.startEpochMillis < nowMillis) where += r
+        val ahead = blocks.filterNot(::isPlanRun) + (planned ?: blocks).filter(::isPlanRun)
+        for (p in ahead) if (p.taskId in of) where += TaskTimeRange(maxOf(p.startEpochMillis, fromMillis), minOf(p.endEpochMillis, until))
+        return mergeOccupied(where.filter { it.endEpochMillis > it.startEpochMillis }).map { RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.EYES_LESS) }
     }
 
     /**
@@ -3623,7 +3647,7 @@ object SchedulerDomain {
      * **The plan at the line, checked against the rules there**: what the plan holds at [nowMillis] no longer
      * matches what the rules say is there — or null when it does. Two ways, and only these:
      *  - **idle**: no task at the line, no break the line is in, somebody may run here, and the plan did not DECIDE
-     *    to leave this instant to nobody ([SchedulerState.plannedIdle] — `docs/scheduler/scheduler_requirements.md` requires no
+     *    to leave this instant to nobody ([SchedulerState.plannedIdle] — `docs/scheduler/scheduler requirements.md` requires no
      *    task anywhere, so an empty stretch the score chose is the plan, not a mismatch) — so a break the plan was
      *    built around has moved on, or a period it planned around is gone;
      *  - **a task inside a break**: a break the line is in refuses the auto task the plan put here.
@@ -3675,7 +3699,7 @@ object SchedulerDomain {
     }
 
     /**
-     * **Where a screen break cannot be chosen** (`docs/scheduler/scheduler_requirements.md` R42: *"first x … for R"* takes
+     * **Where a screen break cannot be chosen** (`docs/scheduler/scheduler requirements.md` R42: *"first x … for R"* takes
      * only an R that *"can be chosen"*, *"without removing what a generated script must not remove"*; R78: what the user
      * added): over each block the user placed ([isUserPlaced]) of a task a break turns away ([periodRefuses]), a marker period of
      * [PeriodKinds.breakRefusedKind] for that break's label. The break machine reads them as [DynamicPeriods.Spec.refused]
@@ -3683,10 +3707,10 @@ object SchedulerDomain {
      */
     fun breakRefusals(panels: List<TaskPanel>, tasks: Map<TaskId, Task>, config: PeriodKindConfig): List<RestrictivePeriod> =
         panels.flatMap { p ->
-            // `docs/scheduler/calendar_requirements.md`: a period B removed leaves "x -> no B". Where B is a break's own
+            // `docs/scheduler/calendar requirements.md`: a period B removed leaves "x -> no B". Where B is a break's own
             // kind, that break is not chosen in x; where B is "looking 20 feet away" or "no screen" (no "exhausting the eyes"),
             // none of the three is, each being both.
-            // `calendar_requirements.md`: a period of a break's kind the user placed (added, or a break dragged) is that
+            // `calendar requirements.md`: a period of a break's kind the user placed (added, or a break dragged) is that
             // break on the line — the machine enters it there ([DynamicPeriods.Spec.placed]). So is one a rule of theirs placed.
             if (p.isRestrictivePeriod && p.restrictiveKind in PeriodKinds.BREAK_KINDS && !p.screenBreak && p.endEpochMillis > p.startEpochMillis &&
                 (isUsersEdit(p) || isRuleLaid(p))
@@ -3757,7 +3781,7 @@ object SchedulerDomain {
      * How long the DISPLAY may wait before it is re-derived — **the next instant the set of rules says the
      * picture changes SHAPE.**
      *
-     * `docs/scheduler/scheduler_requirements.md` says the scheduler returns *a set of rules*, and everything the
+     * `docs/scheduler/scheduler requirements.md` says the scheduler returns *a set of rules*, and everything the
      * calendar draws is read out of that set. So the display is a **piecewise affine** function of the
      * now-line, and nothing about it is a reason to recompute on a timer:
      *
@@ -4208,7 +4232,7 @@ object SchedulerDomain {
     }
 
     /**
-     * **The periods a rule laid ([PanelOutline.Pattern]) that are or carry "no screen", less the task panels the user
+     * **The periods a rule laid ([PanelOutline.Pattern]) — the nights, the hour before each, what is or carries "no screen" — less the task panels the user
      * placed that they refuse** — in as many pieces as are left; every other panel untouched. The one reading the Sleep
      * band, the hour before it and the layers they lay ([statedKindRegions]) share, so band and hatch cannot disagree.
      * What the user's own rules put on the line ([isRuleLaid]) is where they leave it, the user's blocks read. Any period a
@@ -4239,7 +4263,7 @@ object SchedulerDomain {
             } else {
                 val given =
                     (
-                        (if (config.isOrImpliesNoScreen(panel.restrictiveKind)) placed.filter { periodRefuses(tasks, it.taskId, panel.restrictiveKind, config) } else emptyList()) +
+                        (if (panel.restrictiveKind == PeriodKinds.SLEEP || panel.restrictiveKind == PeriodKinds.BEFORE_BED || config.isOrImpliesNoScreen(panel.restrictiveKind)) placed.filter { periodRefuses(tasks, it.taskId, panel.restrictiveKind, config) } else emptyList()) +
                             removed.filter { removalRefusesKind(it.restrictiveKind, panel.restrictiveKind, config) }
                         ).map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
                 if (given.none { it.startEpochMillis < panel.endEpochMillis && panel.startEpochMillis < it.endEpochMillis }) {
@@ -4553,7 +4577,6 @@ object SchedulerDomain {
                 BreakMachine.initial(nowMillis, mode),
                 specs,
                 banked = frozen?.breaks.orEmpty(),
-                dynamic = basePeriods.filter { it.dynamic }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) },
             )
         return BreakMachine.knowing(history, frozen?.passed.orEmpty(), specs)
     }
@@ -4601,20 +4624,6 @@ object SchedulerDomain {
         BreakMachine.act(machine, atMillis, around, specs, events)
     }
 
-    /**
-     * PRD §15 **"Look away now"** on the machine the line carries ([BreakMachine.conduct]): the conducted 20 s break
-     * starts at [nowMillis]. The line is moved there first, like any other step.
-     */
-    fun conductScreenBreak(
-        screenBreaks: List<ScreenBreak>,
-        frozen: FrozenScreenBreaks?,
-        nowMillis: Long,
-        basePeriods: List<RestrictivePeriod>,
-        mode: Int,
-    ): BreakStep = moveScreenBreaks(screenBreaks, frozen, nowMillis, basePeriods, mode) { machine, specs, events ->
-        BreakMachine.conduct(BreakMachine.advance(machine, nowMillis, BreakMachine.aroundOf(basePeriods), specs, events), specs, events)
-    }
-
     private fun moveScreenBreaks(
         screenBreaks: List<ScreenBreak>,
         frozen: FrozenScreenBreaks?,
@@ -4635,7 +4644,7 @@ object SchedulerDomain {
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*, *"Delays in syncing between devices can modify
+     * `docs/scheduler/scheduler requirements.md`: *"one line per account"*, *"Delays in syncing between devices can modify
      * data retroactively"*. **The breaks from [fromMillis] to [nowMillis] placed again from what every device of the
      * account shares**: the periods of the state ([basePeriods]), what the modes asked of the chip with the devices locked and
      * unlocked as they were ([FrozenScreenBreaks.passed]) and the "user action" points. What was banked from [fromMillis] on is
@@ -4707,14 +4716,10 @@ object SchedulerDomain {
     fun absorbScreenBreakHistory(
         frozen: FrozenScreenBreaks?,
         specs: List<DynamicPeriods.Spec>,
-        dynamic: List<TaskTimeRange> = emptyList(),
     ): FrozenScreenBreaks? {
         val machine = frozen?.machine?.takeIf { it.lived != null } ?: return frozen
         val absorbed =
-            BreakMachine.absorbHistory(
-                BreakMachine.withSpecs(machine, specs), specs, banked = frozen.breaks,
-                dynamic = dynamic.map { DynamicPeriods.Span(it.startEpochMillis, it.endEpochMillis) },
-            )
+            BreakMachine.absorbHistory(BreakMachine.withSpecs(machine, specs), specs, banked = frozen.breaks)
         return if (absorbed == machine) frozen else frozen.copy(machine = absorbed)
     }
 
@@ -4903,7 +4908,7 @@ object SchedulerDomain {
         frozen: FrozenScreenBreaks?,
         /**
          * The panels over the window: a break banked under a user's "no B" of its own kind (the break dragged away —
-         * `calendar_requirements.md`) is no more, on every device whatever each banked ([breakRefusals]' removed markers).
+         * `calendar requirements.md`) is no more, on every device whatever each banked ([breakRefusals]' removed markers).
          */
         panels: List<TaskPanel> = emptyList(),
     ): List<TaskPanel> {
@@ -4961,8 +4966,10 @@ object SchedulerDomain {
         val valid = screenBreaks.filter { isValidScreenBreak(it) }
         if (valid.isEmpty()) return emptyList()
         return valid.sortedBy { it.durationMillis }.mapIndexed { i, side ->
-            val label = DYNAMIC_BAR_LABELS.getOrNull(i) ?: side.title
+            val label = barLabelOf(side, i)
             val kind = PeriodKinds.breakRefusedKind(label)
+            // (a 15min one the user placed or removed in a build before 2026-12-27 was "away from screen and moving" too)
+            val roles = if (label == DynamicPeriods.LABEL_5MIN) listOf(label, DynamicPeriods.LABEL_15MIN) else listOf(label)
             DynamicPeriods.Spec(
                 label = label,
                 durationMillis = side.durationMillis,
@@ -4973,11 +4980,11 @@ object SchedulerDomain {
                     BreakMachine.merged(periods.filter { it.kind == notFromKind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
                 },
                 // Where the user placed it, and removed it ([breakRefusals] too), merged and sorted.
-                placed = PeriodKinds.breakPlacedKind(label).let { placedKind ->
-                    BreakMachine.merged(periods.filter { it.kind == placedKind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
+                placed = roles.map(PeriodKinds::breakPlacedKind).let { placedKinds ->
+                    BreakMachine.merged(periods.filter { it.kind in placedKinds }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
                 },
-                removed = PeriodKinds.breakRemovedKind(label).let { removedKind ->
-                    BreakMachine.merged(periods.filter { it.kind == removedKind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
+                removed = roles.map(PeriodKinds::breakRemovedKind).let { removedKinds ->
+                    BreakMachine.merged(periods.filter { it.kind in removedKinds }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
                 },
                 // Where somebody who does not need the eyes would be in it ([eyesRests]).
                 filled = PeriodKinds.breakFilledKind(label).let { filledKind ->
@@ -4994,8 +5001,21 @@ object SchedulerDomain {
     /** Which of the account's breaks each bar label stands for — the inverse of [dynamicPeriodSpecs]. */
     fun dynamicPeriodTitles(screenBreaks: List<ScreenBreak>): Map<String, String> {
         val valid = screenBreaks.filter { isValidScreenBreak(it) }.sortedBy { it.durationMillis }
-        return valid.mapIndexed { i, side -> (DYNAMIC_BAR_LABELS.getOrNull(i) ?: side.title) to side.title }.toMap()
+        return valid.mapIndexed { i, side -> barLabelOf(side, i) to side.title }.toMap()
     }
+
+    /** The role of [side], the [i]th by length: its key says it; one without (an account's of old) is told by its length, else its place. */
+    private fun barLabelOf(side: ScreenBreak, i: Int): String =
+        when (side.key) {
+            LOOK_AWAY_KEY -> DynamicPeriods.LABEL_20S
+            FIVE_MIN_BREAK_KEY -> DynamicPeriods.LABEL_5MIN
+            FIFTEEN_MIN_BREAK_KEY -> DynamicPeriods.LABEL_15MIN
+            else -> when (side.durationMillis) {
+                5L * MILLIS_PER_MINUTE -> DynamicPeriods.LABEL_5MIN
+                15L * MILLIS_PER_MINUTE -> DynamicPeriods.LABEL_15MIN
+                else -> DYNAMIC_BAR_LABELS.getOrNull(i) ?: side.title
+            }
+        }
 
     /** The README's three, shortest first — the roles the recurrence bars are written against. */
     private val DYNAMIC_BAR_LABELS: List<String> =
@@ -5174,7 +5194,7 @@ object SchedulerDomain {
      * PRD §15 / docs/invariants/screen-breaks.md "each fires exactly once, **in order**": the cue boundaries the line crossed, as a single list
      * sorted by their true boundary [CueCrossing.instant]. This is the pure core the engine's one cue sweep drives.
      *
-     * **The breaks are the machine's own transitions** ([BreakMachine.Event], `docs/scheduler/scheduler_requirements.md` §
+     * **The breaks are the machine's own transitions** ([BreakMachine.Event], `docs/scheduler/scheduler requirements.md` §
      * *Rule Structure*): the line entering the 20 s break is its start ([CueKind.LookAwayStart], resumed at its end); a pose
      * where the line enters it. One an action cut and the rules placed again ([BreakMachine.Event.Started.again]) is not
      * announced twice (one that began behind a lock is, at the return: [BreakMachine.Event.Started.untold]), and a 20 s break in a rest that goes on after it ([BreakMachine.Event.Started.inRest]) not at all:
@@ -5228,6 +5248,7 @@ object SchedulerDomain {
                         } else if (!e.again || e.untold) {
                             pose(e.label, e.startMillis)
                         }
+                    is BreakMachine.Event.Due -> pose(e.label, e.atMillis)
                     else -> Unit
                 }
             }
@@ -5562,7 +5583,7 @@ object SchedulerDomain {
     fun panelAt(panels: List<TaskPanel>, nowMillis: Long): TaskPanel? =
         panels.firstOrNull { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }
 
-    /** The panel the line is in, if any. What the devices do changes it in no way (`default_scheduler_rules.md`). */
+    /** The panel the line is in, if any. What the devices do changes it in no way (`default constraints and optimization goals.md`). */
     fun currentPanel(state: SchedulerState, nowMillis: Long): TaskPanel? = panelAt(state.panels, nowMillis)
 
     /**
@@ -5984,7 +6005,7 @@ object SchedulerDomain {
         !panel.auto && !panel.chore && !isRegeneratedPanel(panel)
 
     /**
-     * **An element the user added** (`scheduler_requirements.md` R78: *"never … remove elements added by the user"*;
+     * **An element the user added** (`scheduler requirements.md` R78: *"never … remove elements added by the user"*;
      * R96: *"edits from the user … win over what is on the line"*): a panel the user placed ([isUserPlaced]) or an
      * occurrence of one the user set repeating ([PanelRepeats.isOccurrence]) — the repeat is the user's edit, each
      * occurrence an element it adds. What the rules give way to and never choose a break inside ([breakRefusals],
@@ -5999,7 +6020,7 @@ object SchedulerDomain {
         panel.taskId != null && !panel.isRestrictivePeriod && (isUserPlaced(panel) || PanelRepeats.isOccurrence(panel))
 
     /**
-     * The pin box checked (`calendar_requirements.md`: a block the user unpins is no longer outlined in blue and the
+     * The pin box checked (`calendar requirements.md`: a block the user unpins is no longer outlined in blue and the
      * generated script can remove it): a task panel's [TaskPanel.pinned], its existence pin; a period's
      * [TaskPanel.periodUnpinned], the only pin a period carries.
      */
@@ -6010,7 +6031,7 @@ object SchedulerDomain {
         if (panel.isRestrictivePeriod) panel.pins.copy(existence = isPinnedByUser(panel)) else panel.pins
 
     /**
-     * **A period the generated script may remove** (`calendar_requirements.md`): one the user placed and then
+     * **A period the generated script may remove** (`calendar requirements.md`): one the user placed and then
      * unpinned. The fill cuts it ahead of the line like an unpinned task block ([fillSchedule]); every other period
      * is kept, whatever its kind.
      */
@@ -6086,7 +6107,7 @@ object SchedulerDomain {
      */
     fun panelOutline(panel: TaskPanel): PanelOutline = when {
         isHandPlacedScreenBreak(panel) -> PanelOutline.User
-        // "Look away now" is the user's edit (`calendar_requirements.md`: *"When a user edits an interval of an element,
+        // "Look away now" is the user's edit (`calendar requirements.md`: *"When a user edits an interval of an element,
         // it becomes outlined in blue"*): the press adds a "20s break" on [press, press + 20 s], which nothing but the
         // user may place there (R73). Unpinned, it is no longer blue, like any block of the user's.
         panel.conductedBreak -> if (isPinnedByUser(panel)) PanelOutline.User else PanelOutline.None
@@ -6094,7 +6115,7 @@ object SchedulerDomain {
         // What the hole rule laid where a dragged block had stood is nobody's statement: no outline (anomaly
         // 2026-10-10, *"an 'Inactivity' blue outlined block filling the vacated time interval"*).
         panel.tmFill -> PanelOutline.None
-        // `calendar_requirements.md`: *"If the user unpins a block outlined in blue, it is not outlined in blue anymore
+        // `calendar requirements.md`: *"If the user unpins a block outlined in blue, it is not outlined in blue anymore
         // and the generated script can remove it."*
         // (what a mode of theirs laid is a pattern's, not an edit by hand)
         ModesOverBlocks.isLaid(panel) -> PanelOutline.Pattern
@@ -6172,7 +6193,7 @@ object SchedulerDomain {
         if (pins.existence) pins else pins.copy(existence = true)
 
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
+     * `docs/scheduler/calendar requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
      * blue"* — **the pins an edit of a block leaves it with**, out of the pins it had ([before]) and the ones the edit
      * states ([asked]): its existence pin on, whatever else is edited (its task, its repetition, another pin, a bound),
      * unless the existence pin is itself what the edit switches — *"If the user unpins a block outlined in blue, it is not
@@ -6258,7 +6279,7 @@ object SchedulerDomain {
         // cannot read a lock) should assume — somebody is at a screen, in the modes on by default.
         tpMode: Int = DynamicPeriods.MODE_AT_SCREEN,
         // PRD §6/§9: where this fill reports what it read and what it ANSWERED — the two halves
-        // `docs/scheduler/scheduler_requirements.md` names separately and which must never be confused for each other
+        // `docs/scheduler/scheduler requirements.md` names separately and which must never be confused for each other
         // ([SchedulerRunRules]). Only the two plan reductions in `SchedulerReducer` pass one — the display
         // fills leave it null, and nothing is described then, so this costs a null check on the hot path.
         rulesSink: ((SchedulerRunRules) -> Unit)? = null,
@@ -6656,7 +6677,7 @@ object SchedulerDomain {
     }
 
     /**
-     * PRD §6 / `docs/scheduler/scheduler_requirements.md`: **the set of rules the scheduler RETURNED**, spelled for a
+     * PRD §6 / `docs/scheduler/scheduler requirements.md`: **the set of rules the scheduler RETURNED**, spelled for a
      * human — one entry per rule, written as § *Rule Structure* asks: the interval it holds over (its end is the
      * trigger for the next), `if … then …` for the task scheduled there, `else …` for the alternative set at the line
      * when it is refused (§ *Alternative Schedules*), and, in the head, the two triggers that are not an instant of the
@@ -7292,7 +7313,7 @@ object SchedulerDomain {
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* How far
+     * `docs/scheduler/scheduler requirements.md`: *"A set of rules that is impossible to satisfy is refused."* How far
      * each total of time of [state]'s rules can go from [nowMillis]: what was lived of it, plus every stretch ahead where
      * one of its tasks may run as the plan sees it — sleep, a period barring them, another task's pre-placed block taken
      * off. The fill's own inputs and model, with no search ([ScheduleFill.quantityMost]). The environment is built to
@@ -7358,7 +7379,7 @@ object SchedulerDomain {
         quantityMostSink: ((List<Pair<PlanQuantity, Long>>) -> Unit)? = null,
     ): List<TaskPanel> {
         val horizon = maxOf(horizonMillis, nowMillis)
-        // `docs/scheduler/scheduler_requirements.md`: the pre-placed tasks and restrictive periods can be in infinite patterns.
+        // `docs/scheduler/scheduler requirements.md`: the pre-placed tasks and restrictive periods can be in infinite patterns.
         // The fill sees every occurrence over what it reads — the frozen past as far back as the lags are replayed,
         // and past its horizon as far as it searches — and keeps in its answer only those around the line
         // ([keepsOccurrence]): the rest are derived again wherever they are asked for.
@@ -7582,6 +7603,10 @@ object SchedulerDomain {
         val restsKept =
             if (offScreen.isEmpty() || !plannedWithoutEyes(tpMode) || searchEnd <= nowMillis) emptyList()
             else listOf(RestrictivePeriod(nowMillis, searchEnd, PeriodKinds.NO_SCREEN))
+        // (and as if the mode lasted, like the rest above: it is planned again when it changes)
+        val askedByMode =
+            tasksOfMode(state, tpMode)?.takeIf { searchEnd > nowMillis }
+                ?.let { listOf(RestrictivePeriod(nowMillis, searchEnd, PeriodKinds.ONLY_TASKS, ChipMode.label(tpMode), only = OnlyTasks(it))) }.orEmpty()
         if (userRulesSink?.invoke(userRuleOutputs, obstructingSidePanels.map(::screenBreakPeriod) + restsKept) == true) return emptyList()
         if (leaves.isEmpty()) {
             return (kept + sidePanels + sleepPanels + beforeBedPanels).filter(::keepsOccurrence).sortedBy { it.startEpochMillis }
@@ -7601,7 +7626,7 @@ object SchedulerDomain {
                         RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.ONLY_TASKS, p.title, only = OnlyTasks(leaves))
                     }
                 ).filter { it.kind.isNotEmpty() && it.endMillis > it.startMillis }
-        val standingRestrictions = restricting(periodOwn + userRuleOutputs.periods + userRulesHeld + restsKept)
+        val standingRestrictions = restricting(periodOwn + userRuleOutputs.periods + userRulesHeld + restsKept + askedByMode)
 
         // --- where placement starts. An EXTENSION keeps the head already materialized: it is part of the
         // continuation the rules gave, so it is replayed as served time, never re-planned and never treated as a
@@ -7936,7 +7961,7 @@ object SchedulerDomain {
             // indistinguishable from a task panel — so re-kinding one re-plans nothing.
             result = 31 * result + panel.restrictiveKind.hashCode()
             result = 31 * result + (if (panel.pinned) 1 else 0)
-            // A period the user unpinned is the plan's to remove (`calendar_requirements.md`): the plan is made again.
+            // A period the user unpinned is the plan's to remove (`calendar requirements.md`): the plan is made again.
             if (panel.periodUnpinned) result = 31 * result + 7
             // Its pattern: a period or a block that starts or stops recurring restricts the plan differently.
             result = 31 * result + (panel.repeat?.hashCode() ?: 0)
@@ -7980,7 +8005,7 @@ object SchedulerDomain {
 
     /**
      * [state] — another device's, received — with [local]'s generated script and what it placed, where the rules are the
-     * ones it was found for (`docs/scheduler/scheduler_requirements.md`: *"The generated script is changed only when the
+     * ones it was found for (`docs/scheduler/scheduler requirements.md`: *"The generated script is changed only when the
      * generator finds a new one or the user edits it"*). Where they are not, [state] with nothing of a plan made for other
      * rules ahead of the line, its script asking for a run at once — with the instructions the user wrote in it that still
      * wait, and what the calendar windows show until it is laid again ([GeneratedScript.carrying]). What [local]'s script

@@ -102,7 +102,7 @@ class SchedulePastLookbackTest {
 
     /**
      * The same rule from the other end: a task that runs once every twenty days, served nineteen days ago. The past
-     * decides where the result without it joins the line (`docs/scheduler/scheduler_requirements.md` § *expected result
+     * decides where the result without it joins the line (`docs/scheduler/scheduler requirements.md` § *expected result
      * from a specific example*), so the window must reach the panel: read back as far as the rule says, the decision is
      * the one the whole history gives.
      */
@@ -175,7 +175,7 @@ class SchedulePastLookbackTest {
     /**
      * User question 2026-11-29: a task at 50 % gets 50 % of the time in a perfect situation, *"even if task A was
      * present 100 % of the time for 4 years straight a few days ago"*. The past only decides where the result without it
-     * joins the line (`docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*): nothing of
+     * joins the line (`docs/scheduler/scheduler requirements.md` § *expected result from a specific example*): nothing of
      * the four years is caught up, however much of them is read.
      */
     @Test

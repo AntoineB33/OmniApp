@@ -560,10 +560,9 @@ class SearchAddedElementsTest {
         val s = account()
         val min = 60_000L
         fun only(key: String) = SearchDomain.resolve(s, listOf(key))
-        val quarter = only("RestrictivePeriod/" + PeriodKinds.BREAK_15MIN)
-        assertEquals(1, quarter.size)
-        // The button: the break's own length. A 5-minute break has its own; a 20-second one is shorter than a block.
-        assertEquals(15 * min, SearchDomain.placementDefaultLength(s, quarter))
+        val away = only("RestrictivePeriod/" + PeriodKinds.BREAK_5MIN)
+        assertEquals(1, away.size)
+        // The button: the break's own length.
         assertEquals(5 * min, SearchDomain.placementDefaultLength(s, only("RestrictivePeriod/" + PeriodKinds.BREAK_5MIN)))
         assertNull(SearchDomain.placementDefaultLength(s, only("RestrictivePeriod/" + PeriodKinds.BREAK_20S)))
         // Other elements with a length of their own: a task's minimum time, the Sleep schedule's two lengths.
@@ -591,21 +590,21 @@ class SearchAddedElementsTest {
         assertNull(ring("Alarm/alarm-2"), "a silent ring has no length")
         // None for a period with no length of its own, nor where one of several has none or they disagree.
         assertNull(SearchDomain.placementDefaultLength(s, only("RestrictivePeriod/" + PeriodKinds.NO_SCREEN)))
-        assertNull(SearchDomain.placementDefaultLength(s, quarter + only("RestrictivePeriod/" + PeriodKinds.NO_SCREEN)))
-        assertNull(SearchDomain.placementDefaultLength(s, quarter + only("RestrictivePeriod/" + PeriodKinds.BREAK_5MIN)))
+        assertNull(SearchDomain.placementDefaultLength(s, away + only("RestrictivePeriod/" + PeriodKinds.NO_SCREEN)))
+        assertNull(SearchDomain.placementDefaultLength(nights, away + only("RestrictivePeriod/" + PeriodKinds.SLEEP)))
         assertNull(SearchDomain.placementDefaultLength(s, emptyList()))
 
         // The rule: longer than its name implies AND reaching past now — refused. Each alone is not.
         val now = 1_800_000_000_000L
-        fun violation(from: Long, to: Long, added: List<SearchDomain.Result> = quarter) = SearchDomain.placementBreakViolation(s, added, from, to, now)
-        assertNull(violation(now + 10 * min, now + 25 * min), "exactly its length, ahead of the line")
-        assertNotNull(violation(now + 10 * min, now + 26 * min), "a minute too long, ahead of the line")
+        fun violation(from: Long, to: Long, added: List<SearchDomain.Result> = away) = SearchDomain.placementBreakViolation(s, added, from, to, now)
+        assertNull(violation(now + 10 * min, now + 15 * min), "exactly its length, ahead of the line")
+        assertNotNull(violation(now + 10 * min, now + 16 * min), "a minute too long, ahead of the line")
         assertNotNull(violation(now - 20 * min, now + min), "too long, and its end is past the line")
         assertNull(violation(now - 60 * min, now - 10 * min), "too long but wholly behind the line: history rewritten")
         assertNull(violation(now - 20 * min, now), "ending at the line is not past it")
-        assertNull(violation(now + 10 * min, now + 20 * min), "shorter is not what the rule refuses")
+        assertNull(violation(now + 10 * min, now + 14 * min), "shorter is not what the rule refuses")
         // It is the break that is refused, whatever is added with it; a period that is no break has no such rule.
-        assertNotNull(violation(now, now + 60 * min, quarter + only("Task/" + apple.value)))
+        assertNotNull(violation(now, now + 60 * min, away + only("Task/" + apple.value)))
         assertNull(violation(now, now + 600 * min, only("RestrictivePeriod/" + PeriodKinds.NO_SCREEN)))
         assertEquals("15 min", SearchDomain.lengthText(15 * min))
         assertEquals("8 h 30", SearchDomain.lengthText(510 * min))
@@ -659,7 +658,7 @@ class SearchAddedElementsTest {
         var removed = s
         SearchDomain.blockRemoveIntents(s, blocks).forEach { removed = SchedulerReducer.reduce(removed, it) }
         assertEquals(emptyList(), SearchDomain.blocksOfAdded(removed, added, TimeZone.UTC))
-        // (`calendar_requirements.md`: Apple's removal leaves the period "x -> no Apple" over its span, and the period's
+        // (`calendar requirements.md`: Apple's removal leaves the period "x -> no Apple" over its span, and the period's
         // removal "x -> no <period>" over its own.)
         val noPeriod = removed.panels.single { PeriodKinds.refusedPeriodOf(it.restrictiveKind) != null }
         assertEquals(period.startMillis to period.endMillis, noPeriod.startEpochMillis to noPeriod.endEpochMillis)
@@ -734,7 +733,7 @@ class SearchAddedElementsTest {
         assertEquals(third.startMillis + HOUR, moved.panels.single { it.id == SearchDomain.blockIdAfterEdit(r, third) }.startEpochMillis)
         var cut = r
         SearchDomain.blockRemoveIntents(r, listOf(week[2])).forEach { cut = SchedulerReducer.reduce(cut, it) }
-        // `calendar_requirements.md`: "it actually doesn't remove B but places a period x … with 'x -> no B'": over its span, and
+        // `calendar requirements.md`: "it actually doesn't remove B but places a period x … with 'x -> no B'": over its span, and
         // the pattern is as it was; that occurrence alone is not on the calendar, and is again once x is taken back.
         val x = cut.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }
         assertEquals(week[2].startMillis to week[2].endMillis, x.startEpochMillis to x.endEpochMillis)

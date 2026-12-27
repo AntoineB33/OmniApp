@@ -37,10 +37,10 @@ import org.example.project.time.AppClock
 class PastSleepAfterShutdownTest {
     private val MIN = 60_000L
     private val HOUR = 60 * MIN
-    // 2023-11-15 12:00 UTC; the night before it is 23:00 → 07:30 (the default schedule).
+    // 2023-11-15 12:00 UTC; the night before it is 22:50 → 06:50 (the default schedule).
     private val NOON = 1_700_049_600_000L
     private val CLOSED = NOON - 10 * HOUR // 02:00, three hours into the night
-    private val WAKE = NOON - 4 * HOUR - 30 * MIN // 07:30
+    private val WAKE = NOON - 5 * HOUR - 10 * MIN // 06:50
 
     @AfterTest
     fun resetSeams() {
@@ -115,7 +115,7 @@ class PastSleepAfterShutdownTest {
     @Test
     fun the_scheduled_night_the_app_was_closed_over_is_recorded_as_sleep_whatever_the_locks_say() {
         for (locked in listOf(listOf(DeviceSleepGap(CLOSED, NOON)), emptyList(), null)) {
-            assertEquals(listOf(TaskTimeRange(WAKE - 8 * HOUR - 30 * MIN, WAKE)), sleepRecordedAfterRestart(locked), "the whole night, the hours before the app was closed with it")
+            assertEquals(listOf(TaskTimeRange(WAKE - 8 * HOUR, WAKE)), sleepRecordedAfterRestart(locked), "the whole night, the hours before the app was closed with it")
         }
     }
 
@@ -149,7 +149,7 @@ class PastSleepAfterShutdownTest {
 
     @Test
     fun the_fast_move_of_a_wake_freezes_the_whole_sleep_period_it_crosses() {
-        assertEquals(listOf(TaskTimeRange(NOON - 13 * HOUR, WAKE)), sleepFrozenByWake(), "23:00 → 07:30")
+        assertEquals(listOf(TaskTimeRange(WAKE - 8 * HOUR, WAKE)), sleepFrozenByWake(), "22:50 → 06:50")
     }
 
 }

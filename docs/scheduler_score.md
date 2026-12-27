@@ -1,8 +1,8 @@
 # Scheduler score definition
 
-`docs/scheduler/scheduler_requirements.md` asks for "the best possible score for the two optimization criteria" without
+`docs/scheduler/scheduler requirements.md` asks for "the best possible score for the two optimization criteria" without
 defining the score, and leaves the definition to the implementation. This document is that definition. It adds no
-requirement: it only fixes what "best" means. Every § below names a section of `docs/scheduler/scheduler_requirements.md`.
+requirement: it only fixes what "best" means. Every § below names a section of `docs/scheduler/scheduler requirements.md`.
 
 **Implemented in part (2026-11-08).** `ScoreModel` now scores each task's own compensation length $\lambda_i$, the
 rare tasks discounted over their own $\tau_i$ (and $\Theta$ over the ordinary ones), and reads each task's past back to
@@ -15,7 +15,7 @@ cycle in closed form, and the past beyond the cap. line_manager's score (`tests/
 
 * All times are in minutes. $x$ is the $now line$ and $m$ its mode.
 * $R(t)$ is the rule state input in force at instant $t$. *(2026-12-19)* **The targets along the timeline are one
-  evolution** — `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example* speaks of the
+  evolution** — `docs/scheduler/scheduler requirements.md` § *expected result from a specific example* speaks of the
   "presence ratio target evolution" and asks for the targets to be matched "as much as possible in any windows": a
   window's target is the evolution integrated over it (`ScoreModel.Evolution`, a moving stretch sampled in steps), and
   the fill is one search under it. Until then each stretch was decided under the state in force there alone, a new state
@@ -116,7 +116,7 @@ so the reach below is kept (`SchedulePastLookbackTest`).
 
 ## Criterion 1: the presence ratios matched in every window *(2026-12-19)*
 
-`docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: *"the presence ratio targets are
+`docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: *"the presence ratio targets are
 matched as much as possible in any windows. That means here starting with 10min of B, then 10min of C."*
 
 * $e_i(t)$ is task $i$'s service minus its target since the windows began (the schedule's start when it is made from
@@ -329,7 +329,7 @@ bound stays one.
 * **The score of a continuation is the pair $(D, J)$, compared in that order, lower is better**, with
   $J = J_1 + w\,J_2 + w_X\,J_3$ and $D$ the shortfall of § *Quantities by a date* (0 when there is none, so $J$ alone
   as before). Two values of $D$ within one second of each other are equal. Hard constraints are not in the score:
-  a continuation that violates any requirement of `docs/scheduler/scheduler_requirements.md` (resilience 0, pre-placed tasks,
+  a continuation that violates any requirement of `docs/scheduler/scheduler requirements.md` (resilience 0, pre-placed tasks,
   dynamic restrictive periods, $now line$ modes, frozen past) is not a candidate at all. Nor is leaving schedulable time
   to nobody where a task may run *(2026-11-18)*.
 * **The best possible score** at $(x, m)$ is the infimum of $(D, J)$, in that order, over all candidate

@@ -17,7 +17,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.sync.SyncState
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept in the order they were made,
+ * `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits, kept in the order they were made,
  * minus those the user decided to permanently delete … Where edits contradict each other … the newer one wins. … when that
  * contradiction disappears, it applies again"* and *"Delays in syncing between devices can modify data retroactively"* — edits of
  * the calendar, and steps back and forward along them, made on two devices that meet now and then through the app's own sync

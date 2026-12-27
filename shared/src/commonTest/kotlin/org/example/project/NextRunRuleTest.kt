@@ -28,7 +28,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * **When the generator runs is what the generated script in force says** (`docs/scheduler/scheduler_requirements.md`):
+ * **When the generator runs is what the generated script in force says** (`docs/scheduler/scheduler requirements.md`):
  * *"When q is lower, then a rules generator run will be faster and use less CPU resources to solve the optimization
  * problems, and the current generated script will trigger less frequently a new rules generator run"*.
  *
@@ -85,8 +85,12 @@ class NextRunRuleTest {
         return Harness(engine, vm, stages, scope)
     }
 
+    /** (the default mode is off: with a screen on, a break due an hour in is pushed ahead of the chip, and the plan laid again around it) */
     private fun withATask(): SchedulerState {
-        val empty = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0))
+        val empty = SchedulerState.empty().copy(
+            sleep = SleepSchedule(sleepDurationMinutes = 0),
+            modeSwitches = org.example.project.scheduler.domain.LineModes.switched(emptyList(), org.example.project.scheduler.domain.LineMode.IntensiveWhenScreenOn, false, 0L),
+        )
         return SchedulerReducer.reduce(empty, SchedulerIntent.SetCellTitle(empty.lists[empty.rootListId]!!.cellIds[0], "A"))
     }
 

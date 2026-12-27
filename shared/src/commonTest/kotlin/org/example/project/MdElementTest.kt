@@ -6,6 +6,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.ElementTree
 import org.example.project.scheduler.domain.MdDomain
+import org.example.project.scheduler.domain.MdElement
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.persistence.SchedulerStateCodec
@@ -114,5 +115,21 @@ class MdElementTest {
              "tasks":[{"id":"t0","title":"X"}]}
             """.trimIndent()
         assertTrue(assertNotNull(SchedulerStateCodec.decode(json)).mdElements.isEmpty())
+    }
+
+    /** `docs/general/md files.md`: the files "associated" to it, said on either of the two. */
+    @Test
+    fun a_file_lists_the_files_associated_with_it() {
+        val (s0, _) = stateWithOneTask()
+        val a = MdElement("md-1", "# A", listOf("Md/md-2"))
+        val b = MdElement("md-2", "# B")
+        val s = s0.copy(mdElements = listOf(a, b, MdElement("md-3", "# C")))
+        val relations = MdDomain.relations(s)
+        assertEquals(listOf("md-2"), relations.getValue("md-1").associated)
+        assertEquals(listOf("md-1"), relations.getValue("md-2").associated)
+        assertEquals(emptyList(), relations.getValue("md-3").associated)
+        val names = mapOf("md-1" to "A.md", "md-2" to "B.md", "md-3" to "C.md")
+        assertTrue("## Files associated with this one\n\n- B.md" in MdDomain.withLists(a.text, relations.getValue("md-1"), names))
+        assertEquals("# C", MdDomain.withLists("# C", relations.getValue("md-3"), names), "an empty list is left out")
     }
 }

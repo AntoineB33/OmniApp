@@ -15,7 +15,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *Drag in the calendar* (user 2026-12-22): *"When the user checks or unchecks
+ * `docs/scheduler/calendar requirements.md` § *Drag in the calendar* (user 2026-12-22): *"When the user checks or unchecks
  * in P, the drag the user did is rewritten in history (even the history units) to match P."* — [SchedulerIntent.RecordDrag].
  */
 class RecordDragTest {

@@ -23,7 +23,7 @@ import org.example.project.time.AppClock
 import org.example.project.ui.PlacedRecord
 
 /**
- * `docs/scheduler/calendar_requirements.md`: any block can be dragged — a screen break too, behind the line or ahead of
+ * `docs/scheduler/calendar requirements.md`: any block can be dragged — a screen break too, behind the line or ahead of
  * it — and *"each new position of the mouse … removes A and place x where A no longer is, and places A in the new
  * position"*. A dragged break is the user's edit: their period of the break's kind where it is released, and "x -> no
  * <break>" where it no longer is — synced as any edit (*"one line per account"*), and read by the break machine as that

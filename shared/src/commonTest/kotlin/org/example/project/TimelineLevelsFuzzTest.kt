@@ -28,7 +28,7 @@ import org.example.project.time.AppClock
  * tm_level where nothing is at t_r. What is in the timeline is the result of the overlap of those tm_levels, applying
  * them from top to bottom, ignoring those that are incompatible with the higher tm_levels."*
  *
- * The model is a stack of what the user stated, the newest on top (`docs/scheduler/scheduler_requirements.md`: *"The line is
+ * The model is a stack of what the user stated, the newest on top (`docs/scheduler/scheduler requirements.md`: *"The line is
  * computed from all the user's edits, kept in the order they were made … the newer one wins. An older edit gives way only
  * where, and as long as, it contradicts newer ones"*). A block moved is stated again whole, every part of it, shown or hidden;
  * an edge dragged states again the interval the hand held, and leaves what else there is of the block — hidden under a newer
@@ -36,7 +36,7 @@ import org.example.project.time.AppClock
  * read from the top: a period is ignored under a period of its own kind and where it — with the periods the account's
  * rules bring with it — would refuse a task above it; a task panel is ignored where a period above refuses its task
  * and under another task's panel that was not positioned to share the width. A percentage said of a block is the newest
- * thing said, and puts it over nobody (`docs/scheduler/calendar_requirements.md` § *Width sharing*):
+ * thing said, and puts it over nobody (`docs/scheduler/calendar requirements.md` § *Width sharing*):
  * two whose percentages fit in 100 % are there together. A block removed stays, under the period its removal places (*"it
  * actually doesn't remove B but places a period x … 'x -> no B'"*). What the worked examples of
  * [TimelineLevelsTest] show on five cases, this asks of every case the seeds reach — so that a combination nobody
@@ -168,7 +168,7 @@ class TimelineLevelsFuzzTest {
                         val panel = shown.random(random)
                         log += "remove ${whatOf(panel)} ${panel.id}"
                         state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(panel.id))
-                        // `docs/scheduler/calendar_requirements.md`: removing B places a period "x -> no B" over it, the
+                        // `docs/scheduler/calendar requirements.md`: removing B places a period "x -> no B" over it, the
                         // newest block (on the top level), and removes nothing. One that is itself a removal is taken back.
                         nextStack =
                             if (PeriodKinds.isRemovalKind(panel.restrictiveKind)) without(stack, panel)

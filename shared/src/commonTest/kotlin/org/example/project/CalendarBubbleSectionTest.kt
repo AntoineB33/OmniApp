@@ -44,25 +44,14 @@ class CalendarBubbleSectionTest {
 
     // ----- a period's companions ------------------------------------------------------------------------
 
+    /** The companion is a period in force wherever the break is, and the bubble names it with the break's own times. */
     @Test
-    fun a_sleep_window_names_its_no_screen_companion_over_its_own_span() {
-        // The anomaly: hovering a sleep window named "Sleep" only. Its "No screen" line hung on pause
-        // EVIDENCE enclosing the band (an inactivity gap, passed by position into the wrong parameter), so a
-        // night with none — every future one — named nothing but the sleep. The companion is a period in
-        // force wherever the sleep is, and the bubble names it with the sleep's own times.
+    fun a_break_names_its_no_screen_companion_over_its_own_span_and_a_night_has_none() {
         assertEquals(
-            // ("sleep" → "looking 20 feet away" → no "exhausting the eyes", 2026-12-25)
-            listOf(
-                CalendarBubbleSection(Kind.Inactivity, "Looking 20 feet away", "23:00:00 – 07:00:00"),
-                CalendarBubbleSection(Kind.NoScreen, "No screen", "23:00:00 – 07:00:00"),
-            ),
-            companionBubbleSections(PeriodKinds.SLEEP, PeriodKindConfig.DEFAULT, "23:00:00 – 07:00:00"),
+            listOf(CalendarBubbleSection(Kind.NoScreen, "No screen", "14:00:00 – 14:05:00")),
+            companionBubbleSections(PeriodKinds.BREAK_5MIN, PeriodKindConfig.DEFAULT, "14:00:00 – 14:05:00"),
         )
-        // The wind-down hour carries one too.
-        assertEquals(
-            listOf(Kind.Inactivity, Kind.NoScreen),
-            companionBubbleSections(PeriodKinds.BEFORE_BED, PeriodKindConfig.DEFAULT, "x").map { it.kind },
-        )
+        for (kind in listOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED)) assertEquals(emptyList(), companionBubbleSections(kind, PeriodKindConfig.DEFAULT, "x"))
     }
 
     @Test

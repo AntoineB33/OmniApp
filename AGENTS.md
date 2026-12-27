@@ -37,7 +37,7 @@ disagrees with the user's documents above, the user's documents win.
 - `./gradlew :shared:startupCheck` — headless start-up on a copy of the release DB. Run it before reporting a client
   change done: a green `jvmTest` once shipped a release that drew no window for 90 s.
 - `./gradlew :shared:specCheck` — the calendar a copy of the release DB draws, judged against
-  `docs/scheduler/default_scheduler_rules.md`. A change to what the calendar draws is not done while it is red; never
+  `docs/scheduler/default constraints and optimization goals.md`. A change to what the calendar draws is not done while it is red; never
   weaken a check to make it pass.
 - `./gradlew :shared:longTest` — the long scheduler simulations (`-PlongScale=0.25` to shrink them). Not in
   `checkChange`: run it before reporting done a change to what the scheduler answers, and read what it prints.

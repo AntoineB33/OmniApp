@@ -37,7 +37,7 @@ import org.example.project.ui.MenuControlHost
 import org.example.project.ui.MenuControlItem
 
 /**
- * The generated script as the user meets it (`docs/scheduler/scheduler_requirements.md`: *"The generated script is changed
+ * The generated script as the user meets it (`docs/scheduler/scheduler requirements.md`: *"The generated script is changed
  * only when the generator finds a new one or the user edits it"*): the field says the script in force, follows it until
  * the user writes in it, does what they wrote by its button — and, refused, turns the row above it red and keeps the text
  * as typed (`docs/general/window_row.md` § *User edit errors*).

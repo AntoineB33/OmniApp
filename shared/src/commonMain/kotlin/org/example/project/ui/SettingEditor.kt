@@ -223,6 +223,17 @@ private fun SettingControl(
         // User 2026-12-22: the rows laid out by their categories ([SearchDomain.Config.categoryTree]).
         SearchDomain.Setting.CategoryTree ->
             CompactSwitch(checked = config.categoryTree, onCheckedChange = { onChange(config.copy(categoryTree = it)) })
+        // User 2026-12-27: the user's own order of its categories ([SearchDomain.Config.categoryOrder]).
+        SearchDomain.Setting.CategoryOrder -> {
+            val titles = state.categories.associate { org.example.project.scheduler.domain.ElementTree.categoryKey(it.id) to it.title }
+            OrderedEntriesEditor(
+                config.categoryOrder.filter { it in titles }, titles.keys.toList(), { titles[it].orEmpty() }, "categories", "Add a category", "The app's order",
+                "Empty: the app's order, with as few category rows as possible.",
+            ) { onChange(config.copy(categoryOrder = it)) }
+        }
+        // User 2026-12-27: a row's sub-list in a pop-up window ([SearchDomain.Config.expandInPopup]).
+        SearchDomain.Setting.ExpandInPopup ->
+            CompactSwitch(checked = config.expandInPopup, onCheckedChange = { onChange(config.copy(expandInPopup = it)) })
         // User rule 2026-11-12: a button on every element of the list to drop it.
         SearchDomain.Setting.BarInEditMode ->
             CompactSwitch(checked = config.barInEditMode, onCheckedChange = { onChange(config.copy(barInEditMode = it)) })
@@ -811,25 +822,36 @@ private fun PinWhenEditor(rules: List<SearchDomain.PinWhen>, onChange: (List<Sea
 }
 
 @Composable
-private fun EntriesEditor(entries: List<String>, onChange: (List<String>) -> Unit) {
+private fun EntriesEditor(entries: List<String>, onChange: (List<String>) -> Unit) =
+    OrderedEntriesEditor(
+        entries, org.example.project.scheduler.domain.ContextDomain.ROW_MENU_ENTRIES, { it }, "menu entries", "Add an entry", "Every entry",
+        "Empty: every entry the menu has, in its own order. Set: these, in this order; the others are not listed.", onChange,
+    )
+
+/** Some of [all], in the order the user gives them, each named by [titleOf]: added from a list, moved, taken out. */
+@Composable
+private fun OrderedEntriesEditor(
+    entries: List<String>, all: List<String>, titleOf: (String) -> String, listName: String, add: String, clear: String, info: String,
+    onChange: (List<String>) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(COMPACT_ROW_GAP), modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val left = org.example.project.scheduler.domain.ContextDomain.ROW_MENU_ENTRIES.filter { it !in entries }
+            val left = all.filter { it !in entries }
             var open by remember { mutableStateOf(false) }
             val popupOpener = rememberPopupOpener()
             Box { OpenedBy(popupOpener) {
-                FrameButton("Add an entry", enabled = left.isNotEmpty()) { open = !open }
-                OptionSearchMenu("menu entries",
+                FrameButton(add, enabled = left.isNotEmpty()) { open = !open }
+                OptionSearchMenu(listName,
                     open = open,
                     onDismiss = { open = false },
-                    options = choiceOptions(left, { it }) { entry ->
+                    options = choiceOptions(left, titleOf) { entry ->
                         open = false
                         onChange(entries + entry)
                     },
                 )
             }}
-            if (entries.isNotEmpty()) FrameButton("Every entry") { onChange(emptyList()) }
-            InfoMark("Empty: every entry the menu has, in its own order. Set: these, in this order; the others are not listed.")
+            if (entries.isNotEmpty()) FrameButton(clear) { onChange(emptyList()) }
+            InfoMark(info)
         }
         entries.forEachIndexed { index, entry ->
             Row(
@@ -837,7 +859,7 @@ private fun EntriesEditor(entries: List<String>, onChange: (List<String>) -> Uni
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.defaultMinSize(minHeight = org.example.project.scheduler.ui.TASK_ROW_MIN_HEIGHT),
             ) {
-                Text(text = "${index + 1}. $entry", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(text = "${index + 1}. ${titleOf(entry)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 MoveMark("↑", enabled = index > 0) { onChange(entries.toMutableList().apply { add(index - 1, removeAt(index)) }) }
                 MoveMark("↓", enabled = index < entries.lastIndex) { onChange(entries.toMutableList().apply { add(index + 1, removeAt(index)) }) }
                 CrossButton { onChange(entries - entry) }

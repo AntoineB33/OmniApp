@@ -5,7 +5,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *drag in the calendar* (user 2026-12-20): **what a press on the calendar
+ * `docs/scheduler/calendar requirements.md` § *drag in the calendar* (user 2026-12-20): **what a press on the calendar
  * could take hold of, and whether that is ambiguous.**
  *
  * *"When the user wants to move an element interval bound, the user can drag the element interval bound. If the user
@@ -50,7 +50,7 @@ data class DragTarget(
     val taskPanel: Boolean,
     /** Its top and bottom can be dragged (a screen break lasts what its name says). */
     val resizable: Boolean = true,
-    /** Where another panel is drawn above it (`calendar_requirements.md` § *width sharing*): a press there is that one's. */
+    /** Where another panel is drawn above it (`calendar requirements.md` § *width sharing*): a press there is that one's. */
     val covered: List<DragRect> = emptyList(),
     /** How high it is drawn: above every one with a smaller [z]. */
     val z: Int = 0,
@@ -97,7 +97,7 @@ data class DragEdit(
 }
 
 /**
- * `calendar_requirements.md` § *Drag in the calendar*, **Sorting** — likeliest first: *"bound drag is higher than block
+ * `calendar requirements.md` § *Drag in the calendar*, **Sorting** — likeliest first: *"bound drag is higher than block
  * drag because the user specifically clicked on a bound"*, then *"from highest to lowest in the z axis"*, then *"the drag
  * that is closer to the click position"*. Where these say nothing: the smaller block.
  */

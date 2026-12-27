@@ -312,11 +312,11 @@ val scriptsProbe by tasks.registering(Test::class) {
 }
 
 // `DefaultRulesOnRealAccountTest`: the calendar a real account draws ahead of now, judged against
-// `docs/scheduler/default_scheduler_rules.md` by an independent checker (`spec/DefaultRulesOracle.kt`). On a COPY of the
+// `docs/scheduler/default constraints and optimization goals.md` by an independent checker (`spec/DefaultRulesOracle.kt`). On a COPY of the
 // release DB (or `-PspecDb=<path>`), like `startupCheck`; `-PspecHours=` for the window (48 by default). Headless.
 val specCheck by tasks.registering(Test::class) {
     group = "verification"
-    description = "Checks the calendar a real account draws against docs/scheduler/default_scheduler_rules.md, on a DB copy."
+    description = "Checks the calendar a real account draws against docs/scheduler/default constraints and optimization goals.md, on a DB copy."
     val testCompilation = kotlin.jvm().compilations.getByName("test")
     testClassesDirs = testCompilation.output.classesDirs
     classpath = files(testCompilation.output.allOutputs, testCompilation.runtimeDependencyFiles)

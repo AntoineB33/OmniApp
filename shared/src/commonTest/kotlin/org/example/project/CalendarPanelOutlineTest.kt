@@ -241,7 +241,7 @@ class CalendarPanelOutlineTest {
 
     @Test
     fun a_pressed_look_away_is_the_users_edit_and_blue() {
-        // `calendar_requirements.md`: "When a user edits an interval of an element, it becomes outlined in blue." The
+        // `calendar requirements.md`: "When a user edits an interval of an element, it becomes outlined in blue." The
         // "look away now" press adds a "20s break" on [press, press + 20 s]: only the user places it there (R73), so it
         // is drawn as theirs, and unpinning it takes the blue off as for any block of the user's.
         val s = SchedulerReducer.reduce(

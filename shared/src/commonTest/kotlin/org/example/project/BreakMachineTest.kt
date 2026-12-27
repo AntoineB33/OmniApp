@@ -8,8 +8,6 @@ import org.example.project.scheduler.domain.BankedBreak
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.BreakMachine.Event
 import org.example.project.scheduler.domain.ChipMode
-import org.example.project.scheduler.domain.DynamicPeriods.LABEL_15MIN
-import org.example.project.scheduler.domain.DynamicPeriods.LABEL_20S
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_5MIN
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_AWAY
@@ -19,8 +17,8 @@ import org.example.project.scheduler.domain.EyeBreaks
 import org.example.project.scheduler.domain.SchedulerDomain
 
 /**
- * The line moved over the three screen breaks ([BreakMachine]): entered where `docs/scheduler/default_scheduler_rules_english.md`
- * places them, cut by a "user action" or a mode, entered again after it. WHERE they fall is judged apart (`spec/EyeBreaksTest`).
+ * The line moved over the screen breaks ([BreakMachine]): entered where `docs/scheduler/default constraints and optimization goals.md`
+ * has them, cut by a "user action" or a mode, entered again after it. WHERE they fall is judged apart (`spec/EyeBreaksTest`).
  */
 class BreakMachineTest {
     private val SEC = 1_000L
@@ -38,19 +36,17 @@ class BreakMachineTest {
     @Test
     fun the_default_breaks_are_the_rules_lengths_and_gaps() {
         assertEquals(
-            listOf(Triple(LABEL_20S, 20 * SEC, 20 * MIN), Triple(LABEL_5MIN, 5 * MIN, HOUR), Triple(LABEL_15MIN, 15 * MIN, 2 * HOUR)),
+            listOf(Triple(LABEL_5MIN, 5 * MIN, HOUR)),
             specs.map { Triple(it.label, it.durationMillis, it.cadenceMillis) },
         )
     }
 
     @Test
-    fun after_a_night_a_break_every_20_minutes_a_5min_one_after_an_hour_and_a_15min_one_after_two() {
+    fun after_a_night_a_break_every_hour() {
         val events = ArrayList<Event>()
-        val s = BreakMachine.advance(morning, T0 + 2 * HOUR + 10 * MIN, night, specs, events)
-        assertEquals(listOf(T0 + HOUR), started(events, LABEL_5MIN).map { it.startMillis }.take(1))
-        assertEquals(T0 + 2 * HOUR, started(events, LABEL_15MIN).single().startMillis)
-        assertTrue(BreakMachine.activesOf(s).any { it.label == LABEL_15MIN })
-        assertTrue(started(events, LABEL_20S).size >= 4)
+        val s = BreakMachine.advance(morning, T0 + 2 * HOUR + 6 * MIN, night, specs, events)
+        assertEquals(listOf(60L, 125L), started(events, LABEL_5MIN).map { (it.startMillis - T0) / MIN })
+        assertTrue(BreakMachine.activesOf(s).any { it.label == LABEL_5MIN })
     }
 
     @Test
@@ -65,7 +61,7 @@ class BreakMachineTest {
         assertEquals(BreakMachine.predict(morning, T0 + 9 * HOUR, night, specs).map { it.startMillis to it.label }.toSet(), once.filterIsInstance<Event.Started>().map { it.startMillis to it.label }.toSet())
     }
 
-    /** "user action" → "exhausting the eyes": the point cuts the break, and its rule places it again right after. */
+    /** "user action" → "intensive screen tasks": the point cuts the break, and its rule places it again right after. */
     @Test
     fun an_action_in_a_break_cuts_it_and_it_starts_again_right_after() {
         val events = ArrayList<Event>()
@@ -98,7 +94,7 @@ class BreakMachineTest {
         assertEquals(MODE_AT_SCREEN, BreakMachine.effectiveMode(morning))
     }
 
-    /** *Mode "resting when locked" → "computer" or "phone" or no "exhausting the eyes"*: a break goes on in a lock, and begins in one. */
+    /** With every screen off nothing is asked of the chip: a break goes on in a lock, and begins in one. */
     @Test
     fun a_lock_keeps_no_break_out() {
         val events = ArrayList<Event>()
@@ -126,22 +122,22 @@ class BreakMachineTest {
         fun inIt(s: BreakMachine.State) = BreakMachine.activesOf(s).filter { it.byUser }.map { (it.startMillis - T0) / MIN to (it.endMillis - T0) / MIN }
         var s = BreakMachine.advance(morning, T0 + 32 * MIN, night, mine)
         assertEquals(listOf(30L to 40L), inIt(s))
-        s = BreakMachine.switchMode(s, ChipMode.EYES_NO_BREAK)
+        s = BreakMachine.switchMode(s, ChipMode.INTENSIVE)
         assertEquals(emptyList(), inIt(s))
         s = BreakMachine.advance(s, T0 + 37 * MIN, night, mine)
         assertEquals(emptyList(), inIt(s))
         s = BreakMachine.advance(BreakMachine.switchMode(s, MODE_AT_SCREEN), T0 + 38 * MIN, night, mine)
         assertEquals(listOf(37L to 40L), inIt(s))
-        // Two minutes and three: no whole 5min break, so the one due an hour after the night still is.
-        assertEquals(T0 + HOUR, BreakMachine.dueOf(BreakMachine.advance(s, T0 + 45 * MIN, night, mine), LABEL_5MIN, night, mine))
+        // Two minutes and three: no whole break. One begins with the three, which are spared, so the next is an hour after it.
+        assertEquals(T0 + 102 * MIN, BreakMachine.dueOf(BreakMachine.advance(s, T0 + 45 * MIN, night, mine), LABEL_5MIN, night, mine))
     }
 
-    /** Mode "no break" ends the break the line is in: it is due again, whole, when the mode ends. */
+    /** A mode of screen tasks ends the break the line is in: it is due again, whole, when the mode ends. */
     @Test
     fun a_mode_that_refuses_a_break_ends_it_and_it_comes_whole_after_it() {
         val events = ArrayList<Event>()
         var s = BreakMachine.advance(morning, T0 + HOUR + 2 * MIN, night, specs)
-        s = BreakMachine.switchMode(s, ChipMode.EYES_NO_BREAK, events)
+        s = BreakMachine.switchMode(s, ChipMode.INTENSIVE, events)
         assertEquals(Event.Cut(LABEL_5MIN, T0 + HOUR, T0 + HOUR + 2 * MIN, byMode = true), events.single())
         s = BreakMachine.advance(s, T0 + HOUR + 6 * MIN, night, specs, events)
         s = BreakMachine.switchMode(s, MODE_AT_SCREEN, events)
@@ -151,21 +147,25 @@ class BreakMachineTest {
         assertEquals(5 * MIN, started(events, LABEL_5MIN).single().let { it.endMillis - it.startMillis })
     }
 
-    /** *"the end of a continuous no "exhausting the eyes" stretch of 15 minutes"*: a lock that long is one. */
+    /** A break that falls due in a lock is taken there, and the next is an hour of work after it. */
     @Test
-    fun a_lock_of_15_minutes_stands_for_the_longer_breaks() {
+    fun a_lock_a_break_was_due_in_has_it() {
         var s = BreakMachine.switchMode(BreakMachine.advance(morning, T0 + 50 * MIN, night, specs), MODE_AWAY)
-        s = BreakMachine.switchMode(BreakMachine.advance(s, T0 + 65 * MIN, night, specs), MODE_AT_SCREEN)
-        assertEquals((65 + 20) * 60L, (BreakMachine.dueOf(s, LABEL_20S, night, specs)!! - T0) / SEC, "the 5min break taken in it ended there")
-        assertEquals((65 + 60) * 60L, (BreakMachine.dueOf(s, LABEL_5MIN, night, specs)!! - T0) / SEC)
-        assertEquals((65 + 120) * 60L, (BreakMachine.dueOf(s, LABEL_15MIN, night, specs)!! - T0) / SEC)
+        s = BreakMachine.switchMode(BreakMachine.advance(s, T0 + 70 * MIN, night, specs), ChipMode.INTENSIVE)
+        assertEquals(125L, (BreakMachine.dueOf(s, LABEL_5MIN, night, specs)!! - T0) / MIN)
     }
 
+    /** At a screen, in the modes on by default, a break that is due is right after the chip however far it goes; the screens off, it begins. */
     @Test
-    fun look_away_now_is_a_20s_break_and_makes_the_next_one() {
-        val s = BreakMachine.conduct(BreakMachine.advance(morning, T0 + 5 * MIN, night, specs), specs)
-        assertEquals(MODE_ON_BREAK, BreakMachine.effectiveMode(s))
-        assertEquals(T0 + 25 * MIN + 20 * SEC, BreakMachine.dueOf(s, LABEL_20S, night, specs))
+    fun a_break_due_at_a_screen_waits_for_the_screens_to_be_off() {
+        val events = ArrayList<Event>()
+        var s = BreakMachine.advance(BreakMachine.switchMode(morning, ChipMode.INTENSIVE), T0 + 80 * MIN, night, specs, events)
+        assertEquals(emptyList(), events)
+        assertEquals(T0 + 80 * MIN + 1, BreakMachine.dueOf(s, LABEL_5MIN, night, specs))
+        s = BreakMachine.advance(BreakMachine.switchMode(s, MODE_AWAY, events), T0 + 86 * MIN, night, specs, events)
+        assertEquals(80L, (started(events, LABEL_5MIN).single().startMillis - T0) / MIN)
+        assertEquals(85L, (events.filterIsInstance<Event.Ended>().single().endMillis - T0) / MIN)
+        assertEquals(145L, (BreakMachine.dueOf(s, LABEL_5MIN, night, specs)!! - T0) / MIN)
     }
 
     @Test
@@ -177,8 +177,6 @@ class BreakMachineTest {
         assertEquals(listOf(T0 + 40 * MIN to true, T0 + 105 * MIN to false), started(events, LABEL_5MIN).map { it.startMillis to it.byUser })
         val ahead = BreakMachine.predict(morning, T0 + 110 * MIN, night, mine)
         assertTrue(ahead.none { it.label == LABEL_5MIN && it.startMillis == placed.startMillis })
-        // It is "looking 20 feet away" for more than 20 seconds: no 20s break until 20 minutes after it.
-        assertEquals(listOf(20 * MIN, 65 * MIN), ahead.filter { it.label == LABEL_20S && it.startMillis < T0 + 70 * MIN }.map { it.startMillis - T0 })
     }
 
     @Test
@@ -190,6 +188,15 @@ class BreakMachineTest {
         // Removed by the user: the line holds it no more.
         val removed = specs.map { if (it.label == LABEL_5MIN) it.copy(removed = listOf(Span(T0 + 31 * MIN, T0 + 32 * MIN))) else it }
         assertEquals(T0 + HOUR, BreakMachine.dueOf(BreakMachine.absorbHistory(s, removed, banked), LABEL_5MIN, night, specs))
+    }
+
+    /** What a build before 2026-12-27 lived: its 15 minutes are away from the screen too, its 20 seconds no more. */
+    @Test
+    fun the_breaks_of_an_older_build_are_read() {
+        val banked = listOf(BankedBreak("15min", T0 + 30 * MIN, T0 + 45 * MIN), BankedBreak("20s", T0 + 50 * MIN, T0 + 50 * MIN + 20 * SEC))
+        assertEquals(T0 + 105 * MIN, BreakMachine.dueOf(BreakMachine.absorbHistory(BreakMachine.initial(T0 + 55 * MIN), specs, banked), LABEL_5MIN, night, specs))
+        val stored = BreakMachine.initial(T0 + 55 * MIN).copy(lived = banked.map { BreakMachine.Lived(it.label, it.startMillis, it.endMillis) })
+        assertEquals(T0 + 105 * MIN, BreakMachine.dueOf(BreakMachine.withSpecs(stored, specs), LABEL_5MIN, night, specs))
     }
 
     @Test

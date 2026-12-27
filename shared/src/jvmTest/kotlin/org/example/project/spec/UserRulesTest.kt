@@ -19,7 +19,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * The user gives rules in the formal syntax (`docs/scheduler/scheduler_requirements.md` R25–R49; user 2026-12-07:
+ * The user gives rules in the formal syntax (`docs/scheduler/scheduler requirements.md` R25–R49; user 2026-12-07:
  * *"Any rule in syntax"*), and the plan obeys them (`UserRules`). C32: they run on the formal engine, the default rules
  * on the hand-written one.
  */
@@ -160,7 +160,7 @@ class UserRulesTest {
         assertTrue(why != null && "in mode \"rest\"" in why, "$why")
     }
 
-    /** `default_scheduler_rules_english.md`'s modes, which the user switches: each is named in a rule as the document names it. */
+    /** `default constraints and optimization goals.md`'s modes, which the user switches: each is named in a rule as the document names it. */
     @Test
     fun a_mode_rule_names_the_modes_the_user_switches() {
         fun on(state: SchedulerState, mode: LineMode, on: Boolean, at: Long): SchedulerState {
@@ -184,22 +184,22 @@ class UserRulesTest {
             assertEquals(emptyList(), placed(on(switchedOn, mode, false, now - h / 2)), mode.title)
         }
         // Two of them at once, and with what the devices say.
-        val rules = "- mode \"no break\" → \"gym\"\n- mode \"inactivity\" and \"gym\" → no \"Work\"\n- mode \"rest\" → \"no screen\""
+        val rules = "- mode \"reading a book\" → \"gym\"\n- mode \"inactivity\" and \"gym\" → no \"Work\"\n- mode \"rest\" → \"no screen\""
         val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules(rules))
         assertNull(state.categoryRuleError)
         val work = state.titleToTaskIds.getValue("Work").first()
         // The kinds of period there, and "no Work" where the task may not be.
         fun kinds(s: SchedulerState, mode: Int): Set<String> =
             UserRules.outputs(s, emptyList(), now, now + day, mode).periods.mapTo(HashSet()) { if (it.kind == PeriodKinds.noTaskKind(work) || work in it.without) "no Work" else it.kind }
-        val both = on(on(state, LineMode.NoBreak, true, now - 2 * h), LineMode.Inactivity, true, now - h)
+        val both = on(on(state, LineMode.ReadingABook, true, now - 2 * h), LineMode.Inactivity, true, now - h)
         assertEquals(setOf("gym", "no Work"), kinds(both, DynamicPeriods.MODE_AT_SCREEN))
         assertEquals(setOf("gym", "no Work", PeriodKinds.NO_SCREEN), kinds(both, DynamicPeriods.MODE_AWAY))
         assertEquals(setOf("gym"), kinds(on(both, LineMode.Inactivity, false, now), DynamicPeriods.MODE_AT_SCREEN))
         // Where two of them cannot both be, the one switched on last is.
-        val against = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- mode \"no break\" → \"gym\"\n- mode \"inactivity\" → no \"gym\""))
+        val against = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- mode \"reading a book\" → \"gym\"\n- mode \"inactivity\" → no \"gym\""))
         assertNull(against.categoryRuleError)
-        assertEquals(setOf("gym"), kinds(on(on(against, LineMode.Inactivity, true, now - 2 * h), LineMode.NoBreak, true, now - h), DynamicPeriods.MODE_AT_SCREEN) - PeriodKinds.noPeriodKind("gym"))
-        assertTrue("gym" !in kinds(on(on(against, LineMode.NoBreak, true, now - 2 * h), LineMode.Inactivity, true, now - h), DynamicPeriods.MODE_AT_SCREEN))
+        assertEquals(setOf("gym"), kinds(on(on(against, LineMode.Inactivity, true, now - 2 * h), LineMode.ReadingABook, true, now - h), DynamicPeriods.MODE_AT_SCREEN) - PeriodKinds.noPeriodKind("gym"))
+        assertTrue("gym" !in kinds(on(on(against, LineMode.ReadingABook, true, now - 2 * h), LineMode.Inactivity, true, now - h), DynamicPeriods.MODE_AT_SCREEN))
         // Which of the devices is unlocked is no rule's to read: said so, not ignored.
         for (device in listOf("computer", "phone")) {
             val why = UserRules.check(account(), "- \"$device\" → no \"Work\"")

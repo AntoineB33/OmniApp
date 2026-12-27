@@ -76,4 +76,24 @@ class CategoryDagTest {
             assertEquals(show(nodes), show(CategoryDag.of(pairs.mapValues { it.value.reversed().toSet() }, emptyMap())))
         }
     }
+
+    /** `docs/general/window_row.md`: *"If the user wants another order, they can change it"*, one under the other. */
+    @Test
+    fun the_users_order_puts_the_categories_one_under_the_other() {
+        val files = mapOf("x" to setOf("A", "B", "C"), "y" to setOf("B", "C"), "z" to setOf("A"))
+        fun shown(first: List<String>) = show(CategoryDag.of(files, files.values.flatten().associateWith { it }, first))
+        assertEquals(setOf("C[]", "C>B[y]", "C>B>A[x]", "A[z]"), shown(listOf("C", "B", "A")))
+        assertTrue("B>C[y]" in shown(listOf("B", "C")), "${shown(listOf("B", "C"))}")
+    }
+
+    /** *"The minimum-node DAG is calculated according to q"*: with little of it, a DAG all the same. */
+    @Test
+    fun with_little_q_it_is_a_dag_all_the_same() {
+        val r = Random(3)
+        val files = (1..200).associate { "f$it" to List(1 + r.nextInt(5)) { "c${r.nextInt(30)}" }.toSet() }
+        val nodes = CategoryDag.of(files, emptyMap(), work = CategoryDag.workFor(1e-6))
+        assertEquals(files.keys, nodes.flatMap { it.files }.toSet())
+        for (n in nodes) for (f in n.files) assertEquals(files.getValue(f), n.path.toSet())
+        assertTrue(CategoryDag.workFor(0.5) > CategoryDag.workFor(0.05))
+    }
 }

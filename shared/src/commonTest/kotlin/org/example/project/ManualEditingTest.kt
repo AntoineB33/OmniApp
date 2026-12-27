@@ -23,9 +23,9 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept in the order they
+ * `docs/scheduler/scheduler requirements.md`: *"The line is computed from all the user's edits, kept in the order they
  * were made … Where edits contradict each other, directly or through the rules, the newer one wins. An older edit gives
- * way only where, and as long as, it contradicts newer ones"*, with `docs/scheduler/calendar_requirements.md`'s removal.
+ * way only where, and as long as, it contradicts newer ones"*, with `docs/scheduler/calendar requirements.md`'s removal.
  *
  * The blocks are stacked in the order of the edits that positioned them ([TimelineLevels.placed],
  * [TimelineLevels.raised]), a block moves whole ([TimelineLevels.carried]), and the rules are read off that stack.
@@ -163,7 +163,7 @@ class ManualEditingTest {
             val newest = added.panels.filter(TimelineLevels::participates).maxBy { it.tmLevel }
             assertTrue(newest.tmOrigin.isBlank() && added.panels.none { it.tmOrigin == newest.id }, told("a block just placed is whole and on top"))
             val removed = SchedulerReducer.reduce(added, SchedulerIntent.RemoveTaskPanel(newest.id))
-            // `docs/scheduler/calendar_requirements.md` (2026-12-06; the rule quoted above left the requirements on
+            // `docs/scheduler/calendar requirements.md` (2026-12-06; the rule quoted above left the requirements on
             // 2026-11-12): removing a block B — a task, or a period — places a period "x -> no B" over it, on top.
             val b = newest.taskId
             val xKind = if (b != null) PeriodKinds.noTaskKind(b) else PeriodKinds.noPeriodKind(newest.restrictiveKind)
@@ -205,7 +205,7 @@ class ManualEditingTest {
             if (random.nextBoolean()) back.reverse()
             // (A block wholly hidden by the other one's move cannot be taken by the hand: nothing to ask of it.)
             for ((block, shift) in back) if (!drag(block, shift)) return@withClock
-            // `docs/scheduler/scheduler_requirements.md` (the rule "moved back, the line is what it was" left it on
+            // `docs/scheduler/scheduler requirements.md` (the rule "moved back, the line is what it was" left it on
             // 2026-11-12): "the newer one wins" — every block stands where it stood, whole, and the ones put back are
             // the newest edits, on top in the order they were put back.
             assertEquals(blockSpans(start), blockSpans(s), told("moved ${moving.map { it.tmBlockId }} and back: a block is not where it was"))
@@ -242,7 +242,7 @@ class ManualEditingTest {
             assertTrue(away.hiddenPanels.isEmpty())
             val y = away.panels.single { it.taskId == s.task("A") }
             val back = SchedulerReducer.reduce(away, SchedulerIntent.UpdateTaskPanel(y.id, y.taskId, y.title, t0 + 10 * HOUR, t0 + 12 * HOUR, pins))
-            // `docs/scheduler/scheduler_requirements.md`: "the newer one wins" — put back, A is the newest edit, over B.
+            // `docs/scheduler/scheduler requirements.md`: "the newer one wins" — put back, A is the newest edit, over B.
             assertEquals(listOf(10L to 12L), shownOf(back, "A"), "A, put back after B was placed, is above it")
             assertEquals(listOf(12L to 13L), shownOf(back, "B"))
             // And dragged onto B from elsewhere, A goes over it, B back whole once A leaves.

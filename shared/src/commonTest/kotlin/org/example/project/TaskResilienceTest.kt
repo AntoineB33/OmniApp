@@ -162,7 +162,7 @@ class TaskResilienceTest {
     /**
      * docs/invariants/scheduler.md / the edit window: **"no task allowed" is the one kind a task cannot be given a resilience
      * to** — it accepts nobody by its own name, so its multiplier is always `0` and there is nothing to
-     * choose. Every other kind is a constraint the user may put on a task (`default_scheduler_rules_english.md`, "Constraints of a
+     * choose. Every other kind is a constraint the user may put on a task (`default constraints and optimization goals.md`, "Constraints of a
      * task tree"), the 20s break included since 2026-12-25. The window filters its rows with this predicate, so the rule is
      * asserted where it lives rather than in Compose.
      */
@@ -198,7 +198,7 @@ class TaskResilienceTest {
     }
 
     /**
-     * `docs/scheduler/default_scheduler_rules_english.md`: *""Inactivity" is where there is no task"* — an override a payload holds
+     * `docs/scheduler/default constraints and optimization goals.md`: *""Inactivity" is where there is no task"* — an override a payload holds
      * for [PeriodKinds.INACTIVITY] is not honoured. Sleep, whose `0` is only a default, is editable like any kind.
      */
     @Test

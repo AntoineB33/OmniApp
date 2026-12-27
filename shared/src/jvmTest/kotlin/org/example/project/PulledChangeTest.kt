@@ -32,7 +32,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't
+ * `docs/scheduler/scheduler requirements.md`: *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't
  * satisfy docs\scheduler\, the instantaneous scheduler starts. When it runs, it almost instantly publishes a generated
  * script so that $i_r$ has a scheduler that is not obviously wrong and satisfies docs\scheduler\"* — on the device a
  * change of the rules ARRIVES at too (`docs/invariants/scheduler.md` § *Progressive Calculation*, **a change another
@@ -126,7 +126,7 @@ class PulledChangeTest {
             val drawn = SchedulerDomain.instantDisplayPlan(pulled, now, front, now, now + HOUR, TimeZone.UTC)
             val fresh = SchedulerDomain.instantDisplayPlan(elsewhere.copy(panels = pulled.panels), now, front, now, now + HOUR, TimeZone.UTC)
             val runs = drawn.filter { it.taskId != null && !it.isRestrictivePeriod && it.endEpochMillis > now }
-            assertTrue(runs.isNotEmpty() && runs.minOf { it.startEpochMillis } == now + 20_000L, "a task right after the 20s break the line begins with, none having been taken: ${runs.take(3).map { it.title to (it.startEpochMillis - now) / 60_000 }}")
+            assertTrue(runs.isNotEmpty() && runs.minOf { it.startEpochMillis } == now, "a task from the line on, nobody being known to have been at a screen before it: ${runs.take(3).map { it.title to (it.startEpochMillis - now) / 60_000 }}")
             assertEquals(
                 fresh.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },
                 drawn.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },

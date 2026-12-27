@@ -3,7 +3,7 @@ package org.example.project.scheduler.ruleline
 
 /**
  * Probability finder: probability rules in the pattern of mode transitions — a port of
- * `C:\code\line_manager\scripts\probability.py` (`docs/scheduler/scheduler_requirements.md`: "used to find probability
+ * `C:\code\line_manager\scripts\probability.py` (`docs/scheduler/scheduler requirements.md`: "used to find probability
  * rules in the mode transitions pattern. This helps the rules generator being more performant with a low q").
  *
  * From the revealed modes it counts, over completed segments, which mode follows which and how long each lasts (the

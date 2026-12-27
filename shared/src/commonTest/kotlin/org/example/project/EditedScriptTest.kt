@@ -29,7 +29,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"The state of the line can be modified only by the user, the mode rules, the
+ * `docs/scheduler/scheduler requirements.md`: *"The state of the line can be modified only by the user, the mode rules, the
  * "generated script" …"* and *"The generated script is changed only when the generator finds a new one or the user edits
  * it"* — **the user edits it**: the text they are shown ([ScriptInWords]) is the script in force, what they make of it is
  * done on the line ([SchedulerIntent.EditScript]) as far as the rules allow, and it stays until a generator plans again.
@@ -285,7 +285,7 @@ class EditedScriptTest {
         val quiet = s.edited { t ->
             t.replace("; run the generator again.", ".").lines().filterNot { it.startsWith("if") && "then run the generator again" in it }.joinToString("\n")
         }.accepted()
-        assertEquals(3, quiet.script.waiting.size, "what the three breaks do at an action: ${quiet.script.waiting}")
+        assertEquals(1, quiet.script.waiting.size, "what the break does at an action: ${quiet.script.waiting}")
         assertTrue(quiet.script.waiting.none(quiet.script::asksForRun))
         now += 10 * MIN
         SchedulerReducer.frozenScreenBreaks = { anchoredRecord(now) } // the breaks moved: there is something to repair
@@ -425,7 +425,7 @@ class EditedScriptTest {
         // The breaks too, which the calendar draws off the machine that executes the script's.
         val env = SchedulerDomain.breakEnvironment(open, now, from + 24 * HOUR, TimeZone.currentSystemDefault(), frozen = anchoredRecord(start))
         val breaks = SchedulerDomain.screenBreakPanels(open.screenBreaks, now, from + 24 * HOUR, env.periods, frozen = env.frozen).filter { it.startEpochMillis >= front }
-        assertTrue(breaks.size > 50, "${breaks.size}")
+        assertTrue(breaks.size > 12, "${breaks.size}")
         for (p in breaks) {
             assertTrue(said.any { (kind, r) -> kind == ScriptOfPlan.kindOf(p) && r.startEpochMillis == p.startEpochMillis && r.endEpochMillis == p.endEpochMillis }, "$p")
         }

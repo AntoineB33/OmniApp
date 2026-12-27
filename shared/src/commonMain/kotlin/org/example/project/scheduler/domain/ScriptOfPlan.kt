@@ -39,7 +39,7 @@ import org.example.project.scheduler.state.SchedulerState
  *   require ([SchedulerDomain.isRegeneratedPanel], the nights aside: no script places the Sleep schedule's).
  * - **What it does when the user acts on a break the chip is on**: `if the chip is on UserAction and is on Break5, then
  *   from the chip, put Break5 100% on (0, 300]; run the generator again.` — the break starts again right of the action
- *   (`docs/scheduler/consequences.md`), which is why it is a program and not a schedule.
+ *   (`docs/scheduler/consequences.md` until 2026-12-27), which is why it is a program and not a schedule.
  * - **When to run the generator again**: an edit of what the rules read ([SchedulerDomain.schedulingSignature]); a mode
  *   transition — a mode that refuses a break where the chip is ends the one it is in and pushes on the one due, and what is
  *   placed around it with it. A script published in such a mode puts none of those ahead that has not begun ([placed]); and the

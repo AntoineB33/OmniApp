@@ -7,11 +7,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.example.project.scheduler.domain.PeriodKindConfig
-import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
-import org.example.project.scheduler.model.ScreenBreak
-import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
@@ -40,23 +36,8 @@ class ManualLookAwayTest {
             screenActive = { true },
             speak = {},
         )
-        // Anchored 10 min back, so its own occurrence is not due for another 10 min: every break drawn here is
-        // a manual one, and the anchor can only have moved because a manual break finished.
-        val anchor0 = origin - 10 * MIN
-        vm.dispatch(
-            SchedulerIntent.SetScreenBreaks(
-                listOf(
-                    ScreenBreak(
-                        title = "look 20 feet away",
-                        intervalMillis = 20 * MIN,
-                        durationMillis = 20 * SEC,
-                    ),
-                ),
-            ),
-        )
         // A conducted look-away is recorded as what it is: a restrictive period the app placed, 20 seconds
-        // of "no task allowed" ending where the break ended. The recurrence bars then read it out of the
-        // timeline like any other rest stretch.
+        // of "no task allowed" ending where the break ended.
         fun conducted() =
             vm.state.value.panels.filter {
                 // A period the APP placed — not one the recurrence bars projected (those carry `screenBreak`).
@@ -93,16 +74,5 @@ class ManualLookAwayTest {
         runCurrent()
         assertEquals("Resume your work", messages().last())
         assertEquals(listOf(manualStart to manualStart + 20 * SEC), conducted().map { it.startEpochMillis to it.endEpochMillis })
-        // And it bars the next 20 s period for twenty minutes, by the README's own rule — no anchor needed.
-        val next = SchedulerDomain.nextScreenBreakStartMillis(
-            vm.state.value.screenBreaks,
-            "look 20 feet away",
-            clock.nowMillis(),
-            basePeriods = SchedulerDomain.restrictivePeriodsOf(vm.state.value.panels, PeriodKindConfig.DEFAULT),
-        )
-        assertTrue(
-            next != null && next >= manualStart + 20 * SEC + 20 * MIN,
-            "the conducted break must bar the next one for twenty minutes; got $next",
-        )
     }
 }

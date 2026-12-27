@@ -9,7 +9,7 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * **The user's edits of the calendar, read with the rules they wrote** ([UserRules]). `docs/scheduler/
- * scheduler_requirements.md`: *"Where edits contradict each other, directly or through the rules, the newer one wins. An
+ * scheduler requirements.md`: *"Where edits contradict each other, directly or through the rules, the newer one wins. An
  * older edit gives way only where, and as long as, it contradicts newer ones"*; *"Edits from the user … win over what is on
  * the line. The fewest older elements are changed"*; *"When a change on the line is due to element rules triggered by a
  * user edit and has no other reasons to be there, then when this reason disappears, the change is removed."*
@@ -195,7 +195,7 @@ class RulesOnEdits private constructor(
         private const val MILLIS_PER_DAY: Long = 24L * 60 * 60 * 1000
 
         /**
-         * What the constraints say of [state]'s blocks (`docs/scheduler/scheduler_requirements.md`), but the blocks themselves: the
+         * What the constraints say of [state]'s blocks (`docs/scheduler/scheduler requirements.md`), but the blocks themselves: the
          * rules the user wrote and what they name of [tasks], the ones that have a block, the periods those may be in, what a kind
          * of period brings.
          */

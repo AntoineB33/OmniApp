@@ -25,7 +25,7 @@ import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SearchDomain
 
 /**
- * `docs/scheduler/calendar_requirements.md` § *drag in the calendar*: **P, open on a press that was ambiguous** — what the
+ * `docs/scheduler/calendar requirements.md` § *drag in the calendar*: **P, open on a press that was ambiguous** — what the
  * press is on ([exact]) and what it could have been on a little elsewhere ([near]), what the user has checked, which
  * groups are expanded and what each row's arrow said ([options]).
  *

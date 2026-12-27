@@ -106,13 +106,12 @@ class NotificationVoiceTest {
         assertTrue(message.endsWith("— Ping this time"), message)
         assertEquals("Ping", receipt.text)
 
-        // "Look away now" never speaks a receipt. With a look-away break it posts none either (the break it starts
-        // announces itself — GlobalShortcutReceiptTest); with none, its written receipt is the press's only sign.
-        vm.dispatch(SchedulerIntent.SetScreenBreaks(emptyList()))
+        // "Look away now" has no receipt: the break it starts announces itself.
+        val posted = sink.posted.size
         sink.spoken.clear()
         engine.announceShortcutReceived(GlobalShortcut.LookAwayNow)
         assertEquals(emptyList(), sink.spoken)
-        assertTrue(sink.posted.last().second.endsWith("Look away now"), "it is still posted")
+        assertEquals(posted, sink.posted.size)
     }
 
     /** The mute is "cancel every notification", and the loud half is not the one it may leave running. */

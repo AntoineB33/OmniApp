@@ -18,7 +18,7 @@ import org.example.project.time.AppClock
 import org.example.project.ui.PlacedRecord
 
 /**
- * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
+ * `docs/scheduler/calendar requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
  * blue."* — whichever way it is edited, from whoever's block: the generated script's, or one the user had unpinned
  * (*"If the user unpins a block outlined in blue, it is not outlined in blue anymore"*: unpinning is the one edit that
  * leaves it so). Each edit the calendar and its Search window offer, on both.

@@ -51,20 +51,20 @@ object VerificationPackage {
             |
             |Using ONLY `docs-scheduler/` as the specification (${copied.joinToString { "`${it.name}`" }}), check whether
             |the two generated scripts below satisfy it, given the givens and the line before the chip.
-            |For every rule of `default_scheduler_rules.md` and every requirement of `scheduler_requirements.md` and
-            |`calendar_requirements.md` that the scripts can be judged on, answer one of:
+            |For every rule of `default constraints and optimization goals.md` and every requirement of `scheduler requirements.md` and
+            |`calendar requirements.md` that the scripts can be judged on, answer one of:
             |- **satisfied**;
             |- **violated**, quoting the rows of the script that break it;
             |- **cannot tell**, saying what is missing from this package.
-            |Do not assume anything the files do not say. `consequences.md` is part of the specification.
+            |Do not assume anything the files do not say.
             |
             |## Files
             |
             |- `docs-scheduler/` — the specification, verbatim.
-            |- `10-givens.md` — what `default_scheduler_rules.md` names with `given:` (the tasks, the tree's rules, the sleep
+            |- `10-givens.md` — what `default constraints and optimization goals.md` names with `given:` (the tasks, the tree's rules, the sleep
             |  formula, the goals), and the user's own rules and edits, as this account holds them.
             |- `20-line-before-the-chip.md` — the left of the chip: what the line holds there (it can no longer change),
-            |  and the device's lock history, which is what the mode rules of `calendar_requirements.md` read.
+            |  and the device's lock history, which is what the mode rules of `calendar requirements.md` read.
             |- `30-instant.script` — the instantaneous scheduler's generated script ($instantSpan), as the app produced it.
             |- `40-final.script` — the big scheduler's last generated script of the run, as the app produced it.
             |
@@ -115,7 +115,7 @@ object VerificationPackage {
         g.appendLine().appendLine("Minimum-time weight in the goals: ${state.minimumTimeWeight}.").appendLine()
         g.appendLine("## Kind rules (element rules between period kinds)").appendLine()
         state.periodCombinations.forEach { g.appendLine("- `${PeriodFormula.describe(it.condition)}` → `${PeriodFormula.describe(it.then)}`") }
-        g.appendLine().appendLine("## Screen breaks (`default_scheduler_rules.md`'s three)").appendLine()
+        g.appendLine().appendLine("## Screen breaks (`default constraints and optimization goals.md`)").appendLine()
         state.screenBreaks.forEach { g.appendLine("- ${it.title}: every ${it.intervalMillis / 60_000.0} min, lasting ${it.durationMillis / 1000.0} s${if (it.restBreak) " (a pose: no screen)" else ""}") }
         g.appendLine().appendLine("## SleepRules — the sleep formula").appendLine()
         g.appendLine("Parameters: ${state.sleep ?: "none (no sleep schedule)"}.").appendLine()

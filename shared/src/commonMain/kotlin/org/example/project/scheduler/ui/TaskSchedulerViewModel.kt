@@ -469,7 +469,7 @@ class TaskSchedulerViewModel(
     }
 
     /**
-     * **What the window shows while a calculation runs behind it** (`docs/scheduler/scheduler_requirements.md` l. 114:
+     * **What the window shows while a calculation runs behind it** (`docs/scheduler/scheduler requirements.md` l. 114:
      * *"During the calculation, the display of the line doesn't stop and continues to update smoothly, then when it is
      * complete it updates as if the calculation happened instantly"*). Null outside one. The launch's walk through the
      * stretch the app was closed is one ([org.example.project.scheduler.engine.SchedulerEngine.start]): the window
@@ -835,7 +835,7 @@ class TaskSchedulerViewModel(
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
+     * `docs/scheduler/scheduler requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
      * starting from the most useless data."* — **this device's memory limit manager**, run after each write
      * ([scheduleSave]). From 90 % of this device's limit ([SchedulerState.deviceDatabaseLimitBytes]) it forgets the
      * account's oldest history down to 70 % ([DeviceForgetting]: the server's rule, on this device's own database).

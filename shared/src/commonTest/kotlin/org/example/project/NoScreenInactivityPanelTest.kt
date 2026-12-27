@@ -22,7 +22,7 @@ import org.example.project.scheduler.state.SchedulerState
  *    old payloads decode with the flags defaulted — persisted-DB compatibility rule);
  *  - the automatic override/trim between an added screen task and a no-screen period (both ways);
  *  - [SchedulerDomain.fillSchedule] placement: on-screen tasks only outside no-screen periods, off-screen tasks anywhere, the §15
- *    screen breaks included (`docs/scheduler/default_scheduler_rules_english.md`, 2026-12-25: a break is "looking 20 feet away",
+ *    screen breaks included (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-25: a break is "looking 20 feet away",
  *    which is no "exhausting the eyes", and nothing else);
  *  - past no-screen ⇒ past inactivity: the schedule-advance banks NO record over a no-screen period — and
  *    writes NO panel for it either. What the strip vacates is idle time the calendar derives a grey band
@@ -391,84 +391,11 @@ class NoScreenInactivityPanelTest {
                 ScreenBreak(
                     title = "Rest pose",
                     intervalMillis = HOUR,
-                    durationMillis = 15 * MIN,
+                    durationMillis = 5 * MIN,
                     restBreak = true,
                 ),
             ),
         )
-
-    @Test
-    fun a_task_that_needs_no_screen_goes_on_through_the_break_whatever_its_minimum() {
-        // Until 2026-12-25 a break was a hole in its run: a pose of 15 min could not hold a minimum of 30.
-        val (s0, solo) = stateWithOneTask(minMinutes = 30)
-        var s = SchedulerReducer.reduce(
-            s0,
-            SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
-        )
-        s = withRestPose(s)
-        val panels = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW))
-        val breakRange = panels.first { it.screenBreak }
-        assertTrue(
-            panels.any {
-                it.taskId == solo && it.auto &&
-                    it.startEpochMillis <= breakRange.startEpochMillis &&
-                    it.endEpochMillis >= breakRange.endEpochMillis
-            },
-            "the task is there all along the break",
-        )
-    }
-
-    @Test
-    fun a_task_given_a_resilience_of_zero_to_the_breaks_is_kept_out_of_them() {
-        val (s0, solo) = stateWithOneTask(minMinutes = 5)
-        var s = SchedulerReducer.reduce(
-            s0,
-            SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
-        )
-        for (kind in PeriodKinds.BREAK_KINDS) s = SchedulerReducer.reduce(s, SchedulerIntent.SetTaskResilience(solo, kind, 0.0))
-        s = withRestPose(s)
-        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 4 * HOUR, frozenBreaks = anchoredRecord(NOW))
-        val breaks = panels.filter { it.screenBreak }
-        assertTrue(breaks.isNotEmpty(), "the case needs a break to be about")
-        assertTrue(
-            panels.none { p ->
-                p.taskId == solo && p.auto &&
-                    breaks.any {
-                        p.startEpochMillis < it.endEpochMillis && p.endEpochMillis > it.startEpochMillis
-                    }
-            },
-            "the user's word: \"task >0% → no break\"",
-        )
-    }
-
-    @Test
-    fun the_20s_look_away_accepts_a_task_that_needs_no_screen_and_changes_nothing_of_its_run() {
-        // *"20s break" → "looking 20 feet away"*, *"looking 20 feet away" → no "exhausting the eyes"*: nothing keeps it out, and
-        // *"Minimize "inactivity" as much as possible"* comes before every other goal.
-        val (s0, solo) = stateWithOneTask(minMinutes = 0)
-        var s = SchedulerReducer.reduce(
-            s0,
-            SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
-        )
-        s = s.copy(
-            screenBreaks = listOf(
-                ScreenBreak(
-                    title = "look 20 feet away",
-                    intervalMillis = 20 * MIN,
-                    durationMillis = 20_000L,
-                    restBreak = false,
-                ),
-            ),
-        )
-        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 2 * HOUR, frozenBreaks = anchoredRecord(NOW))
-        val lookAways = panels.filter { it.screenBreak }
-        assertTrue(lookAways.isNotEmpty(), "the look-aways must still be materialized")
-        assertEquals(
-            listOf(NOW to NOW + 2 * HOUR),
-            panels.filter { it.taskId == solo && it.auto }.map { it.startEpochMillis to minOf(it.endEpochMillis, NOW + 2 * HOUR) },
-            "one run, the look-aways in it",
-        )
-    }
 
     /** The production 15-minute pose: one open period accepting every off-screen task (PRD §15). */
     private fun with15MinPose(s: SchedulerState): SchedulerState =
@@ -482,37 +409,6 @@ class NoScreenInactivityPanelTest {
                 ),
             ),
         )
-
-    @Test
-    fun the_shorter_dynamic_period_is_the_same_kind_as_the_longer_one() {
-        // The two poses used to be different shapes with different accepted sets. They are the same object
-        // now — "looking 20 feet away" — so the same task is admitted by both.
-        val (s0, solo) = stateWithOneTask(minMinutes = 1)
-        var s = SchedulerReducer.reduce(
-            s0,
-            SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
-        )
-        s = s.copy(
-            screenBreaks = listOf(
-                ScreenBreak(
-                    title = "take a 5min pose and blink hard",
-                    intervalMillis = HOUR,
-                    durationMillis = 5 * MIN,
-                    restBreak = true,
-                ),
-            ),
-        )
-        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 4 * HOUR, frozenBreaks = anchoredRecord(NOW))
-        val breaks = panels.filter { it.screenBreak }
-        assertTrue(breaks.isNotEmpty())
-        assertTrue(
-            breaks.all { b ->
-                b.startEpochMillis >= NOW + 4 * HOUR ||
-                    panels.any { p -> p.taskId == solo && p.auto && p.startEpochMillis <= b.startEpochMillis && p.endEpochMillis >= minOf(b.endEpochMillis, NOW + 4 * HOUR) }
-            },
-            "the shorter period admits exactly whom the longer one admits",
-        )
-    }
 
     @Test
     fun an_on_screen_task_is_never_placed_in_a_screen_break() {

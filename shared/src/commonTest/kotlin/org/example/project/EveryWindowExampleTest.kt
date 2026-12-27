@@ -12,7 +12,7 @@ import org.example.project.scheduler.domain.ScoreModel
 import org.example.project.scheduler.model.TaskId
 
 /**
- * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: the presence ratio targets
+ * `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: the presence ratio targets
  * are matched as much as possible in every window ([ScoreModel], criterion 1), and a past is not caught up — the
  * schedule made from scratch is joined at the now line from the point `x` its windows choose
  * ([ScheduleFill.joinFromScratch]). Driven through the fill's own path: the join, then the search from it.

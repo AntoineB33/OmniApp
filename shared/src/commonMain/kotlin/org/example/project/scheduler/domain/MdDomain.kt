@@ -2,6 +2,7 @@ package org.example.project.scheduler.domain
 
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.state.SchedulerState
+import org.example.project.scheduler.state.planQ
 
 /**
  * User rule 2026-11-19: *"Add the md element type. In the action section for an element (like a task element), the user can
@@ -399,6 +400,7 @@ object MdDomain {
     data class Related(
         val categories: List<String> = emptyList(),
         val linkedFrom: List<String> = emptyList(),
+        val associated: List<String> = emptyList(),
         val siblings: List<String> = emptyList(),
         val children: List<String> = emptyList(),
         val parents: List<String> = emptyList(),
@@ -410,6 +412,7 @@ object MdDomain {
     /**
      * **What each md element's file lists** ([Related]), through the one tree of elements ([ElementTree.parentIndex]: a
      * child link of a text, a link of the tree, a task's sub-tasks…). A plain link and an association are no path.
+     * **"Associated"**: the md elements associated with this one ([Associations]), said on either of the two.
      *
      * As `docs/general/md files.md` is read, so the user can overrule it:
      *  - **"in an app"** (user 2026-12-22: *"the relations the user can make (add an md file as a child to another)"*): **a
@@ -459,7 +462,11 @@ object MdDomain {
 
         val titles = state.categories.associate { ElementTree.categoryKey(it.id) to it.title }
         val categoriesOf = ElementTree.categoriesAbove(state)
-        val nodes = CategoryDag.of(state.mdElements.associate { it.id to categoriesOf(keyOf(it.id)) }, titles)
+        val nodes = CategoryDag.of(state.mdElements.associate { it.id to categoriesOf(keyOf(it.id)) }, titles, work = CategoryDag.workFor(state.planQ()))
+        val associated = HashMap<String, MutableList<String>>()
+        fun pair(a: String, b: String) { associated.getOrPut(a, ::ArrayList).add(b); associated.getOrPut(b, ::ArrayList).add(a) }
+        for (md in state.mdElements) for (key in md.of) idOf(key)?.takeIf { it != md.id }?.let { pair(md.id, it) }
+        for (p in state.associations) { val a = idOf(p.a) ?: continue; idOf(p.b)?.takeIf { it != a }?.let { pair(a, it) } }
         val nodeOf = HashMap<String, Int>()
         val nodesBelow = Array(nodes.size) { ArrayList<Int>() }
         for ((i, node) in nodes.withIndex()) {
@@ -477,6 +484,7 @@ object MdDomain {
             md.id to Related(
                 categories = node?.let { nodes[it].path.map(titles::getValue) }.orEmpty(),
                 linkedFrom = linkedFrom[md.id].orEmpty(),
+                associated = associated[md.id].orEmpty().inOrder(),
                 siblings = parents[keyOf(md.id)].orEmpty().flatMap { below[it].orEmpty() }.mapNotNull(::idOf).filter { it != md.id }.inOrder(),
                 children = children.getValue(md.id),
                 parents = up[md.id].orEmpty().inOrder(),
@@ -503,6 +511,7 @@ object MdDomain {
         val lists = listOf(
             "Categories, from the root" to related.categories,
             "Files with a link to this one" to files(related.linkedFrom),
+            "Files associated with this one" to files(related.associated),
             "Siblings in the app" to files(related.siblings),
             "Children in the app" to files(related.children),
             "Parents in the app" to files(related.parents),

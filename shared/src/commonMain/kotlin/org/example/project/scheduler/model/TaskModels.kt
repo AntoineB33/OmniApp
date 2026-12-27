@@ -648,9 +648,9 @@ data class ChronoEntry(
  * there is no drift. See [org.example.project.scheduler.domain.SchedulerDomain.effectiveWakeMinutes].
  */
 data class SleepSchedule(
-    val wakeMinutes: Int = 450, // 07:30
-    val goalWakeMinutes: Int = 450, // 07:30
-    val sleepDurationMinutes: Int = 510, // 8h30
+    val wakeMinutes: Int = 410, // 06:50
+    val goalWakeMinutes: Int = 410, // 06:50
+    val sleepDurationMinutes: Int = 480, // 8h
     val anchorEpochDay: Long? = null,
     /**
      * User rule 2026-10-07 (*"Any block can be dragged"*): the nights whose Sleep window the user dragged away, by
@@ -908,16 +908,16 @@ data class TaskPanel(
      */
     val layoutWeight: Double = 1.0,
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"a set of intervals each associated to an element type and a
+     * `docs/scheduler/scheduler requirements.md`: *"a set of intervals each associated to an element type and a
      * percentage"* — **the percentage this block is on the line at, in `(0, 1]`, where the user or a rule stated one.**
      * Null: none was stated, so it is whole (100 %) alone, and where it shares the width it has its part of what the
-     * stated ones leave ([layoutWeight]). What the calendar draws of it is `calendar_requirements.md` § *width sharing*.
+     * stated ones leave ([layoutWeight]). What the calendar draws of it is `calendar requirements.md` § *width sharing*.
      */
     val presence: Double? = null,
     /** PRD §8 pin switches: the four independent pin dimensions (see [PanelPins]); drives [pinned]. */
     val pins: PanelPins = PanelPins(),
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"If the user unpins a block outlined in blue, it is not outlined in
+     * `docs/scheduler/calendar requirements.md`: *"If the user unpins a block outlined in blue, it is not outlined in
      * blue anymore and the generated script can remove it."* — **the user switched this PERIOD's existence pin off.**
      * A period never carries [pinned] (it reaches the scheduler by its kind), and the periods the app lays itself
      * carry no pins at all, so a period's pin is this flag, read through [SchedulerDomain.isPinnedByUser] and shown
@@ -927,13 +927,13 @@ data class TaskPanel(
     /**
      * **When the user last PLACED this block** — put, moved or resized it, or set it to share the width — on whichever device
      * ([org.example.project.scheduler.state.SchedulerReducer.accountClockOffsetMillis]), and after whatever was there. What orders the
-     * edits (`docs/scheduler/scheduler_requirements.md`: *"kept in the order they were made … the newer one wins"*), on one
+     * edits (`docs/scheduler/scheduler requirements.md`: *"kept in the order they were made … the newer one wins"*), on one
      * device as on several ([org.example.project.scheduler.domain.TimelineLevels.Order]). Synced with the panel. Null where no
      * build said (an older row): its [tmLevel] says where it stands among the others.
      */
     val statedAtMillis: Long? = null,
     /**
-     * `docs/scheduler/calendar_requirements.md`: *"Any interval of element can be associated with a category."* The
+     * `docs/scheduler/calendar requirements.md`: *"Any interval of element can be associated with a category."* The
      * categories THIS interval carries, beside its element's own ([Task.categoryIds] is every interval of the task). A
      * label: it changes nothing the scheduler answers (user 2026-12-06). Giving one is an edit of the interval, so it is
      * the user's from then on (*"When a user edits an interval of an element, it becomes outlined in blue"*). Read as the
@@ -983,7 +983,7 @@ data class TaskPanel(
      */
     val alternativeSpans: List<AlternativeSpan> = emptyList(),
     /**
-     * `docs/scheduler/scheduler_requirements.md`: this pre-placed block or restrictive period **recurs** ([PanelRepeat]); null
+     * `docs/scheduler/scheduler requirements.md`: this pre-placed block or restrictive period **recurs** ([PanelRepeat]); null
      * for a panel that happens once. Only a panel the user placed carries one; its later occurrences are derived.
      */
     val repeat: PanelRepeat? = null,
@@ -1017,7 +1017,7 @@ data class TaskPanel(
     val tmShare: Boolean = false,
     /**
      * **When a hand last said something of this block that is not its place** — its percentage ([presence]).
-     * `docs/scheduler/scheduler_requirements.md`: *"Where edits contradict each other, directly or through the rules, the
+     * `docs/scheduler/scheduler requirements.md`: *"Where edits contradict each other, directly or through the rules, the
      * newer one wins"*: what it says is newer than every block placed before, and the block is over none more than it was, so
      * what shares the width with it goes on sharing it. Kept when it is put elsewhere: of two percentages given on two devices
      * the later is its own. Null where none was given, or no build said when. Authoritative: persisted and synced with the panel.

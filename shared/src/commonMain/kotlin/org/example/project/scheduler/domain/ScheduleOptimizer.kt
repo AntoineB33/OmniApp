@@ -43,7 +43,7 @@ import kotlin.math.abs
  * and two minimums, up to the next three environment edges, and as far as it may run within the window.
  *
  * ### Nobody is a candidate
- * `docs/scheduler/scheduler_requirements.md` requires no task anywhere, so every decision also tries leaving the time to
+ * `docs/scheduler/scheduler requirements.md` requires no task anywhere, so every decision also tries leaving the time to
  * nobody ([ScoreModel.IDLE], [ScoreModel.choicesAt]) — up to the next three edges, or as far as it may go. The score
  * prices it: every lag falls behind its target (the shares add up to 100 %), and the panel it interrupts ends. It is
  * kept only where that costs less than any task — typically a stretch before an edge too short for any minimum. A run
@@ -166,7 +166,7 @@ class ScheduleOptimizer(
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: continuations made by the
+     * `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: continuations made by the
      * rules that match the presence ratios in every window directly, for the score ([ScoreModel], criterion 1) to judge
      * beside the rollout's — whose trials look one window of minimums ahead, too short to see a whole cycle's windows.
      *

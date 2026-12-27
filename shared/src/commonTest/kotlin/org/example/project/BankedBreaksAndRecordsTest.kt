@@ -23,7 +23,7 @@ import org.example.project.time.AppClock
 
 /**
  * Account 3, 2026-09-27 21:09: **a 20 s screen break drawn over a task panel in the past**, and past breaks moving.
- * `docs/scheduler/scheduler_requirements.md`: the three have the kind "no task allowed", and the past is frozen.
+ * `docs/scheduler/scheduler requirements.md`: the three have the kind "no task allowed", and the past is frozen.
  *
  * Three things met there, each pinned here:
  *  - the app had not been running for seven hours and nothing walked that stretch at start-up, so the old plan was
@@ -76,15 +76,14 @@ class BankedBreaksAndRecordsTest {
 
     @Test
     fun a_first_banking_invents_no_past() {
-        // The line's first moment has nothing to continue from, but for the rest the eyes had before it: nothing was done
-        // there. Nothing is banked behind it — a break there would be a break nobody placed, and could lie over work already
-        // recorded — and the 20s break of i = −∞ takes the first position it can from the line on.
+        // The line's first moment has nothing to continue from: nobody is known to have been at a screen before it. Nothing is banked
+        // behind it, and no break is due yet.
         val s = oneTask()
         val banked =
             SchedulerDomain.stepScreenBreaks(
                 s.screenBreaks, null, NOW, SchedulerDomain.breakEnvironment(s, NOW, NOW + HOUR, kotlinx.datetime.TimeZone.UTC).periods, DynamicPeriods.MODE_AT_SCREEN,
             )
-        assertEquals(listOf(DynamicPeriods.LABEL_20S to NOW), banked.record.breaks.map { it.label to it.startMillis })
+        assertEquals(emptyList(), banked.record.breaks)
         assertEquals(NOW, banked.record.untilMillis, "the front is the line")
         assertTrue(banked.record.machine != null, "and the machine it carries on from starts there")
     }

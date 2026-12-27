@@ -94,7 +94,7 @@ data class ChipBefore(val kind: String, val within: Rational, val mode: String? 
  * the mode at the chip is [mode]. With [lasted]: [kind] has been on the chip for [lasted]. With [unless]: and the chip
  * is not on [unless]. With [also] (OmniApp's addition, 2026-12-22): and the chip is on [also] too, its own point
  * apart — the user acting while the chip is on a break, which puts "exhausting the eyes" at that very point
- * (`docs/scheduler/consequences.md`): the break goes on right after it.
+ * (`docs/scheduler/consequences.md` until 2026-12-27): the break goes on right after it.
  */
 data class ChipOn(
     val kind: String,

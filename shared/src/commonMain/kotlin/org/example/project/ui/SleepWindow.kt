@@ -141,9 +141,9 @@ internal fun sleepScheduleRows(sleep: SleepSchedule, onSave: (SleepSchedule) -> 
                 onSave(sleep.copy(sleepDurationMinutes = it))
             }
         },
-        // How long before bed screens stop: the length of the period the calendar draws there.
-        WindowRow("no screen before bed", "No screen before bed") {
-            TimeField("No screen before bed", sleep.beforeBedMinutes, allowOver24 = true, fieldModifier = fieldModifier) {
+        // *""sleep" → "relaxing without screen" [-1h, 0]"*: the length of the period the calendar draws there.
+        WindowRow("no screen before bed", "Relaxing without screen") {
+            TimeField("Relaxing without screen", sleep.beforeBedMinutes, allowOver24 = true, fieldModifier = fieldModifier) {
                 if (it <= SchedulerDomain.MAX_BEFORE_BED_MINUTES) onSave(sleep.copy(beforeBedMinutes = it))
             }
         },

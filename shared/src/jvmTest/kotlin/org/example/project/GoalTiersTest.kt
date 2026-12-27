@@ -11,7 +11,7 @@ import org.example.project.scheduler.domain.Scores
 import org.example.project.scheduler.model.TaskId
 
 /**
- * `docs/scheduler/scheduler_requirements.md`: *"goals: G₁ ≫ G₂ means G₂ is only a tie-breaker of G₁, each goal being
+ * `docs/scheduler/scheduler requirements.md`: *"goals: G₁ ≫ G₂ means G₂ is only a tie-breaker of G₁, each goal being
  * reached as much as possible."* The score is its tiers, compared in order ([Scores]) — not a weighted sum.
  */
 class GoalTiersTest {

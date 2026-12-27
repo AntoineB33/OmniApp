@@ -44,7 +44,7 @@ object ElementTree {
 
     private fun taskIdOf(key: String): TaskId? = TaskId(idOf(key)).takeIf { kindOf(key) == Kind.Task }
 
-    /** The panel a calendar block's key names (`calendar_requirements.md`: an interval of an element); null for any other key. */
+    /** The panel a calendar block's key names (`calendar requirements.md`: an interval of an element); null for any other key. */
     private fun panelIdOf(key: String): String? = idOf(key).takeIf { kindOf(key) == Kind.CalendarBlock }
 
     /** The key of the calendar block [panelId] is: an interval of an element, a child of the categories it carries. */
