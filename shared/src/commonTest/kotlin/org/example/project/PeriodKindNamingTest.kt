@@ -35,7 +35,7 @@ class PeriodKindNamingTest {
                 "inactivity", "sleep", "no screen", "before bed", "no computer unlocked", "no phone unlocked",
                 "not on a computer", "not on a phone",
                 // The user's words of 2026-12-25 (`default constraints and optimization goals.md`).
-                "looking 20 feet away", "no break",
+                "looking 20 feet away", "no break", "screen on",
                 "20s screen break", "5min screen break", "15min screen break",
             ),
             kinds,

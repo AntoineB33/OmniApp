@@ -840,7 +840,7 @@ internal object ScheduleFill {
 
     /**
      * `docs/scheduler/scheduler requirements.md` § *expected result from a specific example*: *"If the past already has
-     * tasks, we take the result without taking them into account, decide a window [x, inf) of it from the past tasks
+     * tasks, in this specific context, we take the result without taking them into account, decide a window [x, inf) of it from the past tasks
      * and place it at the now line."*
      *
      * - **The result without the past** is [fromScratch]: planned from [atMillis] by [planner] on a cursor whose windows

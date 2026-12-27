@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### The user can say a screen was on, or was not — 2026-12-27
+
+*"When a device of the account has the screen on → "screen on" (but can be edited later by the user)"* (`default constraints and
+optimization goals.md`).
+- A new kind of period, "screen on". Drawn over the past, a screen counts as on there; "no screen", "not on a computer", "not on a phone"
+  and the two "unlocked" ones say the reverse, which until now changed the layers drawn and no break. The breaks of the past are worked out
+  again, and again when it is undone (`ScreenOnEdits`).
+- Quotes of the documents' sentences that changed or went the same day are updated. When a device counts for an account is as before.
+- No migration: a period of a kind, like the others. The client apps need a rebuild; one not rebuilt reads "screen on" as a kind of its own.
+
 ### "Reasonable" and "insignificant" are defined, not timed — 2026-12-27
 
 *"The project defines what "reasonable" is, to keep determinism"* (`scheduler requirements.md`, and the same of "insignificant").

@@ -104,6 +104,11 @@ needs the eyes.
   category "less intensive screen tasks", under a less intensive one those alone, and no difference where the account has none.
 - **Every stretch with the screens off is remembered** (`ChipMode.remembered`), by the machine and by what the pauses are derived into
   (`LineModes.passed`) alike: a break begun there was told to nobody. It is NOT a `ChipMode.leaves`: that wakes the machine at each turn.
+- **What the user says of the screens behind the chip wins over the devices** (*""screen on" (but can be edited later by the user)"*,
+  2026-12-27; `ScreenOnEdits`): a "screen on" period, or "no screen" and the four layer kinds, the newest first. It corrects the
+  stretches with every screen off that `LineModes.passed` reads, so the breaks behind the chip are walked again. Only what was behind
+  the chip when it was said: one laid ahead is a plan, and at the chip the devices alone are read. What the devices recorded is never changed,
+  nor are the "Inactivity" bands and the layers drawn from it. `ScreenOnEditsTest`, `ModesInTheEngineTest`.
 - **A mode wins over what the user placed** (*"Mode rules win over user edits"*, 2026-12-26): a break of theirs is not where a mode
   refuses it, neither entered nor counted, and goes on when the mode ends. With the default mode and a screen on, "away from screen and moving" dropped over the now-line is eaten by it. Mode "inactivity" switched off
   leaves "inactivity" over all they had put there by then. A mode rule of THEIR rules wins over

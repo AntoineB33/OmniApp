@@ -140,7 +140,7 @@ object UserRules {
     private val DEVICES = listOf(UNLOCKED, LOCKED)
 
     /** What `default constraints and optimization goals.md` puts where a device of the account is unlocked. */
-    private val DEVICE_ELEMENTS = listOf("computer", "phone")
+    private val DEVICE_ELEMENTS = listOf("computer", "phone", PeriodKinds.SCREEN_ON)
 
     /** What a rule may call a mode: those, and the user's own ([LineMode]). (Being in a break is none: a rule names the break.) */
     private val MODE_NAMES: Map<String, String> =
@@ -277,7 +277,7 @@ object UserRules {
         }
         fun unknown(name: String) = kindOfElement(state, name) == null && tasksOfElement(state, name).isEmpty()
         // R71 (*"Some possible sets of rules are refused too"*): which device it is, no rule of the user's is told.
-        val device = DEVICE_ELEMENTS.firstOrNull { it in namesIn(formal) && unknown(it) }
+        val device = DEVICE_ELEMENTS.firstOrNull { it in namesIn(formal) && (unknown(it) || it == PeriodKinds.SCREEN_ON && tasksOfElement(state, it).isEmpty()) }
         if (device != null) {
             return "These rules are refused: ${showKind(device)} is where one of your devices is unlocked, which your own rules cannot read. " +
                 "mode $UNLOCKED is with a device unlocked, whichever it is, and mode ${showKind(LOCKED)} with none."

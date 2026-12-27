@@ -181,6 +181,54 @@ class ModesInTheEngineTest {
         assertEquals(listOf(30 * 60L), h.toldOfBreaks())
     }
 
+    private fun Run.says(kind: String, from: Long, to: Long) {
+        vm.dispatch(SchedulerIntent.FocusWindow(org.example.project.scheduler.state.HistoryWindow.Calendar))
+        vm.dispatch(SchedulerIntent.AddRestrictivePeriod(kind, T0 + from * MIN, T0 + to * MIN))
+        settle()
+    }
+
+    /** The past is walked again off the engine's thread: on a busy machine that takes longer than [Run.settle]. */
+    private fun Run.assertBreaksBecome(expected: List<Pair<Long, Long>>) {
+        repeat(200) { if (breaks(DynamicPeriods.LABEL_5MIN) != expected) settle() }
+        assertEquals(expected, breaks(DynamicPeriods.LABEL_5MIN))
+    }
+
+    /** *""screen on" (but can be edited later by the user)"*: the break taken in a lock was not, a screen being on; undone, it was. */
+    @Test
+    fun a_screen_the_user_says_was_on_keeps_the_break_out_of_the_past() = runTest {
+        val h = run(withTheDefaultMode())
+        h.goTo(40 * MIN)
+        h.lock(true)
+        h.goTo(50 * MIN)
+        h.lock(false)
+        h.goTo(55 * MIN)
+        assertEquals(listOf(40 * 60L to 45 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
+        h.says(PeriodKinds.SCREEN_ON, 38, 52)
+        h.assertBreaksBecome(emptyList())
+        h.vm.dispatch(SchedulerIntent.Undo)
+        h.assertBreaksBecome(listOf(40 * 60L to 45 * 60L))
+    }
+
+    /** And the other way: nobody was at the computer, the only screen there is, so the break due was taken there. */
+    @Test
+    fun a_screen_the_user_says_was_off_lets_the_break_due_be_there() = runTest {
+        val h = run(withTheDefaultMode())
+        h.goTo(55 * MIN)
+        assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_5MIN))
+        h.says(PeriodKinds.NOT_ON_A_COMPUTER, 40, 50)
+        h.assertBreaksBecome(listOf(40 * 60L to 45 * 60L))
+    }
+
+    /** Laid ahead it is a plan: the screens are what they turn out to be. */
+    @Test
+    fun what_is_said_of_the_screens_ahead_of_the_chip_changes_no_break_behind_it() = runTest {
+        val h = run(withTheDefaultMode())
+        h.goTo(35 * MIN)
+        h.says(PeriodKinds.NOT_ON_A_COMPUTER, 40, 50)
+        h.goTo(55 * MIN)
+        assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_5MIN))
+    }
+
     /** *"A "mode rule" is the same as an element rule, but can add or remove elements only at the position of the chip"*. */
     @Test
     fun a_mode_rule_acts_wherever_the_chip_was_in_that_mode() = runTest {

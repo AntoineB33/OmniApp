@@ -149,6 +149,7 @@ class TaskResilienceTest {
                 // The two elements of the default rules of 2026-12-25.
                 PeriodKinds.LOOKING_AWAY,
                 PeriodKinds.NO_BREAK,
+                PeriodKinds.SCREEN_ON,
                 // The three screen breaks' kinds (the 20 s one since 2026-10-03).
                 PeriodKinds.BREAK_20S,
                 PeriodKinds.BREAK_5MIN,
@@ -188,6 +189,7 @@ class TaskResilienceTest {
                 PeriodKinds.NOT_ON_A_PHONE,
                 PeriodKinds.LOOKING_AWAY,
                 PeriodKinds.NO_BREAK,
+                PeriodKinds.SCREEN_ON,
                 PeriodKinds.BREAK_20S,
                 PeriodKinds.BREAK_5MIN,
                 PeriodKinds.BREAK_15MIN,

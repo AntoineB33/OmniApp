@@ -13,6 +13,7 @@ A verdict rests on the user's text and on a test named here. **Read** means that
 | --- | --- |
 | The two *"Screen breaks"* goals: the hours without a stretch, the least distance over | `spec/EyesRulesOracle` judges with none of the app's code; `EyeBreaksTest`, `BreakMachineFuzzTest`, `RandomAccountsTest` hold the app to it, `:shared:specCheck` on a copy of the release DB |
 | "sleep", "relaxing without screen", no task in either | `BeforeBedPeriodTest`, `SchedulerSleepTest`, `TreeRulesInUserRulesTest`, the same judge |
+| *""screen on" (but can be edited later by the user)"* | `ScreenOnEditsTest`, `ModesInTheEngineTest` |
 | The five modes, their defaults | `LineModeSwitchTest`, `ModesInTheEngineTest`, `PlanInEachModeTest`, `EyesRulesOracleTest` |
 | Least time with no task, then the presence ratios and minimum times | `RulesLeaveNoHoleTest`, `TasksThatNeedNoScreenTest`, `RandomAccountsTest`, `docs/scheduler_score.md` |
 
@@ -52,10 +53,14 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 
 ## Not satisfied, or not shown
 
-- **"computer" and "phone" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
+- **"computer", "phone" and "screen on" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
 - **A lock while the app is closed**: Windows' record tells sleep and not Win+L; iOS and a web page tell no lock at all.
 - **The category "less intensive screen tasks"** is not made for the user: a task is of it once they create one of that very name.
-- **"computer" and "phone" elements** are drawn as the layers they always were; "screen on" is a device being unlocked.
+- **"minimum window discrepancy criterion"** (*"All those optimization goals are using"* it, 2026-12-27) is defined in none of the user's
+  documents. The presence ratios are judged over every window, by the sum of the squared errors (`docs/scheduler_score.md`), where the
+  user's `schedule.py` reports the largest one. The break goals and the time with no task are judged as their own sentences say.
+- **"computer" and "phone" elements** are drawn as the layers they always were; "screen on" is a device being unlocked,
+  drawn only where the user said it.
 - **The generated script during a lock** says what comes at the return, tasks and breaks alike: it is not made again as the lock goes on, so
   a break that begins in a lock can differ from the one it puts there. The line has the right one (`BreakMachine`).
 - **A few accounts in a thousand** of `RandomAccountsTest`'s kind (tasks off the screen that refuse breaks, or a rule that asks for a task

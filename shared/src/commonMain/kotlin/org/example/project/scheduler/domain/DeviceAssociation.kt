@@ -6,14 +6,13 @@ import org.example.project.scheduler.persistence.DeviceAccountEntry
 import org.example.project.scheduler.platform.DeviceSleepGap
 
 /**
- * **Which device counts for which account, and when** (`docs/scheduler/scheduler requirements.md`, 2026-12-19):
+ * **Which device counts for which account, and when** (`docs/scheduler/scheduler requirements.md`):
  *
- * > If the app looks at the records of locks and unlocks of the device, and for each period no device associated with
- * > the account at that time was unlocked, there is a no "exhausting the eyes" period.
- * > A device is associated with the account at t if there exist $t_a$ such that the device was logged to the account at
- * > $t_a > t$ and there is no $t_b$ such that the device was logged to another account at $t_b$ and $t < t_b < t_a$.
+ * > Each device recorded to have been using this account is associated with a period, to show in the timeline which was
+ * > unlocked and when.
  *
- * The app is always in an account (a guest is one), so the first account a device is logged to after `t` is the one it
+ * (The document no longer says, since 2026-12-27, when a device counts for an account; what it said on 2026-12-19 is kept: it counts at t
+ * for the first account it is logged to after t.) The app is always in an account (a guest is one), so the first account a device is logged to after `t` is the one it
  * is logged to at `t` — or, before the device's first account, that first account. The device's activity rows (its
  * app sessions and the unlocked stretches its OS recorded, [osUnlockDeviceId]) are pushed to an account only where the
  * device was associated with it ([ownRowsFor]); the account's pauses are the complement of what its devices pushed.
@@ -33,8 +32,7 @@ object DeviceAssociation {
     private const val OS_UNLOCK_SUFFIX = "/os"
 
     /**
-     * **Where no device of the account was unlocked** over `[sinceMillis, untilMillis]`, by its rows [counted] (*"for each period no
-     * device associated with the account at that time was unlocked, there is a no "exhausting the eyes" period"*): what neither the
+     * **Where no device of the account was unlocked** over `[sinceMillis, untilMillis]`, by its rows [counted]: what neither the
      * app's sessions nor what the OS recorded while it was closed ([osUnlockDeviceId]) covers.
      *
      * Not a stretch the window starts inside when nothing is known before it.

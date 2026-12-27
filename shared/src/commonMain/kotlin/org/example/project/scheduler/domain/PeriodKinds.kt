@@ -274,6 +274,13 @@ object PeriodKinds {
     const val NOT_ON_A_PHONE: String = "not on a phone"
 
     /**
+     * **a screen of the account was on**, said by the user (*"When a device of the account has the screen on → "screen on" (but can be
+     * edited later by the user)"*): over what is behind the chip it wins over what the devices recorded ([ScreenOnEdits]). What they
+     * recorded themselves is no period of this kind; and it says nothing of who may run.
+     */
+    const val SCREEN_ON: String = "screen on"
+
+    /**
      * **the kind of the 5-minute screen break**, "looking 20 feet away" like the two others
      * (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-25). So nothing that needs the eyes is in it, and *"Minimize
      * "inactivity""* puts there a task that does not, unless it was given a resilience of `0` to this kind. (Until then a break
@@ -307,7 +314,7 @@ object PeriodKinds {
     val BUILT_IN: List<String> =
         listOf(
             INACTIVITY, SLEEP, NO_SCREEN, BEFORE_BED, NO_COMPUTER_UNLOCKED, NO_PHONE_UNLOCKED,
-            NOT_ON_A_COMPUTER, NOT_ON_A_PHONE, LOOKING_AWAY, NO_BREAK,
+            NOT_ON_A_COMPUTER, NOT_ON_A_PHONE, LOOKING_AWAY, NO_BREAK, SCREEN_ON,
         )
 
     /** The kinds' default "always present with it" sets until 2026-10-01 — the rest had none. */
@@ -534,11 +541,11 @@ object PeriodKinds {
      * answer or an off-screen task would be the one that has to say so; the one-sided layer kinds,
      * because one locked screen is not "no screen" — what restricts there is their OVERLAP, which is a
      * [NO_SCREEN] stretch and is answered as one ([SchedulerDomain.assertedNoScreenRanges]); and [LOOKING_AWAY] and
-     * the breaks, which restrict by the [NO_SCREEN] they bring. `0` for [BEFORE_BED]: *"T → no "relaxing without screen""*, a default
+     * the breaks, which restrict by the [NO_SCREEN] they bring; and [SCREEN_ON]. `0` for [BEFORE_BED]: *"T → no "relaxing without screen""*, a default
      * constraint of each task, which may be given more. [NO_BREAK] refuses breaks, not tasks.
      */
     fun defaultResilience(kind: String): Double =
-        if (isLayerKind(kind) || kind in LOOKS_AWAY || kind == NO_BREAK || refusedTaskOf(kind) != null || namesTasks(kind) || isBreakMark(kind)) 1.0 else 0.0
+        if (isLayerKind(kind) || kind in LOOKS_AWAY || kind == NO_BREAK || kind == SCREEN_ON || refusedTaskOf(kind) != null || namesTasks(kind) || isBreakMark(kind)) 1.0 else 0.0
 
     /** The kinds that turn away only who needs the eyes. */
     private val LOOKS_AWAY = setOf(LOOKING_AWAY, BREAK_20S, BREAK_5MIN, BREAK_15MIN)
@@ -567,7 +574,7 @@ object PeriodKinds {
             // User rule 2026-10-15: "By default, the 'hour before bed' period sends a notification 20min before and
             // 1min before."
             BEFORE_BED -> PeriodKindStyle(PeriodDrawing.None, notices = listOf(20 * 60_000L, 60_000L))
-            INACTIVITY, SLEEP, NO_SCREEN, LOOKING_AWAY, NO_BREAK -> PeriodKindStyle(PeriodDrawing.None)
+            INACTIVITY, SLEEP, NO_SCREEN, LOOKING_AWAY, NO_BREAK, SCREEN_ON -> PeriodKindStyle(PeriodDrawing.None)
             NO_COMPUTER_UNLOCKED -> PeriodKindStyle(PeriodDrawing.RisingObliques)
             NO_PHONE_UNLOCKED -> PeriodKindStyle(PeriodDrawing.FallingObliques)
             // The real layer's slope, DOTTED: the look an "I'm away" stretch has always had on the calendar (the
@@ -682,6 +689,7 @@ object PeriodKinds {
             NOT_ON_A_PHONE -> "Not on a phone"
             LOOKING_AWAY -> "Looking 20 feet away"
             NO_BREAK -> "No break"
+            SCREEN_ON -> "Screen on"
             BREAK_5MIN -> "Away from screen and moving"
             else -> kind
         }

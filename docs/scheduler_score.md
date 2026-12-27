@@ -144,8 +144,9 @@ matched as much as possible in any windows. That means here starting with 10min 
 
 ## The past: the join *(2026-12-19)*
 
-*"If the past already has tasks, we take the result without taking them into account, decide a window [x, inf) of it
-from the past tasks and place it at the now line."* (`ScheduleFill.join`)
+*"If the past already has tasks, in this specific context, we take the result without taking them into account, decide a window
+[x, inf) of it from the past tasks and place it at the now line."* (`ScheduleFill.join`) That is said of the example since 2026-12-27; the
+app does the same everywhere, so that four years of surplus are not paid back (the user's question of 2026-11-29).
 
 * **The result without the past** is laid from the line on a cursor whose windows start there, over
   `ScheduleFill.joinSpanMillis`: three $\Theta$ (at least two hours, at most a day), or a rare task's whole period. It is

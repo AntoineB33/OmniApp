@@ -1071,6 +1071,7 @@ class SchedulerEngine(
         startCoordinator()
         launchTpModeReschedule()
         launchModeSwitches()
+        launchScreenOnEdits()
         launchUserActions()
         // PRD §15 / docs/invariants/screen-breaks.md "each fires exactly once, in order": ONE now-line sweep drives the
         // task-switch, look-away, rest-pose and wind-down cues, ordered by their true boundary instants —
@@ -2376,6 +2377,9 @@ class SchedulerEngine(
     /** What the modes left behind the line by it ([org.example.project.scheduler.domain.LineModes.passed]). */
     private var passedAtDerive: List<org.example.project.scheduler.domain.BreakMachine.Rest> = emptyList()
 
+    /** What the user said of the screens behind the line, as last derived ([org.example.project.scheduler.domain.ScreenOnEdits]). */
+    private var saidAtDerive: List<org.example.project.scheduler.domain.ScreenOnEdits.Said> = emptyList()
+
     /** The first instant two derives of the account's pauses disagree at, before [previousUntil]; null where they agree. */
     private fun firstChangeOf(previous: List<TaskTimeRange>, next: List<TaskTimeRange>, previousUntil: Long, since: Long): Long? {
         // Over what both derives saw: the window's left edge moves on with the clock, and what it leaves is no change.
@@ -2397,7 +2401,7 @@ class SchedulerEngine(
      * device observed alone), so every device holds the same past once it holds the same inputs. The record is
      * persisted at once; nothing is announced (it is history); the machine is armed again from where the walk left it.
      */
-    private suspend fun replayPastBreaks(fromMillis: Long, until: Long, before: org.example.project.scheduler.domain.FrozenScreenBreaks?) {
+    private suspend fun replayPastBreaks(fromMillis: Long, until: Long, before: org.example.project.scheduler.domain.FrozenScreenBreaks?, again: Int = 3) {
         val record = _frozenBreaks.value ?: return
         val live = record.machine ?: return
         // Up to where the line is, never past it: what lies ahead of it is the line's to enter, and to announce.
@@ -2431,10 +2435,13 @@ class SchedulerEngine(
             breakMachineRearmed.update { it + 1 }
             requestReschedule()
         }
-        // The line moved the record meanwhile: the next derive walks it again.
         // The same breaks behind the line: the past agrees, and the machine the line carries stays as it is.
         if (step.added.isEmpty() && step.removed.isEmpty()) return
-        if (_frozenBreaks.value !== record) return
+        // The line moved the record meanwhile: walked again on what it is now. (No later derive would: it finds nothing new to say.)
+        if (_frozenBreaks.value !== record) {
+            if (again > 0) replayPastBreaks(fromMillis, until, before, again - 1)
+            return
+        }
         _frozenBreaks.value = step.record
         nextBreakTriggerMillis = Long.MIN_VALUE
         breakMachineRearmed.update { it + 1 }
@@ -2469,6 +2476,8 @@ class SchedulerEngine(
         val previousPassed = passedAtDerive
         passedAtDerive = passed
         awayStretches = derived.away
+        val previousSaid = saidAtDerive
+        saidAtDerive = derived.said
         // (what the machine went through since the derive read the clock is its own)
         if (shared) {
             val specs = breakInputs?.specs ?: SchedulerDomain.dynamicPeriodSpecs(vm.state.value.screenBreaks)
@@ -2499,6 +2508,8 @@ class SchedulerEngine(
                     firstChangeOf(there(previousPassed), there(passed), previousUntil, since)
                 }.minOrNull(),
                 firstInARest(derived.peerActions, since, until),
+                // (wherever it is: also past what the last derive saw)
+                ((derived.said - previousSaid.toSet()) + (previousSaid - derived.said.toSet())).minOfOrNull { it.startMillis },
             ).minOrNull()
         // (with no store of sessions there is nothing the account shares: no pause known is not a week at a screen)
         if (shared && changedAt != null) replayPastBreaks(maxOf(changedAt, known), until, before)
@@ -2564,7 +2575,7 @@ class SchedulerEngine(
     private fun localDerivedPauses(since: Long, until: Long): Derived {
         val records =
             activeSessionStore?.loadActiveSessions()?.filterNot { org.example.project.scheduler.domain.DeviceAssociation.isActions(it.deviceId) }
-                ?: return Derived(emptyList(), emptyList(), emptyList(), null)
+                ?: return Derived(emptyList(), emptyList(), emptyList(), emptyList(), null)
         // This device's own rows count for the account signed in only where it was associated with it; what is published
         // is what counts, so the calendar's bands and layers read the same rows as this derive.
         val log = runCatching { accountLogStore?.loadDeviceAccountLog() }.getOrNull().orEmpty()
@@ -2576,14 +2587,21 @@ class SchedulerEngine(
             else org.example.project.scheduler.domain.DeviceAssociation.associatedStretches(log, account)
         val peerActions = runCatching { readUserActions(until, account, log) }.onFailure { Diagnostics.log("user actions: could not be read (${it.message})") }.getOrDefault(emptyList())
         val pauses = SchedulerDomain.derivePauses(counted.map { TaskTimeRange(it.startMillis, it.endMillis) }, since, until)
-        val away = org.example.project.scheduler.domain.DeviceAssociation.awayStretches(counted, since, until)
-        return Derived(pauses, away, peerActions, counted.filter { it.deviceId == activeSessionDeviceId }.minOfOrNull { it.startMillis })
+        // (*"but can be edited later by the user"*: what they said of the screens wins over what was recorded)
+        val said = org.example.project.scheduler.domain.ScreenOnEdits.of(vm.state.value.panels)
+        val away =
+            org.example.project.scheduler.domain.ScreenOnEdits.away(
+                org.example.project.scheduler.domain.DeviceAssociation.awayStretches(counted, since, until),
+                counted, said, since, until,
+            )
+        return Derived(pauses, away, peerActions, said, counted.filter { it.deviceId == activeSessionDeviceId }.minOfOrNull { it.startMillis })
     }
 
     private class Derived(
         val pauses: List<TaskTimeRange>,
         val away: List<TaskTimeRange>,
         val peerActions: List<Long>,
+        val said: List<org.example.project.scheduler.domain.ScreenOnEdits.Said>,
         /** Where the app first ran on this device, by its sessions. */
         val ranHereFrom: Long?,
     )
@@ -4288,6 +4306,16 @@ class SchedulerEngine(
             breakMachineRearmed.update { it + 1 }
             if (from < (_frozenBreaks.value?.machine?.atMillis ?: Long.MIN_VALUE)) refreshDerivedPausesNow()
         }
+    }
+
+    /**
+     * *""screen on" (but can be edited later by the user)"*: said, or taken back, here or on another device, the past is read again
+     * with it ([localDerivedPauses]).
+     */
+    private fun launchScreenOnEdits() = scope.launch {
+        vm.state.map { it.panels }.distinctUntilChanged { a, b -> a === b }
+            .map { org.example.project.scheduler.domain.ScreenOnEdits.of(it) }.distinctUntilChanged()
+            .drop(1).collect { refreshDerivedPausesNow() }
     }
 
     /**
