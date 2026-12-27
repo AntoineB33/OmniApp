@@ -1,5 +1,5 @@
 # optimization goals
-
+All those optimization goals are using the minimum window discrepancy criterion.
 - **Screen breaks:** Those optimization goals have absolute priority over the next ones.
   - There must be as few i as possible where i=[s, s+1h], s has "intensive screen tasks" and i isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 5 minutes. If they are, the necessary distance to extend i must be as low as possible.
   - There must be as few i as possible where i=[s, s+2h], s has "less intensive screen tasks" and i isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 15 minutes, or by two separate continuous "away from screen and moving" or "sleep" stretches of 5 minutes. If they are, the necessary distance to extend i must be as low as possible.
@@ -26,7 +26,7 @@
 - "sleep" → no task
 - "away from screen and moving" → no ("intensive screen tasks" or "less intensive screen tasks")
 - "intensive screen tasks" → no "less intensive screen tasks"
-- When a device of the account has the screen on → "screen on"
+- When a device of the account has the screen on → "screen on" (but can be edited later by the user)
 - When a computer of the account has the screen on → "computer"
 - When a phone of the account has the screen on → "phone" (can be useful information on the calendar)
 - User action on a device of the account → "intensive screen tasks" (but a mode rule wins over it)

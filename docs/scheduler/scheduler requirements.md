@@ -30,7 +30,7 @@ A "mode rule" is the same as an element rule, but only applied at the position o
 Example:
 - mode 1 → D 100% & E 100%
 
-The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
+The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness. This determinism is only there to guarantee the project defines in advance vague elements described in documentation, two devices run the scheduler with the same input only if they aren't connected.
 
 **Or tie-breaker:** If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, then:
 - For a "mode rule", if what is on the chip already satisfies the right side, then it doesn't change it.
@@ -114,9 +114,7 @@ Info is collected by the app as best as it can, within the limit of each platfor
 
 The default q value is automatically adjusted for each device for the app to be lightweight most of the time.
 
-A device is associated with the account at t if there exist $t_a$ such that the device was logged to the account at $t_a > t$ and there is no $t_b$ such that the device was logged to another account at $t_b$ and $t < t_b < t_a$.
-
 # Expected result from a specific example
 Here is an example with three tasks A, B and C, with the presence ratio target evolution as a constant, 10% for A and 45% for B and C, and every task has the minimum target evolution to 10 minutes constantly. The constraints are just no task can overlap another, and the whole timeline is clear.
 It should be done in a way that the presence ratio targets are matched as much as possible in any windows. That means here starting with 10min of B, then 10min of C.
-If the past already has tasks, we take the result without taking them into account, decide a window [x, inf) of it from the past tasks and place it at the now line.
+If the past already has tasks, in this specific context, we take the result without taking them into account, decide a window [x, inf) of it from the past tasks and place it at the now line.
