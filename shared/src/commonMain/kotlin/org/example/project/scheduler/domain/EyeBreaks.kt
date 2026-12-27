@@ -12,7 +12,7 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *
  * - **The hour of an intensive `s`** needs one stretch of 5 minutes of it, or of "sleep", that touches `[s, s + 1h]`: so one begins
  *   an hour at most after the first such `s` past the last stretch.
- * - **The hour of a less intensive `s`** needs a stretch of 15 minutes, or two of 5 apart. Two cost 10 minutes without a task where
+ * - **The two hours of a less intensive `s`**, `[s, s + 2h]`, need a stretch of 15 minutes, or two of 5 apart. Two cost 10 minutes without a task where
  *   the other costs 15, and *"Minimize periods with no task"* comes next: so two, evenly apart ([Walk.half]).
  * - **As late as that allows**, for the fewest of them — but where it costs no time a task would have had (somebody who needs no screen
  *   is there, or nobody can be), such a place comes first ([Walk.cheapest]).
@@ -156,8 +156,11 @@ object EyeBreaks {
         private val d = spec?.durationMillis ?: 0L
         private val hour = spec?.cadenceMillis ?: 0L
 
-        /** Two breaks this long after each other's end leave a closed hour touching both, whichever `s` it begins at. */
-        private val half = (hour - d) / 2
+        /** *"i=[s, s+2h], s has "less intensive screen tasks""*. */
+        private val twoHours = 2 * hour
+
+        /** Two breaks this long after each other's end leave two closed hours touching both, whichever `s` they begin at. */
+        private val half = (twoHours - d) / 2
         private val long = 3 * d - OPEN_ENDS_MILLIS
 
         private val refusedAtChip = spec != null && spec.label in line.refusedAtChip
@@ -264,16 +267,17 @@ object EyeBreaks {
             }
             firstEyes(end, false).let { asks(0, it, it + hour) }
             firstEyes(end, true).let { x ->
-                // (sooner than half of it where the second would have no place left in the hour)
-                val second = if (x < NEVER) lastFree(maxOf(x, now), maxOf(x + hour, now)) else null
-                // (and a long one that is there already is all an hour needs)
-                val alone = nextKnown()?.takeIf { it.durationMillis >= long && it.startMillis - hour <= x }
-                if (alone != null) asks(1, x, x + hour) else asks(1, x, minOf(x + half, second?.let { it - d - 1 }?.takeIf { it >= maxOf(x, now) } ?: NEVER))
+                // (sooner than half of it where the second would have no place left in the two hours)
+                val second = if (x < NEVER) lastFree(maxOf(x, now), maxOf(x + twoHours, now)) else null
+                // (and one that is there already is one of the two, where the other has its place after it; a long one is all they need)
+                val there = nextKnown()?.takeIf { x < NEVER && it.startMillis - twoHours <= x }
+                val enough = there != null && (there.durationMillis >= long || lastFree(maxOf(there.endMillis + 1, now), x + twoHours) != null)
+                if (enough) asks(1, x, x + twoHours) else asks(1, x, minOf(x + half, second?.let { it - d - 1 }?.takeIf { it >= maxOf(x, now) } ?: NEVER))
             }
-            // (what was before the last stretch has that one alone, unless it is a long one; an hour that ended by then is lost)
+            // (what was before the last stretch has that one alone, unless it is a long one; two hours that ended by then are lost)
             if (last != null && last.durationMillis < long) {
-                val before = firstEyes(maxOf(endBefore ?: (Long.MIN_VALUE / 4), end - hour + 1), true)
-                if (before < last.startMillis) asks(2, end + 1, before + hour)
+                val before = firstEyes(maxOf(endBefore ?: (Long.MIN_VALUE / 4), end - twoHours + 1), true)
+                if (before < last.startMillis) asks(2, end + 1, before + twoHours)
             }
             val all = since.indices.filter { since[it] <= due }
             return Due(due, all.maxOfOrNull { since[it] } ?: NEVER, all.maxOfOrNull { least[it] } ?: NEVER, least[soonest])

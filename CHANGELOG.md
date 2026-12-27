@@ -8,6 +8,13 @@ Newest first within each section.
 
 ---
 
+### Less intensive screen tasks: two breaks in two hours — 2026-12-27
+
+*"i=[s, s+2h], s has "less intensive screen tasks""* (`default constraints and optimization goals.md`; one hour before).
+- Two breaks of 5 minutes in every two hours, 57 min 30 s of work between them (27 min 30 s before), or one stretch of 15 (`EyeBreaks`).
+- A break already there is counted as one of the two, where the other has its place after it.
+- No migration. The client apps need a rebuild.
+
 ### A mode wins over a user action — 2026-12-27
 
 *"User action on a device of the account → "intensive screen tasks" (but a mode rule wins over it)"* (`default constraints and

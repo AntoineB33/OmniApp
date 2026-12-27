@@ -8,6 +8,7 @@ package org.example.project.spec
  * It judges what is ahead of the chip; what is behind only says which hours are open. A position is a millisecond, a stretch `[start, end)`.
  *
  * Readings, so the user can overrule them:
+ *  - **`i` is an hour after an intensive `s`, two after a less intensive one** ("an hour" below is either).
  *  - **`i` is closed**: a break that begins right at `s + 1h`, or ended right at `s`, overlaps it.
  *  - **A stretch** is one of 5 minutes on end, of the breaks, the user's own included, and "sleep" together. "relaxing without screen" is none.
  *  - **A place that is refused** (a mode at the chip, a "user action", what the user put or forbade there) is none a break could have.
@@ -141,10 +142,13 @@ internal object EyesRulesOracle {
         private val hours: List<Long> = eyes.flatMap { e ->
             generateSequence(e.start) { x -> (x + MIN).takeIf { it < e.end } }.toList() + (e.end - 1) + stretches.map { it.end + TOLERANCE + 1 }.filter { e.start <= it && it < e.end }
         }
-            .filter { it + HOUR <= line.until }.distinct().sorted()
+            .filter { it + long(it) <= line.until }.distinct().sorted()
 
         fun isLess(s: Long) = less.any { it.start <= s && s < it.end }
-        fun touching(s: Long) = stretches.filter { it.start <= s + HOUR + TOLERANCE && it.end >= s - TOLERANCE }
+
+        /** How long `i` is from [s] on. */
+        fun long(s: Long) = if (isLess(s)) 2 * HOUR else HOUR
+        fun touching(s: Long) = stretches.filter { it.start <= s + long(s) + TOLERANCE && it.end >= s - TOLERANCE }
         fun kept(s: Long): Boolean = touching(s).let { t -> if (isLess(s)) t.size >= 2 || t.any { it.length >= 15 * MIN - 2 } else t.isNotEmpty() }
 
         /** The `s` whose hour lacks what it needs. */
@@ -152,7 +156,7 @@ internal object EyesRulesOracle {
 
         /** Of those, the ones that could have it: by a break where there is none, begun at the chip or after it. */
         fun avoidable(): List<Violation> = broken.mapNotNull { s ->
-            val last = s + HOUR
+            val last = s + long(s)
             if (last < line.now) {
                 // It cannot any more: the break is at the first place there is.
                 // (one of the two it wanted is all it had: it is lost, and one more after it would be for nothing)
@@ -180,11 +184,11 @@ internal object EyesRulesOracle {
         val hours = Hours(line, line.breaks)
         out += hours.avoidable()
         val short = hours.broken.toSet()
-        for (b in line.breaks.filter { it.span.start > line.now && it.span.end <= line.until - HOUR && it !in line.placed }) {
+        for (b in line.breaks.filter { it.span.start > line.now && it.span.end <= line.until - 2 * HOUR && it !in line.placed }) {
             if (b.span.length < 5 * MIN - 2 && (line.sleeps + line.placed.map { it.span }).none { it.start == b.span.end }) out += Violation("a break of 5 minutes", b.span.start, b.kind)
             val without = Hours(line, line.breaks - b)
             // (what the break itself is in place of is work too, without it)
-            if (without.broken.none { it !in short } && without.broken.none { it + HOUR < line.now }) out += Violation("a break no hour needs", b.span.start, b.kind)
+            if (without.broken.none { it !in short } && without.broken.none { it + without.long(it) < line.now }) out += Violation("a break no hour needs", b.span.start, b.kind)
         }
 
         // `"sleep" → "relaxing without screen" [-1h, 0] at l where it is possible`

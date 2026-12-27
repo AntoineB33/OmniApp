@@ -42,7 +42,8 @@ the name it was stored under, `PeriodKinds.BREAK_5MIN` ("5min screen break"), ti
 - **Where the breaks fall is `EyeBreaks`, and nothing else**: read from what is on the line — the breaks lived, the action points, what the
   user placed, removed or refuses, the modes gone through. Pure; no state of its own.
   - After an intensive `s`, one stretch that touches the hour from it: a break begins an hour at most after the first such `s` past the last
-    stretch. After a less intensive one, one of 15 minutes or two of 5 apart: two, evenly apart, which leave less time without a task.
+    stretch. After a less intensive one, one of 15 minutes or two of 5 apart in the TWO hours from it: two, evenly apart
+    (57 min 30 s of work between them), which leave less time without a task. One that is there already is one of the two.
   - As late as that allows, for the fewest of them; earlier where it costs no task any time.
   - Refused there, it comes right before; where it cannot, after. An hour that has none already: at once (*"the necessary distance to extend
     i must be as low as possible"*).

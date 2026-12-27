@@ -39,14 +39,14 @@ class EyesRulesOracleTest {
         assertEquals(true, "a break as soon as it can be" in rules(late.copy(breaks = listOf(five(9, 10), five(10, 15)))))
     }
 
-    /** "less intensive screen tasks": two of 5 minutes apart, or one of 15, for every hour. */
+    /** "less intensive screen tasks": two of 5 minutes apart, or one of 15, for every two hours. */
     @Test
     fun less_intensive_work_needs_two_or_a_long_one() {
         val less = day.copy(less = listOf(Span(0, at(24))), sleeps = day.sleeps)
         assertEquals(listOf("a break in the hour from there"), rules(less))
-        assertEquals(emptyList(), rules(less.copy(until = at(9, 30), breaks = listOf(five(7, 20), five(7, 50), five(8, 20), five(8, 50), five(9, 20)))))
+        assertEquals(emptyList(), rules(less.copy(breaks = listOf(five(7, 45), five(8, 45), five(9, 45), five(10, 45)))))
         val long = Break(Kind.B5, Span(at(7, 50), at(8, 5)))
-        assertEquals(emptyList(), rules(less.copy(until = at(9), breaks = listOf(long), placed = listOf(long))))
+        assertEquals(emptyList(), rules(less.copy(until = at(10), breaks = listOf(long), placed = listOf(long))))
     }
 
     /** What nobody could have is no fault: the user forbade the whole hour. */

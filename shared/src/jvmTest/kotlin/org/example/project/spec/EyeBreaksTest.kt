@@ -112,11 +112,11 @@ class EyeBreaksTest {
         assertEquals(listOf("7:50:00-7:55:00", "8:55:00-9:00:00", "10:00:00-10:05:00"), ahead(Line(up, 11 * HOUR, sleeps = sleeps, beforeBeds = beds)).take(3))
     }
 
-    /** Less intensive work: two breaks in every hour, evenly. */
+    /** Less intensive work: two breaks in every two hours, evenly. */
     @Test
     fun a_morning_of_less_intensive_work() {
-        val l = Line(up, 11 * HOUR, sleeps = sleeps, beforeBeds = beds, less = listOf(Span(0, 24 * HOUR)))
-        assertEquals(listOf("7:17:30-7:22:30", "7:50:00-7:55:00", "8:22:30-8:27:30"), ahead(l).take(3))
+        val l = Line(up, 13 * HOUR, sleeps = sleeps, beforeBeds = beds, less = listOf(Span(0, 24 * HOUR)))
+        assertEquals(listOf("7:47:30-7:52:30", "8:50:00-8:55:00", "9:52:30-9:57:30"), ahead(l).take(3))
     }
 
     /** Nobody needs a screen from 7:20 to 7:40: a break there costs nothing, the latest that does. */
