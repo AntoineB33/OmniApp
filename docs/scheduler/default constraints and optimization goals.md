@@ -2,7 +2,7 @@
 
 - **Screen breaks:** Those optimization goals have absolute priority over the next ones.
   - There must be as few i as possible where i=[s, s+1h], s has "intensive screen tasks" and i isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 5 minutes. If they are, the necessary distance to extend i must be as low as possible.
-  - There must be as few i as possible where i=[s, s+1h], s has "less intensive screen tasks" and i isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 15 minutes, or by two separate continuous "away from screen and moving" or "sleep" stretches of 5 minutes. If they are, the necessary distance to extend i must be as low as possible.
+  - There must be as few i as possible where i=[s, s+2h], s has "less intensive screen tasks" and i isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 15 minutes, or by two separate continuous "away from screen and moving" or "sleep" stretches of 5 minutes. If they are, the necessary distance to extend i must be as low as possible.
 - Minimize periods with no task as much as possible. This optimization goal has absolute priority over the next ones.
 - Reach the presence ratio targets as much as possible.
 - Reach the minimum time targets as much as possible.
@@ -29,10 +29,10 @@
 - When a device of the account has the screen on → "screen on"
 - When a computer of the account has the screen on → "computer"
 - When a phone of the account has the screen on → "phone"
-- User action on a device of the account → "intensive screen tasks"
+- User action on a device of the account → "intensive screen tasks" (but a mode rule wins over it)
 - **Modes on by default:**
   - Mode "intensive screen tasks when screen on" → "intensive screen tasks" or no "screen on"
-- **Modes off by default:**
+- **Modes off by default:** Some combination of modes are impossible.
   - Mode "reading a book" → "intensive screen tasks"
   - Mode "less intensive screen tasks when screen on" → "less intensive screen tasks" or no "screen on"
   - Mode "less intensive screen tasks" → "less intensive screen tasks"

@@ -36,12 +36,12 @@ The rules must be deterministic, giving the same result if the input, the progra
 - For a "mode rule", if what is on the chip already satisfies the right side, then it doesn't change it.
 - Otherwise, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0.
 
-  For this tie-breaker, ε can be used as a positive number so small it must be insignificant in every context that is important for the scheduling. Two ε can have different values.
-  Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
+  For this tie-breaker, $ε_n$ can be used as a positive number so small it must be insignificant, but not too small for it to be computable. It can vary between $n$ with machine precision and context around so it stays insignificant. If the context around is a set of position 0.5, 0.8, 1, 1.2, then maybe the epsilon for right after 1 could be 0.01.
+  Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + $ε_1$, and C at (0, 1 + $ε_1$)U(1 + $ε_1$, 2].
 
-  If the solver hits a repeating cycle OR exceeds $N$ consecutive ε-steps at the same real coordinate, switch to δ as a small value but still significant.
+  If the solver hits a chain of consecutive ε-steps so large it actually becomes significant, switch to $δ_n$ instead as a small value that is significant.
 
-  The or tie-breaker is overridden by optimization goals.
+  The Or tie-breaker is overridden by optimization goals.
 
 
 If an interval that stretches to +infinity must be placed at -infinity and vice versa, then it is placed on the whole line.
