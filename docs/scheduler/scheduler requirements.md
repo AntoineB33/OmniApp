@@ -114,10 +114,6 @@ Info is collected by the app as best as it can, within the limit of each platfor
 
 The default q value is automatically adjusted for each device for the app to be lightweight most of the time.
 
-Elements placed in the timeline by the program at its first startup:
-  - “inactivity” on (−∞, +∞)
-  - "sleep", applying the current sleep frequency configuration in the whole timeline
-
 If the app looks at the records of locks and unlocks of the device, and for each period no device associated with the account at that time was unlocked, there is a no "exhausting the eyes" period.
 A device is associated with the account at t if there exist $t_a$ such that the device was logged to the account at $t_a > t$ and there is no $t_b$ such that the device was logged to another account at $t_b$ and $t < t_b < t_a$.
 

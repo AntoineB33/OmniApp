@@ -3,7 +3,7 @@
 - **Screen breaks:** Those optimization goals have absolute priority over the next ones.
   - There must be as few i as possible where i=[s, s+1h], s has "intensive screen tasks" and i isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 5 minutes. If they are, the necessary distance to extend i must be as low as possible.
   - There must be as few i as possible where i=[s, s+1h], s has "less intensive screen tasks" and i isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 15 minutes, or by two separate continuous "away from screen and moving" or "sleep" stretches of 5 minutes. If they are, the necessary distance to extend i must be as low as possible.
-- Minimize "inactivity" as much as possible. This optimization goal has absolute priority over the next ones.
+- Minimize periods with no task as much as possible. This optimization goal has absolute priority over the next ones.
 - Reach the presence ratio targets as much as possible.
 - Reach the minimum time targets as much as possible.
 
@@ -23,25 +23,23 @@
 
 - "sleep" from 22:50PM to 06:50AM, nowhere else.
 - "sleep" → "relaxing without screen" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals
-- "on screen" ↔ "intensive screen tasks" or "less intensive screen tasks"
+- "sleep" → no task
+- "away from screen and moving" → no ("intensive screen tasks" or "less intensive screen tasks")
 - "intensive screen tasks" → no "less intensive screen tasks"
-- When a device of the account has the screen on → "intensive screen tasks" or "less intensive screen tasks"
+- When a device of the account has the screen on → "screen on"
 - When a computer of the account has the screen on → "computer"
 - When a phone of the account has the screen on → "phone"
 - User action on a device of the account → "intensive screen tasks"
 - **Modes on by default:**
-  - Mode "intensive screen tasks when screen on" → "intensive screen tasks" or no "on screen"
+  - Mode "intensive screen tasks when screen on" → "intensive screen tasks" or no "screen on"
 - **Modes off by default:**
   - Mode "reading a book" → "intensive screen tasks"
-  - Mode "less intensive screen tasks when screen on" → "less intensive screen tasks" or no "on screen"
+  - Mode "less intensive screen tasks when screen on" → "less intensive screen tasks" or no "screen on"
   - Mode "less intensive screen tasks" → "less intensive screen tasks"
-  - mode "inactivity" → "inactivity"
-
+  - mode "inactivity" → no task
 
 # Default constraints on a task T
-
-- T → no "inactivity".
+- T → no "relaxing without screen"
 
 # Default categories on a task T
-
 - "intensive screen tasks" ("intensive screen tasks" element -> "intensive screen tasks")

@@ -33,6 +33,8 @@ When the user checks or unchecks in P, the drag the user did is rewritten in his
 
 **Paused drag:** When dragging something, the user can hit Ctrl, which stops the drag and shows a little message on the calendar (not on a new window) saying that the drag is paused. If there was already a paused drag, the previous one looses this message. When the user hits Ctrl again, or clicks on the paused drag message, the mouse teleports to where it was when the drag was paused, and the drag resumes. If the drag resumes, but the user isn't clicking on the mouse, then the drag stops when the user clicks. If the drag resumes while the user is pressing on the mouse click, the drag stops when the click is released as usual.
 
+Since mode rules win over user edits, if there is mode A → no B and the user is dragging a B block over the now line, When moving the block B fills the block except the exact now point. When the user stops the drag and places the block over the now line, the now line slowly eats the block while going forward.
+
 # Width sharing
 A task that has task children doesn't have a block on the calendar (even if scheduled).
 When there is task A and task B with $p_b + p_a \le 1$, then they both share the width of the calendar column with their respective presence percentage, without overlapping one another, stacking from the left.
