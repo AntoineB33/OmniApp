@@ -29,6 +29,7 @@ import org.example.project.scheduler.ruleline.TimedRule
 import org.example.project.scheduler.ruleline.TimedResult
 import org.example.project.scheduler.ruleline.TimedRules
 import org.example.project.scheduler.ruleline.TimedTooSlow
+import org.example.project.scheduler.ruleline.conflicting
 import org.example.project.scheduler.ruleline.RulesWork
 import org.example.project.scheduler.ruleline.askedKinds
 import org.example.project.scheduler.ruleline.atOnePosition
@@ -182,7 +183,27 @@ object UserRules {
 
     /** Why no line satisfies [rules] with the chip in the modes they were read in ([inModes]); null: one does. */
     private fun refusedIn(state: SchedulerState, rules: TimedRules, names: Set<String>): String? =
-        refusal(withTreeRules(rules, NamedTasks(state, rules, names)), listOf(TimedItem(IN_MODE, Pos.ZERO, Pos.INF, PERCENT_100)))
+        refusal(withTreeRules(rules, NamedTasks(state, rules, names)), IN_THE_MODE)
+
+    private val IN_THE_MODE = listOf(TimedItem(IN_MODE, Pos.ZERO, Pos.INF, Rational.of(100)))
+
+    /** Why [rules] are refused — no line satisfying them was found ([refusal]) —, for the user: those of them, and what the tree says of their tasks, that cannot hold together. Null: one does. */
+    private fun conflictIn(state: SchedulerState, rules: TimedRules, names: Set<String>, always: List<TimedItem>): String? {
+        val all = withTreeRules(rules, NamedTasks(state, rules, names))
+        fun why(some: TimedRules): String? =
+            try {
+                refusal(some, always)
+            } catch (e: IllegalArgumentException) {
+                e.message ?: "the rules cannot be evaluated"
+            }
+        val why = why(all) ?: return null
+        val between = conflicting(all) { why(it) != null }.map { if (it.text.isEmpty()) "(the task tree) ${it.label}" else "- ${it.text}" }.distinct()
+        return when (between.size) {
+            0 -> why
+            1 -> "The app finds no line on which this rule holds:\n${between.single()}"
+            else -> "The app finds no line on which these rules hold together:\n${between.joinToString("\n")}"
+        }
+    }
 
     private class Together(val formal: String, val modes: List<String>, val tasks: Any, val cells: Any, val rules: TimedRules)
 
@@ -226,11 +247,18 @@ object UserRules {
     private fun parse(formal: String): TimedRules =
         parsed?.takeIf { it.first == formal }?.second ?: run {
             val said = formal.lines().joinToString("\n") { it.substringBefore("//").replace(QUOTED, "\"\"") }
-            DEFAULT_RULES_WORDS.find(said)?.let { throw TimedError("${showKind(it.value)} is no word of the rules you write") }
+            DEFAULT_RULES_WORDS.find(said)?.let { word ->
+                val line = formal.lines()[said.take(word.range.first).count { it == '\n' }].trim()
+                throw TimedError("${showKind(word.value)} is no word of the rules you write, in this line:\n$line")
+            }
             parseFormal(formal).also { parsed = formal to it }
         }
 
     private val PERCENT_100: Rational = Rational.of(100)
+
+    /** " because of" the rules of [rules] that are [so], each on its line, for a refusal to say where it goes wrong; nothing where none is. */
+    private fun ruleThat(rules: TimedRules?, so: (TimedRule) -> Boolean): String =
+        rules?.rules.orEmpty().filter(so).map { "- ${it.text}" }.distinct().take(3).let { if (it.isEmpty()) "" else " because of\n${it.joinToString("\n")}\n" }
 
     /**
      * R71: null when the app takes [text] for [state]'s rules, else why it refuses it. The message is what the notice
@@ -274,21 +302,21 @@ object UserRules {
             }
         val modes = rules?.modeRules.orEmpty().mapNotNull { it.mode }.filter { it !in MODE_NAMES }.distinct()
         if (modes.isNotEmpty()) {
-            return "These rules are refused: there is no mode ${modes.joinToString(", ") { showKind(it) }}. The modes are $UNLOCKED (a device is unlocked), " +
+            return "These rules are refused${ruleThat(rules) { it.mode in modes }}: there is no mode ${modes.joinToString(", ") { showKind(it) }}. The modes are $UNLOCKED (a device is unlocked), " +
                 "${showKind(LOCKED)} (none is), and those you switch: ${LineMode.entries.joinToString(", ") { showKind(it.title) }}."
         }
         fun unknown(name: String) = kindOfElement(state, name) == null && tasksOfElement(state, name).isEmpty()
         // R71 (*"Some possible sets of rules are refused too"*): which device it is, no rule of the user's is told.
         val device = DEVICE_ELEMENTS.firstOrNull { it in namesIn(formal) && (unknown(it) || it == PeriodKinds.SCREEN_ON && tasksOfElement(state, it).isEmpty()) }
         if (device != null) {
-            return "These rules are refused: ${showKind(device)} is where one of your devices is unlocked, which your own rules cannot read. " +
+            return "These rules are refused${ruleThat(rules) { "\"$device\"" in it.text }}: ${showKind(device)} is where one of your devices is unlocked, which your own rules cannot read. " +
                 "mode $UNLOCKED is with a device unlocked, whichever it is, and mode ${showKind(LOCKED)} with none."
         }
         val unknown =
             (rules?.rules.orEmpty().flatMap { it.places() }.map { it.first } + totals.flatMap { it.elements } + goals.goals.flatMap { it.elements }).distinct()
                 .filter(::unknown)
         if (unknown.isNotEmpty()) {
-            return "These rules are refused: the app cannot place ${unknown.joinToString(", ") { showKind(it) }}. " +
+            return "These rules are refused${ruleThat(rules) { r -> r.places().any { it.first in unknown } }}: the app cannot place ${unknown.joinToString(", ") { showKind(it) }}. " +
                 "An element is a task's title, a category of tasks or a kind of period (add the kind in a period's edit window first)."
         }
         if (rules == null) return null
@@ -297,29 +325,33 @@ object UserRules {
         // not laid as a whole period it does not ask for.
         val partial = rules.rules.flatMap { it.places() }.filter { it.second != PERCENT_100 && kindOfElement(state, it.first) != null }.map { it.first }.distinct()
         if (partial.isNotEmpty()) {
-            return "These rules are refused: the app places a kind of period at 100 % or not at all, and they place " +
+            return "These rules are refused${ruleThat(rules) { r -> r.places().any { it.second != PERCENT_100 && it.first in partial } }}: the app places a kind of period at 100 % or not at all, and they place " +
                 partial.joinToString(", ") { showKind(it) } + " at another percentage."
         }
         val why =
             try {
                 val names = namesIn(formal)
-                if (rules.modeRules.isEmpty()) refusal(withTreeRules(rules, NamedTasks(state, rules, names)))
+                if (rules.modeRules.isEmpty()) conflictIn(state, rules, names, emptyList())
                 else {
                     // (each of the user's own on its own: of two that cannot both be, the one switched on last is ([rulesIn]))
                     val named = modesNamed(rules)
                     DEVICES.flatMap { d -> listOf(listOf(d)) + (named - DEVICES).map { listOf(d, it) } }.map { it.filter(named::contains) }.distinct().firstNotNullOfOrNull { modes ->
-                        refusedIn(state, inModes(rules, modes), names)
+                        conflictIn(state, inModes(rules, modes), names, IN_THE_MODE)
                             ?.let { if (modes.isEmpty()) it else "in mode ${modes.joinToString(" and ") { modeText(it) }}, " + it.replaceFirstChar(Char::lowercase) }
                     }
                 }
             } catch (e: IllegalArgumentException) {
                 e.message ?: "the rules cannot be evaluated"
             }
-        if (why != null) return "These rules are refused: $why."
+        if (why != null) return "These rules are refused: $why"
         // *"A set of rules that is impossible to satisfy is refused"*: one of the kinds of period they are about could be nowhere, whatever the line.
         for (name in rules.rules.filter { it.mode == null }.flatMap { askedKinds(it) }.distinct()) {
             val never = kindOfElement(state, name)?.let { whyNever(state, formal, emptyList(), it) } ?: continue
-            return "These rules are refused: with them, ${showKind(name)} could be nowhere: $never."
+            val without = rules.rules.filter { it.mode == null }.filter { r ->
+                // (one that says a name defined above it is not read without that line: it is then not told apart)
+                runCatching { whyNever(state, rules.rules.filter { it !== r }.joinToString("\n") { "- ${it.text}" }, emptyList(), kindOfElement(state, name)!!) == null }.getOrDefault(false)
+            }
+            return "These rules are refused${ruleThat(rules) { it in without }}: with them, ${showKind(name)} could be nowhere: $never."
         }
         return null
     }
@@ -521,7 +553,7 @@ object UserRules {
     )
 
     /** An answer kept, and the work it cost ([RulesWork]). */
-    private class Kept<K, A>(val key: K, val answer: A, val cost: Long)
+    private class Kept<K, A>(val key: K, val answer: A, val cost: Long, /** [RulesWork.slowest]. */ val slowest: String? = null)
 
     /** The last few answers: the fill and the break machine ask for the same line in turn. */
     private var recent: List<Kept<Key, Outputs>> = emptyList()
@@ -568,7 +600,7 @@ object UserRules {
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: not evaluated on this line: ${e.message}")
                 Outputs()
             }
-        recent = (listOf(Kept(key, out, work.spent)) + recent).take(4)
+        recent = (listOf(Kept(key, out, work.spent, work.slowest)) + recent).take(4)
         return out
     }
 
@@ -578,26 +610,30 @@ object UserRules {
      * give what they require on [nowMillis, untilMillis]. True when they answer within it, and when they fail otherwise
      * (that failure is [outputs]' to log, not a cost). An answer found is kept for the fill that follows.
      */
-    fun computesWithin(state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, limit: Long): Boolean {
+    fun computesWithin(state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, limit: Long): Boolean =
+        tooSlow(state, items, nowMillis, untilMillis, mode, limit) == null
+
+    /** [computesWithin]: null, or what the rules exceeded, with the one that took the most. */
+    fun tooSlow(state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, limit: Long): TimedTooSlow? {
         val text = state.userRules
-        if (text.isBlank() || untilMillis <= nowMillis) return true
+        if (text.isBlank() || untilMillis <= nowMillis) return null
         val modes = modesRead(text, mode, LineModes.onAt(state.modeSwitches, nowMillis))
         val key = Key(text, items, nowMillis, untilMillis, modes)
-        recent.firstOrNull { it.key == key }?.let { return it.cost <= limit }
+        recent.firstOrNull { it.key == key }?.let { return if (it.cost <= limit) null else TimedTooSlow("the rules take more than $limit steps to compute", it.slowest) }
         val formal = formalOf(text)
-        if (formal.isBlank()) return true
+        if (formal.isBlank()) return null
         return try {
             val work = RulesWork(limit)
             val out = evaluate(state, formal, items, nowMillis, untilMillis, modes, work)
-            recent = (listOf(Kept(key, out, work.spent)) + recent).take(4)
-            true
-        } catch (e: org.example.project.scheduler.ruleline.TimedTooSlow) {
+            recent = (listOf(Kept(key, out, work.spent, work.slowest)) + recent).take(4)
+            null
+        } catch (e: TimedTooSlow) {
             org.example.project.scheduler.platform.Diagnostics.log("user rules: ${e.message}: the edit is refused (R96)")
-            false
+            e
         } catch (e: IllegalArgumentException) {
-            true
+            null
         } catch (e: IllegalStateException) {
-            true
+            null
         }
     }
 

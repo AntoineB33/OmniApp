@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### Rules: algebraic constraints, and refusals that say which rule goes wrong — 2026-12-27
+
+The user's new text on the right side of a rule and on refused sets (`scheduler requirements.md`).
+- Percentages are compared by any sums, with `=`, `≤` or `≥` (only `p("A") + p("B") = 1` was read), at p or on an interval.
+- `p("A") + p("B") = 1` no longer places B where A is at 100 %, nor refuses it there: an element at 0 % is absent. `"B" and …` still asks for B.
+- "Where it is possible" is read without what the plan proposes, and can be said of one operand of an "and".
+- Every refusal of the rules says which rule or rules it comes from, and a refused edit which rule takes the most time.
+- No migration. The client apps need a rebuild.
+
 ### "High eye-strain", "light eye-strain", "eye rest and moving" — 2026-12-27
 
 The user renamed these elements in `default constraints and optimization goals.md` (they were "intensive screen tasks", "less intensive screen

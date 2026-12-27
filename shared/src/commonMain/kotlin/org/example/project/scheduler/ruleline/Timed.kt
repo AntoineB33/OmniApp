@@ -28,7 +28,7 @@ class TimedError(message: String) : IllegalArgumentException(message)
  * R96 (*"If a result cannot be computed in reasonable time, the edit is refused"*): the evaluation needs more work than
  * it was given ([RulesWork]). Not a [TimedError]: the rules are not wrong on their face, only too slow here.
  */
-class TimedTooSlow(message: String) : IllegalStateException(message)
+class TimedTooSlow(message: String, /** The rule that took the most of it, as the user wrote it ([RulesWork.slowest]). */ val rule: String? = null) : IllegalStateException(message)
 
 /**
  * **What "reasonable time" is** (`docs/scheduler/scheduler requirements.md`: *"The project defines what "reasonable" is, to keep
@@ -41,10 +41,33 @@ class RulesWork(val limit: Long = Long.MAX_VALUE) {
     var spent: Long = 0L
         private set
 
+    private val byRule = HashMap<String, Long>()
+    private var reading: TimedRule? = null
+    private var from = 0L
+
+    /** What the user wrote of the rule that took the most so far; null where none of theirs took any. */
+    val slowest: String? get() {
+        reading?.let { r -> if (r.text.isNotEmpty() && spent - from >= (byRule.values.maxOrNull() ?: 0L)) return r.text }
+        return byRule.maxByOrNull { it.value }?.key
+    }
+
     /** Counts [steps] more; throws [TimedTooSlow] past [limit]. */
     fun spend(steps: Long) {
         spent += steps
-        if (spent > limit) throw TimedTooSlow("the rules take more than $limit steps to compute")
+        if (spent > limit) throw TimedTooSlow("the rules take more than $limit steps to compute", slowest)
+    }
+
+    /** What [what] spends is [rule]'s, and what it makes the others spend too. */
+    fun <T> of(rule: TimedRule, what: () -> T): T {
+        if (reading != null) return what()
+        reading = rule
+        from = spent
+        return try {
+            what()
+        } finally {
+            if (rule.text.isNotEmpty()) byRule[rule.text] = (byRule[rule.text] ?: 0L) + spent - from
+            reading = null
+        }
     }
 }
 
@@ -52,7 +75,7 @@ private val UNITS = mapOf("s" to 1L, "min" to 60L, "h" to 3600L, "d" to 86400L)
 private const val NUM = """\d+(?:/\d+|\.\d+)?"""
 private val TOKEN = Regex(
     """\s*("[^"]*"|\+∞|-∞|∞|\+inf\b|-inf\b|→|->|↔|>=|<=|≥|≤|∩|ε|""" + NUM + """\s*%|""" + NUM +
-        """(?:s|min|h|d)?(?![A-Za-z0-9_])|[A-Za-z_][A-Za-z0-9_']*(?:-[A-Za-z][A-Za-z0-9_']*)*|[()\[\],;:&|+\-=<>!])""",
+        """(?:s|min|h|d)?(?![A-Za-z0-9_])|[A-Za-z_][A-Za-z0-9_']*(?:-[A-Za-z][A-Za-z0-9_']*)*|[()\[\],;:&|+\-*=<>!])""",
 )
 private val DURATION_TOKEN = Regex("($NUM)(s|min|h|d)?")
 private val WORD = Regex("[A-Za-z_][A-Za-z0-9_]*")
@@ -369,11 +392,20 @@ data class ROr(val parts: List<Rhs>) : Rhs() {
 
 /**
  * `p("A") + p("B") = 1` on a right side (formal; requirements § *element rules*: "A → A or D and B and A and
- * p_b + p_a = 1"): the [kinds] are all present at p, and their percentages add up to [total]. One already on the line
- * keeps the percentage it has there; the ones that are not share what is left.
+ * p_b + p_a = 1"): the percentages meet all the [constraints] at [at] or on [on]. One already on the line keeps the
+ * percentage it has there; the others get theirs of [percentagesMeeting]. [written]: the elements beside it with no percentage of
+ * their own. [fixed]: those with one.
  */
-data class RSum(val kinds: List<String>, val total: Rational) : Rhs() {
-    override fun toString() = kinds.joinToString(" + ") { "p(${showKind(it)})" } + " = $total%"
+data class RSum(
+    val constraints: List<Linear>, val at: PosExpr? = Ref("p"), val on: Span? = null,
+    val written: Set<String> = emptySet(), val fixed: Map<String, Rational> = emptyMap(),
+) : Rhs() {
+    val kinds: List<String> = (written + constraints.flatMap { it.terms.keys }).distinct()
+
+    override fun toString() =
+        (written.map(::showKind) + constraints).joinToString(" and ").let { said ->
+            if (on != null) "($said) on $on" else if (at != Ref("p")) "($said) at ${showPos(at!!)}" else said
+        }
 }
 
 private fun hasSum(node: Rhs): Boolean = when (node) {
@@ -435,7 +467,7 @@ fun placedKinds(node: Rhs?): List<Pair<String, Rational>> = when (node) {
     is RAnd -> node.parts.flatMap { placedKinds(it) }.distinct()
     is ROr -> node.parts.flatMap { placedKinds(it) }.distinct()
     // What each is given is read off the line: any percentage but 0 and the whole stands for it here.
-    is RSum -> node.kinds.map { it to node.total / node.kinds.size.toLong() }
+    is RSum -> node.kinds.filter { it !in node.fixed }.map { it to Rational.of(50) }
     NoPlacement -> emptyList()
 }
 
@@ -807,7 +839,8 @@ private fun checkNames(node: Rhs?, known: Set<String>) {
         }
         is RAnd -> for (p in node.parts) checkNames(p, known)
         is ROr -> for (p in node.parts) checkNames(p, known)
-        is RSum, NoPlacement -> {}
+        is RSum -> for (a in listOfNotNull(node.at, node.on?.lo, node.on?.hi)) pos(a, known)
+        NoPlacement -> {}
     }
 }
 
@@ -1194,22 +1227,31 @@ private class FormalParser(
             expect(";")
             return Bind(v, at, rhs())
         }
-        var out = rhsOr()
-        if (peek() == "where") {
-            next()
-            if (peek() == "it") words("it", "is")
-            words("possible")
-            if (out !is Places) throw TimedError("'where possible' follows placements")
-            out = Places(out.items, true, true)
-        }
-        return out
+        return wherePossible(rhsOr())
     }
+
+    /** [out], or [out] "where it is possible". */
+    private fun wherePossible(out: Rhs): Rhs {
+        if (peek() != "where") return out
+        next()
+        if (peek() == "it") words("it", "is")
+        words("possible")
+        if (out !is Places || out.possible) {
+            throw TimedError("'where it is possible' is said of elements to place, not of ${pyRepr(out.toString())}: say it of each, as in \"B\" and (\"C\" where it is possible)")
+        }
+        return Places(out.items, true, true)
+    }
+
+    private fun saysPossible(node: Rhs): Boolean = node is Places && node.possible || node is RAnd && node.parts.any(::saysPossible)
 
     fun rhsOr(): Rhs {
         val parts = arrayListOf(rhsAnd())
         while (peek() == "or") {
             next()
             parts.add(rhsAnd())
+        }
+        if (parts.size > 1) parts.firstOrNull(::saysPossible)?.let {
+            throw TimedError("'where it is possible' is not read in an 'or', whose operand that cannot be is left for another: ${pyRepr(it.toString())}")
         }
         return if (parts.size == 1) parts[0] else ROr(parts)
     }
@@ -1220,39 +1262,113 @@ private class FormalParser(
             next()
             parts.add(rhsAtom())
         }
-        val summed = parts.filterIsInstance<RSum>().flatMap { it.kinds }.toSet()
-        if (summed.isEmpty()) return conjoin(parts)
-        // "B and A and p("A") + p("B") = 1": the sum says at which percentage they are, where they are written without one.
-        return conjoin(
-            parts.map { part ->
-                if (part !is Places) part
-                else part.items.filterNot { it.kind in summed && it.value == Rational.of(100) && it.at == Ref("p") && !it.start }
-                    .let { if (it.isEmpty()) NoPlacement else part.copy(items = it) }
-            },
-        )
+        return withSums(parts.flatMap { if (it is RAnd) it.parts else listOf(it) })
     }
 
-    /** `p("A") + p("B") = 1` (or `= 100%`), from its first "p". */
-    private fun percentSum(): Rhs {
-        val kinds = ArrayList<String>()
+    /**
+     * [parts] together, the algebraic constraints read at one place being one ([RSum]). "B and A and p("A") + p("B") = 1": the sum
+     * says at which percentage they are, where they are written without one.
+     */
+    private fun withSums(parts: List<Rhs>): Rhs {
+        val sums = parts.filterIsInstance<RSum>().groupBy { it.at to it.on }
+        if (sums.isEmpty()) return conjoin(parts)
+        val others = parts.filter { it !is RSum }.toMutableList()
+        val made = sums.map { (place, of) ->
+            val constraints = of.flatMap { it.constraints }
+            val said = constraints.flatMapTo(LinkedHashSet()) { it.terms.keys }
+            fun beside(p: TimedPlace) = p.kind in said && p.at == place.first && p.on == place.second && p.domains.isEmpty() && !p.start
+            val written = of.flatMapTo(LinkedHashSet()) { it.written }
+            val fixed = LinkedHashMap<String, Rational>()
+            for (part in others) if (part is Places && !part.possible) for (p in part.items) if (beside(p)) if (p.value == Rational.of(100)) written += p.kind else fixed[p.kind] = p.value
+            for ((i, part) in others.withIndex()) if (part is Places && !part.possible) {
+                part.items.filterNot { beside(it) && it.value == Rational.of(100) }.let { others[i] = if (it.isEmpty()) NoPlacement else part.copy(items = it) }
+            }
+            val free = said.filter { it !in fixed }
+            if (said.size > MAX_PERCENTAGES) throw TimedError("the percentages of ${said.size} elements depend on each other: $MAX_PERCENTAGES at most")
+            val possible = try {
+                percentagesMeeting(constraints, fixed, free, written)
+            } catch (e: ArithmeticException) {
+                throw TimedError("the numbers beside the percentages are too long to compute with")
+            }
+            if (possible == null) {
+                val beside = written.filter { it in said }.map { "${showKind(it)} there" } + fixed.map { (k, v) -> "${showKind(k)} at $v%" }
+                throw TimedError("no percentages between 0% and 100% meet ${constraints.joinToString(" and ")}" + (if (beside.isEmpty()) "" else " with " + beside.joinToString(" and ")))
+            }
+            RSum(constraints, place.first, place.second, written, fixed)
+        }
+        return conjoin(others + made)
+    }
+
+    /** Whether an algebraic constraint begins here: `p("A")`, a number or a sign. */
+    private fun constraintHere(): Boolean = peek().let { it == "p" && peek(1) == "(" || it == "+" || it == "-" || it != null && NUMBER.matches(it) }
+
+    /** A side of an algebraic constraint: a sum of percentages, each with a factor, and of numbers (`1` and `100%` are the same). */
+    private fun percentages(): Pair<Map<String, Rational>, Rational> {
+        val terms = LinkedHashMap<String, Rational>()
+        var number = Rational.ZERO
+        var sign = when (peek()) {
+            "-" -> next().let { -Rational.ONE }
+            "+" -> next().let { Rational.ONE }
+            else -> Rational.ONE
+        }
+        while (true) {
+            val tok = next()
+            val by = if (NUMBER.matches(tok)) (if (tok.endsWith("%")) parseFraction(tok.dropLast(1).trim()) / 100L else parseFraction(tok)) else null
+            if (by != null && !(peek() == "p" && peek(1) == "(")) {
+                if (peek() == "*") throw TimedError("a factor is written before a percentage, as in 2 p(\"A\")")
+                number += sign * by * 100L
+            } else {
+                if (by == null && tok != "p") {
+                    throw TimedError(
+                        if (tok.startsWith("p_")) "the percentage of an element is written p(\"A\"), not ${pyRepr(tok)}"
+                        else "an algebraic constraint has percentages, as p(\"A\"), and numbers, not ${pyRepr(tok)}",
+                    )
+                }
+                if (by != null) next()
+                expect("(")
+                val kind = kind()
+                expect(")")
+                terms[kind] = (terms[kind] ?: Rational.ZERO) + sign * (by ?: Rational.ONE)
+            }
+            sign = when (peek()) {
+                "+" -> next().let { Rational.ONE }
+                "-" -> next().let { -Rational.ONE }
+                else -> return terms to number
+            }
+        }
+    }
+
+    /** `p("A") + p("B") = 1`, `20% ≤ p("A") ≤ 50%`, `p("A") ≥ 2 p("B")`. */
+    private fun algebraic(): Rhs {
+        val out = ArrayList<Linear>()
+        var left = percentages()
         do {
-            words("p", "(")
-            kinds.add(kind())
-            expect(")")
-        } while (peek() == "+" && next() == "+")
-        expect("=")
-        val tok = next()
-        val total = if (tok.endsWith("%")) parseFraction(tok.dropLast(1).trim()) else parseFraction(tok) * 100L
-        if (total.sign <= 0 || total > Rational.of(100L * kinds.size)) throw TimedError("percentages cannot add up to ${pyRepr(tok)}")
-        if (kinds.distinct().size != kinds.size) throw TimedError("an element is written once in a sum of percentages")
-        return RSum(kinds, total)
+            val said = peek()
+            val op = FORMAL_OPS[said ?: ""] ?: throw TimedError("=, ≤ or ≥ is expected after a sum of percentages" + (if (said == null) "" else ", not ${pyRepr(said)}"))
+            if (op == "<" || op == ">") throw TimedError("percentages are compared with =, ≤ or ≥, not ${pyRepr(said!!)}: none is the closest to a bound that is left out")
+            next()
+            val right = percentages()
+            val terms = LinkedHashMap(left.first)
+            for ((kind, by) in right.first) terms[kind] = (terms[kind] ?: Rational.ZERO) - by
+            val kept = terms.filterValues { it.sign != 0 }
+            if (kept.isEmpty()) throw TimedError("an algebraic constraint is about the percentage of an element, as in p(\"A\") + p(\"B\") = 1")
+            out += Linear(kept, op, right.second - left.second)
+            left = right
+        } while (peek() in FORMAL_OPS)
+        val (at, on, start) = position() ?: Triple(Ref("p"), null, false)
+        if (start) throw TimedError("percentages are compared at a position or on an interval, not from one")
+        return withSums(listOf(RSum(out, at, on)))
     }
 
     fun rhsAtom(): Rhs {
-        if (peek() == "p" && peek(1) == "(") return percentSum()
+        if (constraintHere()) return algebraic()
+        if (peek()?.startsWith("p_") == true) throw TimedError("the percentage of an element is written p(\"A\"), not ${pyRepr(peek()!!)}")
+        if ((peek() == "no" || peek() == "not") && peek(1) == "p" && peek(2) == "(") {
+            throw TimedError("'no' is said of elements, not of an algebraic constraint: write what the percentages are to be")
+        }
         if (peek() == "(") {
             next()
-            val r = rhsOr()
+            val r = wherePossible(rhsOr())
             expect(")")
             return position()?.let { (at, on, start) -> placedAt(r, at, on, start) } ?: r
         }
@@ -1292,6 +1408,7 @@ private class FormalParser(
     private fun placedAt(r: Rhs, at: PosExpr?, on: Span?, start: Boolean): Rhs = when {
         r is Places && r.items.all { it.at == Ref("p") && it.on == null && it.domains.isEmpty() && !it.start } ->
             r.copy(items = r.items.map { it.copy(at = at, on = on, start = start) })
+        r is RSum && r.at == Ref("p") && !start -> r.copy(at = at, on = on)
         r is RAnd -> RAnd(r.parts.map { placedAt(it, at, on, start) })
         r is ROr -> ROr(r.parts.map { placedAt(it, at, on, start) })
         r == NoPlacement -> r
@@ -1300,6 +1417,7 @@ private class FormalParser(
 }
 
 private val FORMAL_OPS = mapOf(">=" to ">=", "<=" to "<=", ">" to ">", "<" to "<", "=" to "=", "≥" to ">=", "≤" to "<=")
+private val NUMBER = Regex("""\d+(?:/\d+|\.\d+)?\s*%?""")
 private val FORMAL_NAME = Regex("[A-Za-z_][A-Za-z0-9_']*")
 private val FORMAL_DURATION = Regex("""\d+(?:/\d+|\.\d+)?(?:s|min|h|d)?""")
 
@@ -1376,7 +1494,7 @@ private fun minusEps(a: PosExpr): PosExpr = when {
 /** One rule "left → right" of the formal syntax. [chips]: the names declared for the chip's position. */
 fun parseFormalRule(label: String, left: String, right: String, names: Map<String, Formula>, chips: Collection<String> = emptyList()): TimedRule {
     val mm = MODE_LEFT.matchEntire(left.trim())
-    if (mm != null) return parseModeRule(label, mm.groupValues[1].trim('"'), mm.groupValues[2], right, names, chips)
+    if (mm != null) return parseModeRule(label, mm.groupValues[1], mm.groupValues[2], right, names, chips)
     val p = FormalParser(left, names, chips)
     val lhs = p.expr()
     if (p.peek() != null) throw TimedError("unexpected ${pyRepr(p.peek()!!)} in the left side")
@@ -1442,7 +1560,8 @@ private val MODE_LEFT = Regex("""mode\s+("[^"]+"|[A-Za-z0-9_]+)\s*(?:(?:and|&)\s
  * A mode rule (R66, R69: "mode 1 → D 100% & E 100%"): it adds or removes elements only at the position of the chip,
  * so every placement of its right side is at p, and p is the chip.
  */
-private fun parseModeRule(label: String, mode: String, left: String, right: String, names: Map<String, Formula>, chips: Collection<String>): TimedRule {
+private fun parseModeRule(label: String, written: String, left: String, right: String, names: Map<String, Formula>, chips: Collection<String>): TimedRule {
+    val mode = written.trim('"')
     val base = if (left.isBlank()) TRUE else FormalParser(left, names, chips).let { p ->
         val f = p.conj()
         if (p.peek() == "or") throw TimedError("mode $mode: what is beside a mode with an 'or' is written between parentheses")
@@ -1455,7 +1574,7 @@ private fun parseModeRule(label: String, mode: String, left: String, right: Stri
     if (q.peek() != null) throw TimedError("unexpected ${pyRepr(q.peek()!!)} in the right side")
     checkNames(rhs, setOf("p", "l", "r", "now"))
     if (!atChipOnly(rhs)) throw TimedError("mode $mode: a mode rule can only add or remove elements at the position of the chip")
-    val text = "mode $mode" + (if (left.isBlank()) "" else " and $left") + " → $right"
+    val text = "mode $written" + (if (left.isBlank()) "" else " and $left") + " → $right"
     return TimedRule(label, base, emptyList(), rhs, text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" "), mode)
 }
 
@@ -1530,6 +1649,10 @@ private fun collectOffsets(x: Any?, out: MutableSet<Rational>) {
             collectOffsets(p.on, out)
             p.domains.forEach { collectOffsets(it, out) }
         }
+        is RSum -> {
+            collectOffsets(x.at, out)
+            collectOffsets(x.on, out)
+        }
         is RAnd -> x.parts.forEach { collectOffsets(it, out) }
         is ROr -> x.parts.forEach { collectOffsets(it, out) }
         is IfC -> {
@@ -1581,7 +1704,8 @@ private fun atChipOnly(node: Rhs): Boolean = when (node) {
     is RAnd -> node.parts.all { atChipOnly(it) }
     is ROr -> node.parts.all { atChipOnly(it) }
     is IfC -> atChipOnly(node.then) && atChipOnly(node.other)
-    is RSum, NoPlacement -> true
+    is RSum -> node.at == Ref("p")
+    NoPlacement -> true
     else -> false
 }
 
@@ -1633,6 +1757,16 @@ private val NAME_LINE = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)""")
 private val START_ITEM = Regex("""-\s*(not user edit|user edit):\s*(.+)""")
 private val START_PART = Regex(""""([^"]+)"\s+on\s+(.+)""")
 
+/** [read], a refusal of it saying of which line of the user's it is ("with an error message explaining the user where it goes wrong"). */
+private fun <T> readOf(line: String, read: () -> T): T =
+    try {
+        read()
+    } catch (e: IllegalArgumentException) {
+        throw TimedError("${e.message}, in this line:\n$line")
+    } catch (e: ArithmeticException) {
+        throw TimedError("a number is too long to compute with, in this line:\n$line")
+    }
+
 /**
  * A set of rules in the formal syntax (`docs/scheduler/default constraints and optimization goals.md`). [tasks]: the element types
  * the user gives as "element types"; [treeRules]: the rules the user gives as "rules", in the same syntax. The rules
@@ -1683,9 +1817,11 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
         }
         val m = NAME_LINE.matchEntire(s)
         if (m != null && !indented) {
-            val f = FormalParser(m.groupValues[2], names)
-            names[m.groupValues[1]] = f.expr()
-            if (f.peek() != null) throw TimedError("unexpected ${pyRepr(f.peek()!!)} in the name ${m.groupValues[1]}")
+            readOf(s) {
+                val f = FormalParser(m.groupValues[2], names)
+                names[m.groupValues[1]] = f.expr()
+                if (f.peek() != null) throw TimedError("unexpected ${pyRepr(f.peek()!!)} in the name ${m.groupValues[1]}")
+            }
             continue
         }
         if (indented && s.startsWith("- ") && inPercent != null) {
@@ -1754,7 +1890,7 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
         throw TimedError("the document takes no rules of the user")
     }
     val rules = ArrayList<TimedRule>()
-    for ((n, body) in items.withIndex()) {
+    for ((n, body) in items.withIndex()) readOf("- $body") {
         val (arrow, a, b) = splitFormalRule(body)
         val pairs = if (arrow != "↔") listOf(a to b) else listOf(a to b, b to a)
         for ((left, right) in pairs) {
@@ -1767,7 +1903,7 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
     val restricted = LinkedHashMap<String, List<String>>()
     for (k in reserved) restricted[k] = rules.filter { r -> r.places().any { it.first == k } }.map { it.label }
     val percent = LinkedHashMap<String, PercentRule>()
-    for ((kind, written) in percents) percent[kind] = percentRule(kind, written.second, written.first)
+    for ((kind, written) in percents) percent[kind] = readOf("- ${written.first}") { percentRule(kind, written.second, written.first) }
     return TimedRules(rules, durations, restricted, goals, start, given, percent, kept)
 }
 
@@ -2137,7 +2273,7 @@ private class TimedEvaluator(
         val told = HashSet<Triple<String, String, String>>()
         repeat(64) {
             var changed = false
-            for (rule in closureRules) {
+            for (rule in closureRules) work.of(rule) {
                 for (comp in closureComps(rule, vals)) {
                     for (o in execute(rule.rhs, env(comp), vals, comp, rule)) {
                         if (o.held) continue
@@ -2179,11 +2315,11 @@ private class TimedEvaluator(
             var s = where(p, env, vals, comp)
             if (node.clip) s = s - forbidden(p.kind, p.value)
             if (node.possible && choosing) return@mapNotNull null
-            if (node.possible) s = choosable(p.kind, p.value, s - IntervalSet.upTo(now), vals)
+            if (node.possible) s = choosable(p.kind, p.value, s - IntervalSet.upTo(now), unproposed(vals))
             Out(p.kind, p.value, s, node.clip, place = p)
         }
         is RAnd -> node.parts.flatMap { execute(it, env, vals, comp, rule) }
-        is RSum -> shares(node, where(TimedPlace(node.kinds[0], node.total, Ref("p"), null), env, vals, comp), vals)
+        is RSum -> shares(node, where(TimedPlace(node.kinds[0], HUNDRED, node.at, node.on), env, vals, comp), vals)
         is ROr -> choose(node, env, vals, comp, rule)
         is IfC ->
             if (comp != null && spread(comp) && "p" in condRefs(node.cond)) {
@@ -2216,6 +2352,9 @@ private class TimedEvaluator(
         NoPlacement -> emptyList()
     }
 
+    /** What the percentages of a sum are, those the line has of its elements being known ([shares]). */
+    private val shared = HashMap<Pair<RSum, Map<String, Rational>>, Map<String, Rational>?>()
+
     /** What [sum] places on [where]: read piece by piece, as the percentages of its elements change on the line. */
     private fun shares(sum: RSum, where: IntervalSet, vals: TimedLine): List<Out> {
         var pieces = listOf(where to emptyMap<String, Rational>())
@@ -2223,26 +2362,33 @@ private class TimedEvaluator(
             pieces = pieces.flatMap { (s, known) ->
                 var rest = s
                 val out = ArrayList<Pair<IntervalSet, Map<String, Rational>>>()
-                for ((v, on) in vals[kind].orEmpty()) {
-                    if (v.sign == 0) continue
+                fun known(v: Rational, on: IntervalSet) {
                     val here = rest and on
-                    if (here.isEmpty) continue
+                    if (here.isEmpty) return
                     out += here to known + (kind to v)
                     rest = rest - here
                 }
+                for ((v, on) in vals[kind].orEmpty()) if (v.sign != 0) known(v, on)
+                sum.fixed[kind]?.let { known(it, rest) }
+                // (where the user's edits keep it out, it is not there)
+                known(Rational.ZERO, claims.filter { it.kind == kind && it.value == null }.fold(NONE_SET) { a, c -> a or c.region })
                 if (rest.isNotEmpty()) out += rest to known
                 out
             }
         }
         return pieces.flatMap { (s, known) ->
-            val free = sum.kinds.filter { it !in known }
-            val left = known.values.fold(sum.total) { a, v -> a - v }
-            val each = if (free.isEmpty()) Rational.ZERO else left / free.size.toLong()
-            when {
-                if (free.isEmpty()) left.sign != 0 else (each.sign <= 0 || each > Rational.of(100)) ->
-                    listOf(Out(sum.kinds[0], sum.total, s, false, impossible = true))
-                else -> known.map { (k, v) -> Out(k, v, s, false) } + free.map { Out(it, each, s, false) }
-            }
+            val met =
+                if (sum.written.any { known[it]?.sign == 0 }) null
+                else shared.getOrPut(sum to known) {
+                    try {
+                        percentagesMeeting(sum.constraints, known, sum.kinds.filter { it !in known }, sum.written)
+                    } catch (e: ArithmeticException) {
+                        null
+                    }
+                }
+            // (what is not there is asked for by nothing: another rule may put it there, and the constraint is read again)
+            if (met == null) listOf(Out(sum.kinds[0], HUNDRED, s, false, impossible = true))
+            else (known + met).filter { (k, v) -> v.sign > 0 && k !in sum.fixed }.map { (k, v) -> Out(k, v, s, false) }
         }
     }
 
@@ -2404,6 +2550,31 @@ private class TimedEvaluator(
         val plan = planned ?: return vals
         if (!plan.made) return vals
         return vals.mapValues { (k, by) -> if (k !in plan.elements) by else by.mapValues { (v, on) -> on - (s - stated(k, v)) } }
+    }
+
+    /** [unproposed]'s line, by what the scheduling rules had placed. */
+    private val unproposed = HashMap<Any, TimedLine>()
+    private var asideOfThePlan = false
+
+    /**
+     * The line on which a "where it is possible" is read (requirements: *"with a bigger priority than optimization goals. That means
+     * what in the elements proposed to satisfy the optimization goals are ignored when checking"*): [vals], and with the runs a plan made
+     * on it, the line without them — what the rules bring is on it, less what they brought because of a run. Where what is then
+     * placed breaks a rule with a run, the plan does not hold.
+     */
+    private fun unproposed(vals: TimedLine): TimedLine {
+        val plan = planned ?: return vals
+        if (!plan.made || asideOfThePlan) return vals
+        return unproposed.getOrPut(placed.map { listOf(it.label, it.kind, it.value, it.where.toString()) }) {
+            asideOfThePlan = true
+            try {
+                var aside: TimedLine = baseLine.mapValues { (k, by) -> if (k !in plan.elements) by else by.mapValues { (v, on) -> on and stated(k, v) } }
+                for (p in placed) aside = addOn(aside, p.kind, p.value, p.where).first
+                close(aside)
+            } finally {
+                asideOfThePlan = false
+            }
+        }
     }
 
     /** Whether all of [op] can be on the line at once: no user edit contradicted, no rule broken that is not already. */
@@ -2914,7 +3085,7 @@ private class TimedEvaluator(
             val vals = line()
             var best: Triple<Triple<Pos, Int, Pos>, Pair<Int, Interval>, Pair<Instance, Pos>>? = null
             for ((n, rule) in rules.scheduling.withIndex()) {
-                val comps = regionOf(rule.base, vals).intervals.toMutableList()
+                val comps = work.of(rule) { regionOf(rule.base, vals) }.intervals.toMutableList()
                 var lastPast = comps.indices.lastOrNull { comps[it].lo < now }
                 if (minusInf(rule.base)) {
                     // -∞ is the first instance, owed only while no later one is in the past
@@ -2967,7 +3138,7 @@ private class TimedEvaluator(
             instances[key] = rule to iv
             val minus = iv === MINUS_INF_COMP
             decisions.add(TimedDecision(rule.label, if (minus) Pos.NEG_INF else iv.lo, if (minus) Pos.NEG_INF else right(iv), due))
-            for (o in execute(rule.rhs, env(iv), vals, iv, rule)) {
+            for (o in work.of(rule) { execute(rule.rhs, env(iv), vals, iv, rule) }) {
                 if (o.where.isEmpty) continue
                 asked.add(asking(rule, o, iv))
                 if (o.held) continue
@@ -3086,7 +3257,8 @@ fun atOnePosition(rule: TimedRule): Boolean {
         is Places -> node.items.all { it.at == Ref("p") && it.on == null && it.domains.isEmpty() && !it.start }
         is RAnd -> node.parts.all { right(it) }
         is ROr -> node.parts.all { right(it) }
-        is RSum, NoPlacement -> true
+        is RSum -> node.at == Ref("p")
+        NoPlacement -> true
         else -> false
     }
     return rule.mode == null && rule.turn == null && rule.windows.isEmpty() && left(rule.base) && right(rule.rhs)
@@ -3162,6 +3334,22 @@ fun refusal(rules: TimedRules, always: List<TimedItem> = emptyList()): String? {
         if (!found) return "No line satisfies these rules" + (if (mode != null) " in mode $mode" else "") + (if (why != null) ": $why" else "")
     }
     return null
+}
+
+/** How many rules [conflicting] looks among: each costs a [refusal]. */
+private const val CONFLICT_RULES = 60
+
+/**
+ * **Where a set no line satisfies goes wrong** (requirements: *"with an error message explaining the user where it goes wrong"*): rules
+ * of [rules] that are refused by themselves ([refused], a [refusal]), and are not without any one of them. All of them where they
+ * are too many to look among.
+ */
+fun conflicting(rules: TimedRules, refused: (TimedRules) -> Boolean): List<TimedRule> {
+    if (rules.rules.size > CONFLICT_RULES) return emptyList()
+    var kept = rules.rules
+    fun of(some: List<TimedRule>) = TimedRules(some, rules.durations, rules.restricted, rules.goals, rules.start, rules.given, rules.percent, rules.kept)
+    for (r in rules.rules) (kept - r).let { if (refused(of(it))) kept = it }
+    return kept
 }
 
 /**

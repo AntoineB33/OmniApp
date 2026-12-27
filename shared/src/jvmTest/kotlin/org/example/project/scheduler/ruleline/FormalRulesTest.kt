@@ -123,6 +123,73 @@ class FormalRulesTest {
         assertEquals(true, runCatching { parseFormal("- \"A\" → p(\"A\") + p(\"B\") = 3\n") }.exceptionOrNull() is TimedError)
     }
 
+    /**
+     * requirements § element rules: the right side has *"algebraic constraints"*. What is on the line keeps its percentage; an element
+     * written beside them is as close to 100 % as they let it be, another as close to not being there.
+     */
+    @Test
+    fun algebraic_constraints_of_percentages() {
+        fun placed(right: String, a: Int, vararg others: TimedItem): Pair<Int, Map<String, Map<String, String>>> {
+            val res = run("- \"A\" → $right\n", listOf(TimedItem("A", Pos.of(0), Pos.of(2), Rational.of(a))) + others)
+            return res.contradictions.size to listOf("B", "C").associateWith { at(res, it) }.filterValues { it.isNotEmpty() }
+        }
+        fun b(v: String, on: String = "[0, 2)") = 0 to mapOf("B" to mapOf(v to on))
+        assertEquals(b("20"), placed("p(\"A\") + p(\"B\") = 1", 80))
+        assertEquals(0 to emptyMap(), placed("p(\"A\") + p(\"B\") = 1", 100), "an element at 0% is absent")
+        assertEquals(b("20"), placed("\"B\" and p(\"A\") + p(\"B\") ≤ 1", 80))
+        assertEquals(b("40"), placed("p(\"B\") ≥ p(\"A\") / 2".replace("p(\"A\") / 2", "1/2 p(\"A\")"), 80))
+        assertEquals(b("40"), placed("p(\"A\") = 2 p(\"B\")", 80))
+        assertEquals(b("50"), placed("\"B\" and 20% ≤ p(\"B\") ≤ 50%", 80))
+        assertEquals(b("20"), placed("20% <= p(\"B\") <= 50%", 80))
+        assertEquals(b("20"), placed("p(\"B\") = 1 − p(\"A\")", 80))
+        assertEquals(0 to emptyMap(), placed("p(\"A\") + p(\"B\") ≤ 1", 80), "nothing to place where it holds")
+        assertEquals(0 to mapOf("B" to mapOf("15" to "[0, 2)"), "C" to mapOf("5" to "[0, 2)")), placed("p(\"A\") + p(\"B\") + p(\"C\") = 1 and p(\"B\") = 3 p(\"C\")", 80))
+        assertEquals(0 to mapOf("B" to mapOf("15" to "[0, 2)"), "C" to mapOf("5" to "[0, 2)")), placed("\"B\" 15% and p(\"A\") + p(\"B\") + p(\"C\") = 1", 80))
+        // One the line has keeps its percentage, over its own stretch.
+        assertEquals(
+            0 to mapOf("B" to mapOf("10" to "[0, 1)", "20" to "[1, 2)"), "C" to mapOf("10" to "[0, 1)")),
+            placed("p(\"A\") + p(\"B\") + p(\"C\") = 1 and p(\"C\") ≤ 10% and p(\"B\") ≥ 10%", 80, TimedItem("B", Pos.of(0), Pos.of(1), Rational.of(10)), TimedItem("B", Pos.of(1), Pos.of(2), Rational.of(20))),
+        )
+        // What the line has cannot meet it.
+        assertEquals(true, placed("p(\"A\") ≤ 50%", 80).first > 0)
+        // Its position is relative to l, as an interval's is.
+        assertEquals(b("50", "[1, 3]"), placed("(\"B\" and p(\"B\") ≤ 50%) on [l + 1s, l + 3s]", 80))
+        assertEquals(b("50", "[1, 3]"), placed("p(\"B\") ≥ 50% on [l + 1s, l + 3s]", 80))
+        // And where the user keeps it out it is not there.
+        val out = run("- \"A\" → p(\"B\") ≥ 50% or \"C\"\n", listOf(TimedItem("A", Pos.of(0), Pos.of(2), hundred)), listOf(Claim("B", IntervalSet.of(Interval.of(Pos.of(0), Pos.of(1), true, false)), null)))
+        assertEquals(mapOf("50" to "[1, 2)"), at(out, "B"))
+        assertEquals(mapOf("100" to "[0, 1)"), at(out, "C"))
+        for (bad in listOf(
+            "p(\"B\") < 50%", "p(\"B\") ≥ 120%", "p(\"B\") + 1", "1 = 1", "p(\"B\") = p(\"B\")", "p(\"B\") = 1h", "p(\"B\") * 2 = 1", "p(\"B\") ≤ 20% and p(\"B\") ≥ 50%",
+            "\"B\" 30% and p(\"B\") = 1", "no p(\"B\") = 1", "p_b + p_a = 1", "p(\"B\") = 1 where it is possible",
+        )) {
+            val why = runCatching { parseFormal("- \"A\" → $bad\n") }.exceptionOrNull()
+            assertEquals(true, why is TimedError && "- \"A\" →" in why.message!!, "$bad: $why")
+        }
+    }
+
+    /**
+     * requirements § element rules, "where it is possible": *"what in the elements proposed to satisfy the optimization goals are ignored
+     * when checking where"* it is allowed, *"and if it leads to placing something that contradicts [it], then the proposed schedule is
+     * invalid"*. What the user put there is not.
+     */
+    @Test
+    fun where_it_is_possible_ignores_what_a_plan_proposes() {
+        val rules = parseFormal("- \"A\" → \"B\" and (\"K\" on [l, l + 4s) where it is possible)\n- \"T\" → no \"K\"\n")
+        val a = TimedItem("A", Pos.of(1), Pos.of(5), hundred)
+        val t = TimedItem("T", Pos.of(2), Pos.of(3), hundred)
+        fun on(planned: Planned?, claims: List<Claim>) = evaluateTimed(rules, lineOf(listOf(a, t)), claims, Pos.of(0), null, null, RulesWork(), planned)
+        val users = Claim("T", IntervalSet.of(Interval.of(Pos.of(2), Pos.of(3), true, false)), hundred)
+        val kept = on(null, listOf(users))
+        assertEquals("[1, 2) U [3, 5)", where(kept, "K"))
+        assertEquals("[1, 5)", where(kept, "B"))
+        assertEquals(emptyList(), kept.contradictions)
+        assertEquals("[1, 2) U [3, 5)", where(on(Planned(setOf("T"), made = true), listOf(users)), "K"))
+        val proposed = on(Planned(setOf("T"), made = true), emptyList())
+        assertEquals("[1, 5)", where(proposed, "K"))
+        assertEquals(true, proposed.contradictions.isNotEmpty(), "the plan does not hold")
+    }
+
     /** default constraints and optimization goals.md § given: "task A 80% → no task B or task B 20%". */
     @Test
     fun a_constraint_of_the_task_tree_with_percentages() {

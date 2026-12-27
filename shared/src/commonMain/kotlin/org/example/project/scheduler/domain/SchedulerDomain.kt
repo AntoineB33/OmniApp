@@ -7304,21 +7304,21 @@ object SchedulerDomain {
     /**
      * R96: **whether the user's rules compute their result on [state]'s line within [limit]** — the line as the break
      * machine reads it (the user's blocks and periods, the nights), over [EDIT_RULES_HORIZON_MILLIS] ahead of
-     * [nowMillis]. True for an account with no rules of its own (the default rules are hand-written and bounded).
+     * [nowMillis]: null, or what they exceeded. Null for an account with no rules of its own (the default rules are hand-written and bounded).
      */
-    fun userRulesComputeInTime(
+    fun userRulesTooSlow(
         state: SchedulerState,
         nowMillis: Long,
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
         limit: Long = EDIT_RULES_WORK,
-    ): Boolean {
-        if (state.userRules.isBlank()) return true
+    ): org.example.project.scheduler.ruleline.TimedTooSlow? {
+        if (state.userRules.isBlank()) return null
         val untilMillis = nowMillis + EDIT_RULES_HORIZON_MILLIS
         val panels = PanelRepeats.expand(state, nowMillis - USER_RULES_LOOKBACK_MILLIS, untilMillis, timeZone, statedPanels(state))
         val periods =
             restrictivePeriodsOf(withoutLaidAgain(panels, nowMillis), state.periodKindConfig) + projectedSleepPeriods(state, nowMillis, untilMillis, timeZone)
         val items = userRulesItems(state, panels, periods, nowMillis, untilMillis)
-        return UserRules.computesWithin(state, items, nowMillis, untilMillis, DynamicPeriods.MODE_AT_SCREEN, limit)
+        return UserRules.tooSlow(state, items, nowMillis, untilMillis, DynamicPeriods.MODE_AT_SCREEN, limit)
     }
 
     /**

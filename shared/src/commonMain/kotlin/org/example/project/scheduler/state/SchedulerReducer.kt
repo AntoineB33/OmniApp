@@ -248,7 +248,7 @@ object SchedulerReducer {
                 // all the same, as every refused edit is.
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: ${e.message}: the edit is refused (R96)")
                 val made = reduced(state.copy(userRules = ""), intent)
-                return tooSlow(state, if (made.userRules.isEmpty()) made.copy(userRules = state.userRules) else made)
+                return tooSlow(state, if (made.userRules.isEmpty()) made.copy(userRules = state.userRules) else made, e.rule)
             }
         return withOccurrencesAsTheyStand(state, refusedWhenTooSlow(state, next) ?: next)
     }
@@ -407,12 +407,15 @@ object SchedulerReducer {
         if (next.userRules != state.userRules) return null
         fun usersEdits(s: SchedulerState) = s.panels.filter(SchedulerDomain::isUsersEdit)
         if (usersEdits(next) == usersEdits(state)) return null
-        if (SchedulerDomain.userRulesComputeInTime(next, clock.nowMillis(), limit = editRulesWork)) return null
-        return tooSlow(state, next)
+        val slow = SchedulerDomain.userRulesTooSlow(next, clock.nowMillis(), limit = editRulesWork) ?: return null
+        return tooSlow(state, next, slow.rule)
     }
 
-    private fun tooSlow(state: SchedulerState, next: SchedulerState): SchedulerState =
-        org.example.project.scheduler.domain.EditRefusal.refused(state, next, "Refused: the rules take too long", EDIT_TOO_SLOW_MESSAGE)
+    /** [rule]: the one that takes the most, for the notice to say where it goes wrong. */
+    private fun tooSlow(state: SchedulerState, next: SchedulerState, rule: String?): SchedulerState =
+        org.example.project.scheduler.domain.EditRefusal.refused(
+            state, next, "Refused: the rules take too long", EDIT_TOO_SLOW_MESSAGE + (if (rule == null) "" else "\nThe one that takes the most:\n- $rule"),
+        )
 
     /** R96: the work an edit's result may take ([SchedulerDomain.EDIT_RULES_WORK]); a seam for the tests. */
     var editRulesWork: Long = SchedulerDomain.EDIT_RULES_WORK

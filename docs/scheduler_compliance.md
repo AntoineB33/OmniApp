@@ -28,7 +28,8 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 | Who may modify the line | `LineWritersTest` |
 | The generated script: changed by the generator or the user alone, readable, editable; it runs the schedulers | `GeneratedScriptTest`, `EditedScriptTest`, `EditedScriptInTheEngineTest` |
 | Edits on several devices; delays rewrite the past | `CalendarEditsOnTwoDevicesTest`, `TwoDevicesEditTest` |
-| An impossible or too slow set of rules, or edit, is refused | `TreeRulesInUserRulesTest`, `UserRulesTest` |
+| An impossible or too slow set of rules, or edit, is refused, with a message saying which rule goes wrong | `TreeRulesInUserRulesTest`, `UserRulesTest` |
+| Algebraic constraints; "where it is possible" before the goals | `ruleline/FormalRulesTest`, `UserRulesTest` |
 | The instantaneous scheduler's time, the big one's pace | `HardRulesPaceTest`, `:shared:longTest`; harsh rules of the user's own can take several seconds: **not always met** |
 | The app asleep, then awake | `UserActionInTheEngineTest`, `PresenceTickTest` |
 

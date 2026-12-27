@@ -25,6 +25,7 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 
 - `[l − 1h, l]`, `[−1h, 0] at l` and `on [l − 1h, l]` are one thing; `where possible` and `where it is possible` too.
 - `("A" or "B") on [l, r]` is `"A" on [l, r] or "B" on [l, r]`, and `"exhausting the eyes" on […]` is `no "no screen" on […]`.
+- `"B" and ("C" where it is possible)`: said of one operand of an "and", between parentheses. It is not read in an "or".
 - `allowed`, `ignoring` and `in turn:` are the engine's own words: a rule saying one is refused.
 
 ## Modes (2026-12-27)
@@ -56,6 +57,8 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 - **A task that needs the eyes is never asked for where they rest**: `"eye rest and moving" → "Read"`, `"no screen" → "Read"` are
   refused with the reason. One that needs no screen may be asked for there. `"sleep" → "Read"` is refused whatever the task (*"sleep" → no
   task*); `"relaxing without screen" → "Read"` is not: refusing that hour is a task's own default, which a rule may override.
+- **"Where it is possible" comes before the goals** (user 2026-12-27): where it is possible is read without what the plan proposes. A
+  plan with something there that cannot be beside what is then placed does not hold, and is made again.
 - **An "or" no goal settles** takes what the plan already holds, and else its leftmost operand that can be there.
 - **A task whose rule would leave time to nobody** is laid only where that time is nobody's anyway. A night stays: no
   rule takes a piece of it.
@@ -63,14 +66,22 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 - **An occurrence of a block that repeats only stands**: a rule read at a distance keeps other blocks away from it, and never
   takes a piece of it.
 - **A set no line satisfies is refused** when it is written, and so is an edit whose rules the app cannot read in time.
+- **A refusal says where it goes wrong** (user 2026-12-27): the line that does not read, the rule naming what the app cannot place,
+  the rules that cannot hold together and no other, the one that takes the most time. Some sets that could hold are refused too: the app
+  looks for a line that satisfies them from an empty one, over a day.
 
 ## Percentages (2026-12-22)
 
 - A task's block has a percentage: the one stated for it ("percentage" of a block in its edit window, or the side
   dragged between two blocks sharing the width), 100 % where none is. A rule reads it (`"A" 80% → …`) and places a task
   at one (`→ "B" 20%`). A kind of period is at 100 % or not there: a rule placing one at another percentage is refused.
-- `p("A") + p("B") = 1` (or `= 100%`) on a right side is the requirements' `$p_b + p_a = 1$`: A and B are both there,
-  at percentages adding up to that. What is already on the line keeps its percentage; the others share what is left.
+- **Algebraic constraints** on a right side: sums of percentages and numbers, each percentage with a factor if any, compared with `=`,
+  `≤` or `≥` (`<=`, `>=`). `p("A")` is the requirements' `$p_a$`, and `1` is `100%`: `p("A") + p("B") = 1`, `p("B") ≥ 1/2 p("A")`,
+  `20% ≤ p("B") ≤ 50%`. At p, or where it is said: `("B" and p("B") ≤ 50%) on [l, l + 1h]`.
+  - What is already on the line keeps its percentage. An element written beside (`"B" and p("B") ≤ 50%`) is there, as close to 100 % as
+    they let it be; one that is not may be at 0 %, so absent, and is as close to that as they let it be. Several move by the same amount.
+  - Refused, with the reason: `<` and `>` (no percentage is the closest to a bound left out), "no" before one, "where it is possible"
+    after one, one no percentages meet, more than 6 elements that depend on each other.
   The requirements' own example is written `"A" → "A" or "D" and "B" and "A" and p("A") + p("B") = 1`: under an A at
   80 %, the first operand (A at 100 %) cannot be chosen, so D is placed, and B at 20 %.
 

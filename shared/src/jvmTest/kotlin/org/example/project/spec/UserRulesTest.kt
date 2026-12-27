@@ -207,6 +207,47 @@ class UserRulesTest {
         }
     }
 
+    /** `scheduler requirements.md`: a refused set of rules has *"an error message explaining the user where it goes wrong"*. */
+    @Test
+    fun a_refusal_says_which_rule_goes_wrong() {
+        val fine = "- \"gym\" → no \"Work\" on [l + 1h, l + 2h]"
+        for ((bad, reason) in listOf(
+            "- \"gym\" → → \"Work\"" to "'→'",
+            "- \"gym\" \"Work\"" to "arrow",
+            "- \"gym\" → \"Work\" on [x, l + 1h]" to "x is not defined",
+            "- \"gym\" → \"Swimming\"" to "\"Swimming\"",
+            "- \"Work\" → \"gym\" 20%" to "100 %",
+            "- mode \"asleep\" → no \"Work\"" to "\"rest\"",
+            "- \"gym\" → \"Work\" and p(\"Work\") = 200%" to "no percentages",
+            "- \"gym\" → p_Work = 1" to "p(\"A\")",
+            "- \"gym\" → no p(\"Work\") = 1" to "'no'",
+            "- \"gym\" → (\"Work\" where it is possible) or \"no screen\"" to "'or'",
+            "- \"eye rest and moving\" → \"Work\"" to "needs the eyes",
+            "- \"gym\" and \"Work\" allowed → no \"Work\"" to "\"allowed\"",
+        )) {
+            val why = assertNotNull(UserRules.check(account(), "$fine\n$bad"), "not refused: $bad")
+            assertTrue(bad in why && reason in why, "$bad: $why")
+            assertTrue(fine !in why, "the rule nothing is wrong with is told: $why")
+        }
+        // No line is found that satisfies them: the ones at fault, and no other.
+        val torn = listOf("- no \"gym\" → \"Work\"", "- no \"gym\" → no \"Work\"")
+        val why = assertNotNull(UserRules.check(account(), (listOf(fine) + torn).joinToString("\n")))
+        assertTrue(torn.all { it in why } && fine !in why, why)
+        val alone = assertNotNull(UserRules.check(account(), "$fine\n- no \"X\" → \"gym\" and no \"gym\""))
+        assertTrue("this rule" in alone && fine !in alone, alone)
+    }
+
+    /** *"where it is possible, with a bigger priority than optimization goals"*: Work is all the goals would put there. */
+    @Test
+    fun where_it_is_possible_comes_before_what_the_goals_propose() {
+        var state = SchedulerReducer.reduce(account(), SchedulerIntent.AddPeriodKind("stretch"))
+        state = SchedulerReducer.reduce(state, SchedulerIntent.SetUserRules("- \"gym\" → \"stretch\" on [l + 1h, l + 3h] where it is possible\n- \"Work\" → no \"stretch\""))
+        assertNull(state.categoryRuleError)
+        val plan = planned(state)
+        assertEquals(emptyList(), workIn(plan, now + 3 * h + 1, now + 5 * h - 1).map { "${it.startEpochMillis - now}..${it.endEpochMillis - now}" })
+        assertTrue(workIn(plan, now, now + 2 * h).isNotEmpty())
+    }
+
     /** The words the default rules alone are written with are refused by their name, not read in a rule that would not hold. */
     @Test
     fun the_words_of_the_default_rules_are_refused() {
@@ -339,9 +380,11 @@ class UserRulesTest {
             assertNull(ruled.categoryRuleError)
             val edit = SchedulerIntent.AddRestrictivePeriod("gym", now + 5 * h, now + 6 * h)
 
-            SchedulerReducer.editRulesWork = 0L
+            SchedulerReducer.editRulesWork = 5L
             val refused = SchedulerReducer.reduce(ruled, edit)
-            assertEquals(SchedulerReducer.EDIT_TOO_SLOW_MESSAGE, refused.categoryRuleError)
+            val told = assertNotNull(refused.categoryRuleError)
+            assertTrue(told.startsWith(SchedulerReducer.EDIT_TOO_SLOW_MESSAGE), told)
+            assertTrue("\n- \"gym\" → \"no screen\" on [l + 1h, l + 2h]" in told, "the notice does not say which rule: $told")
             assertEquals(ruled.panels, refused.panels, "a refused edit changed the line")
             assertEquals(ruled.histories, refused.histories, "a refused edit left a history unit")
             assertTrue(refused.editRefusal!!.shown!!.panels.size > ruled.panels.size, "the refusal shows the edit as made")
