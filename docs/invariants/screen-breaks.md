@@ -57,7 +57,8 @@ the name it was stored under, `PeriodKinds.BREAK_5MIN` ("5min screen break"), ti
   is. What is ahead is then read again: a break that was not whole is no stretch, so it is asked again.
 - **A "user action" is a point** (`BreakMachine.act`): in a rest it puts "intensive screen tasks" there, so it cuts the break it
   falls in (`Event.Cut`). Elsewhere it changes nothing while the work around it is there; where that work is later removed the
-  points still say the eyes were used (`BreakMachine.knowingActions`).
+  points still say the eyes were used (`BreakMachine.knowingActions`). **A mode wins over it**: where the chip went in a "less
+  intensive screen tasks" mode, the point is less intensive like the rest (`EyeBreaks.Walk.less`).
 - **What is armed** (`BreakMachine.nextEventMillis`): the end of the break the line is in, the next break's start, where the mode
   changes what is ahead. The runtime compares the line with that one instant and does nothing before it.
 - **One list of what can move a break**: `SchedulerDomain.breaksReadOf(state)`, the key of the calendar's own reading and of the

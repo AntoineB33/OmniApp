@@ -79,6 +79,9 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
   x)" and "first x ≥ l(E, x)" read that position, not the next. `E just before x` is read at p, l, a name, and those plus a distance.
 - **`first x ≥ a for R where C`** jumps from one bound of what it reads to the next, never scans, and may answer the chip itself.
   In a closure rule, what it places changes what it reads: the position is held by a `let`, or it runs for ever.
+- **ε is exact, δ is of its context** (requirements, § *Or tie-breaker*): an ε is insignificant everywhere, so a chain of ε-steps is
+  taken as significant after `MAX_EPS_STEPS` at one coordinate; the next choice is then `deltaAt` further: a tenth of the distance
+  between the positions around, never over one of them, read before the "or" chose anything (else it shrinks at every step).
 - **Right sides with "or"**: what is there already is kept; else the leftmost operand that can be chosen, the position closest to 0
   first — an element rule only where no goal settles it, which is the plan's to say (`Asked`, `Planned`: what the rules ask of the
   plan, read back on the plan it made). A mode rule (`choose`) reads what is at the chip.

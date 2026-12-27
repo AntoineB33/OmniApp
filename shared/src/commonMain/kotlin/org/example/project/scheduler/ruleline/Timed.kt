@@ -51,8 +51,11 @@ private const val OPEN_EDGE = "l itself"
 private val OPS = mapOf(">=" to ">=", "<=" to "<=", ">" to ">", "<" to "<", "=" to "=", "≥" to ">=", "≤" to "<=")
 private const val STEPS = 100000
 
-/** R59's N: consecutive ε-steps at one real coordinate before the next choice is δ further. */
-const val MAX_EPS_STEPS = 64
+/**
+ * How many consecutive ε-steps at one real coordinate are worth a δ ("so large it actually becomes significant"): ε is
+ * exact here ([Pos]), so a chain never grows significant by its length alone — an ε is read as this part of the δ there.
+ */
+const val MAX_EPS_STEPS = 16
 
 private fun cmp(op: String, a: Rational, b: Rational): Boolean = when (op) {
     ">=" -> a >= b
@@ -2468,20 +2471,31 @@ private class TimedEvaluator(
         out.filter { it.isFinite }.flatMap { listOf(Pos(it), Pos(-it)) }.distinct()
     }
 
-    /**
-     * δ (R59): small in its context but significant — a hundredth of the shortest distance the rules are written with
-     * (one second when they write none).
-     */
-    private val delta: Rational by lazy {
+    /** The longest a δ is: a hundredth of the shortest distance the rules are written with (one second when they write none). */
+    private val longestDelta: Rational by lazy {
         val d = offsets.map { it.x.abs() }.filter { it.sign > 0 }.minOrNull() ?: Rational.of(100)
         d / 100
+    }
+
+    /**
+     * δ_n from [x] on, towards +∞ ([dir] 1) or −∞ (-1): small in the context around but significant — a tenth of the
+     * distance between the two positions of [context] (sorted) it is taken between, so it never jumps over one, and at
+     * most [longestDelta]. [context] must not hold what the chain itself placed: δ would shrink at every step.
+     */
+    private fun deltaAt(x: Rational, dir: Int, context: List<Rational>): Rational {
+        val before = context.lastOrNull { if (dir == 1) it <= x else it < x }
+        val after = context.firstOrNull { if (dir == 1) it > x else it >= x }
+        val ahead = (if (dir == 1) after else before) ?: return longestDelta
+        // (nothing behind: up to the position ahead)
+        val most = if (before != null && after != null) (after - before) / 10 else (ahead - x).abs()
+        return if (most < longestDelta) most else longestDelta
     }
 
     /**
      * An "or" whose operands are placements at p plus a distance, over a left side met on an interval: each position
      * of it, the one closest to 0 first (the one to the right on a tie), takes the leftmost operand that can be chosen
      * there — placed with what the rules then require, it breaks no rule and contradicts no user edit (R53–R57). Where
-     * the line repeats ε-steps at one coordinate more than [MAX_EPS_STEPS] times, the next choice is δ further (R59).
+     * [MAX_EPS_STEPS] ε-steps follow each other at one coordinate, the next choice is δ further ([deltaAt]).
      */
     private fun sweepOr(node: ROr, items: List<List<Triple<String, Rational, Pos>>>, vals: TimedLine, comp: Interval, rule: TimedRule): List<Out> {
         val key = orKey(rule, comp, node)
@@ -2554,6 +2568,15 @@ private class TimedEvaluator(
             // (`"A" → "B" or "C"`) left none, and the sweep stepped ε at a time across a whole stretch (2026-12-10).
             return bounds.flatMap { b -> (offsets + Pos.ZERO).map { b + it } }.distinct().sorted()
         }
+        val context by lazy { // the positions around, before this "or" chose any
+            val saved = assigned.toList()
+            assigned.clear()
+            try {
+                candidates().map { it.x }.distinct()
+            } finally {
+                assigned.addAll(saved)
+            }
+        }
         // rightward from 0 over [0, +∞), then leftward from 0 over (-∞, 0)
         val right = rest and IntervalSet.of(Interval.of(Pos.ZERO, Pos.INF, true, false))
         val left = rest - right
@@ -2578,8 +2601,10 @@ private class TimedEvaluator(
                 lastX = x.x
                 val iv = component(todo, if (dir == 1) x + Pos.EPS else x - Pos.EPS) ?: return@repeat
                 if (epsSteps >= MAX_EPS_STEPS) {
-                    // R59: δ further, what lies between taking the operands that can be chosen as a block
-                    val gap = todo and IntervalSet.of(if (dir == 1) Interval.of(x, x + delta, false, false) else Interval.of(x - delta, x, false, false))
+                    // δ further, on the real position (the ε of the chain, kept, would pass a position of the context);
+                    // what lies between takes the operands that can be chosen as a block
+                    val delta = deltaAt(x.x, dir, context)
+                    val gap = todo and IntervalSet.of(if (dir == 1) Interval.of(x, Pos(x.x + delta), false, false) else Interval.of(Pos(x.x - delta), x, false, false))
                     assign(firstCan(gap) ?: fallback(gap), gap)
                     todo = todo - gap
                     epsSteps = 0
@@ -2694,16 +2719,21 @@ private class TimedEvaluator(
             val nxt = real(freeFromSet(s, vals, kinds, t), t)
             if (nxt == t) return t
             close = if (nxt.x == t.x) close + 1 else 0
-            // What keeps it out goes on: up to where these kinds can be at all, or δ further where that tells nothing (R59).
+            // What keeps it out goes on: up to where these kinds can be at all, or δ further where that tells nothing.
             if (close > 2) {
                 val can = kinds.fold(IntervalSet.of(Interval.of(nxt, Pos.INF, true, false))) { on, (k, v) -> choosable(k, v, on, vals) }.inf()
-                t = if (can == nxt && close >= MAX_EPS_STEPS) nxt + delta else can
+                t = if (can == nxt && close >= MAX_EPS_STEPS) Pos(nxt.x + deltaAt(nxt.x, 1, positionsOf(vals))) else can
             } else {
                 t = nxt
             }
         }
         throw TimedError("first ${first.v} finds no position in $STEPS steps")
     }
+
+    /** The bounds of what is on [vals] and of the user's edits, and those moved by the distances the rules write, sorted. */
+    private fun positionsOf(vals: TimedLine): List<Rational> =
+        (vals.values.flatMap { it.values } + claims.map { it.region }).flatMap { s -> s.intervals.flatMap { listOf(it.lo, it.hi) } }
+            .filter { it.isFinite }.flatMap { b -> (offsets + Pos.ZERO).map { b.x + it.x } }.distinct().sorted()
 
     /** [x], found after [from]: b for b − ε — "K on (x, …]" cannot be there: between that x and b are positions still refused. */
     private fun real(x: Pos, from: Pos): Pos = if (x.isFinite && x.k < 0 && x > from) Pos(x.x) else x

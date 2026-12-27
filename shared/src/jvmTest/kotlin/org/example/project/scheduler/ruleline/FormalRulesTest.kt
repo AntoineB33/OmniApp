@@ -30,6 +30,29 @@ class FormalRulesTest {
     }
 
     /**
+     * *"If the solver hits a chain of consecutive ε-steps so large it actually becomes significant, switch to δ_n instead as a
+     * small value that is significant"*, small in the context around. B refuses itself right after itself: B, C, B, C… ε
+     * apart, without end. D at 1/5 refuses C: whatever the length of a δ, that position is not jumped over.
+     */
+    @Test
+    fun a_chain_of_epsilon_steps_goes_on_by_a_delta_of_its_context() {
+        val fifth = Pos(Rational.of(1, 5))
+        val res = run(
+            "- \"A\" → \"B\" or \"C\"\n- \"B\" → no \"B\" at p + ε\n- \"D\" → no \"C\"\n",
+            listOf(
+                TimedItem("A", Pos.of(0), Pos(Rational.of(1, 2)), hundred),
+                TimedItem("D", fifth, fifth + Pos.EPS, hundred),
+            ),
+        )
+        assertEquals(emptyList(), res.contradictions.map { "${it.label} ${it.kind} ${it.where}" })
+        val b = on(res.line, "B")
+        val c = on(res.line, "C")
+        assertEquals(true, b.contains(Pos.ZERO) && b.contains(fifth), "B on $b")
+        assertEquals("[0, 1/2)", (b or c).toString())
+        assertEquals(true, (b and c).isEmpty)
+    }
+
+    /**
      * *"The left bound of intervals applied from intervals relative to l in the "right side" of the element rule are open if the
      * "right side" says it is open or if the intervals that match the "left side" exclude l. Example: A -> B [1, 2] at l, A at
      * (0, 1] adds B at (1, 2]"* — as the requirements write it, and in their formal syntax.

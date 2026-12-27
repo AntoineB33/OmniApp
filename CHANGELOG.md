@@ -8,6 +8,20 @@ Newest first within each section.
 
 ---
 
+### A mode wins over a user action — 2026-12-27
+
+*"User action on a device of the account → "intensive screen tasks" (but a mode rule wins over it)"* (`default constraints and
+optimization goals.md`). `EyeBreaks` read an action in a "less intensive screen tasks" mode as an intensive point. No break moves: the
+positions beside it already asked for as much. Held by `EyeBreaksTest.a_mode_wins_over_a_user_action`.
+
+### A δ is sized by the positions around it — 2026-12-27
+
+The user's text on the "or" tie-breaker (`scheduler requirements.md`: ε_n and δ_n vary with the context).
+- Where ε-steps follow each other without end, the next choice was a hundredth of the rules' shortest distance further (1 s without
+  one), over whatever was there. It is now at most a tenth of the distance between the positions around (`Timed.deltaAt`).
+- ε does not change: exact, it is insignificant in every context.
+- No migration. The client apps need a rebuild.
+
 ### One screen break, on two goals; new elements, constraints and modes — 2026-12-27
 
 The user's rewritten `docs/scheduler/` and `docs/general/` (HEAD 8da3ae61).

@@ -84,6 +84,28 @@ class EyeBreaksTest {
         }
     }
 
+    /** *"User action on a device of the account → "intensive screen tasks" (but a mode rule wins over it)"*. */
+    @Test
+    fun a_mode_wins_over_a_user_action() {
+        fun line(mode: Int?, less: Boolean, acts: List<Long>): List<String> {
+            val on = Span(up, up + 30 * MIN)
+            val rest = Span(on.end, 11 * HOUR)
+            return ahead(
+                Line(
+                    on.end, 11 * HOUR, sleeps = sleeps, beforeBeds = beds, actions = acts, resting = if (mode == null) listOf(Span(on.start, rest.end)) else listOf(rest),
+                    modes = if (mode == null) emptyList() else listOf(AtChip(on, eyes = true, less = less)),
+                ),
+                if (mode == null) emptyList() else listOf(EyeBreaks.Passed(on.start, on.end, mode)),
+            )
+        }
+        val act = listOf(up + 10 * MIN)
+        assertEquals(line(ChipMode.LESS_INTENSIVE, true, emptyList()), line(ChipMode.LESS_INTENSIVE, true, act))
+        assertEquals(line(ChipMode.INTENSIVE, false, emptyList()), line(ChipMode.INTENSIVE, false, act))
+        // With no mode there, the action is an intensive screen task: its hour asks for a break.
+        assertEquals(emptyList(), line(null, false, emptyList()))
+        assertEquals(1, line(null, false, act).size)
+    }
+
     /** Intensive work: 5 minutes an hour after the last ones. */
     @Test
     fun a_morning_at_a_screen() {

@@ -6,8 +6,8 @@ package org.example.project.scheduler.ruleline
  *
  * A position is x + kε: x an exact rational, k an integer and ε a positive infinitesimal. Positions are compared by
  * x, then by k, so 1 < 1+ε < 1+2ε < 1.0001: x + ε is the position right after x (`docs/scheduler/scheduler requirements.md`:
- * "When a rule needs the first position after x, it uses x + ε"). A real number x is the position x + 0ε. Lengths are
- * real: ε has none. ±∞ is a position too ([Pos.INF], [Pos.NEG_INF], k = 0), only ever an open end, and absorbs
+ * "a positive number so small it must be insignificant"; exact, it is so in every context, whatever its n). A real number x is
+ * the position x + 0ε. Lengths are real: ε has none. ±∞ is a position too ([Pos.INF], [Pos.NEG_INF], k = 0), only ever an open end, and absorbs
  * whatever is added to it, as the reference's `math.inf` does.
  */
 class Pos(val x: Rational, val k: Long = 0L) : Comparable<Pos> {

@@ -195,8 +195,9 @@ object EyeBreaks {
                 val left = s.minus(intense).list.toList()
                 s.list.clear()
                 left.forEach { s.add(it.startMillis, it.endMillis) }
+                // (*"User action … → "intensive screen tasks" (but a mode rule wins over it)"*: no point is taken out of these)
                 line.passed.filter { ChipMode.lessIntensive(it.mode) }.forEach { s.add(it.startMillis, it.endMillis) }
-            }.minus(points)
+            }
             rests = Stretches().also { it.list += given.list }
             away = Stretches().also { it.list += placed.list }
             for (b in line.breaks) if (b.label == LABEL_5MIN) lay(b.startMillis, b.endMillis)
