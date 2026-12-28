@@ -35,7 +35,7 @@ When the user checks or unchecks in P, the drag the user did is rewritten in his
 Since mode rules win over user edits, if there is mode A → no B and the user is dragging a B block over the now line, When moving the block B fills the block except the exact now point. When the user stops the drag and places the block over the now line, the now line slowly eats the block while going forward.
 
 # Width sharing
-A task that has task children (in the children-parent DAG or minimum-node category DAG) doesn't have a block on the calendar (even if scheduled).
+A task P present that is in the categories list of another task C present in equal or more percentage than P doesn't have a block on the calendar (even if scheduled).
 When there is task A and task B with $p_b + p_a \le 1$, then they both share the width of the calendar column with their respective presence percentage, without overlapping one another, stacking from the left.
 
 If $p_b + p_a \gt 1$, then they both starts on the left side, and the smaller one S is placed above the other one B in the z axis, starting below the title of the S and ending a bit before the end of the B (or before if S is scheduled to end before).
