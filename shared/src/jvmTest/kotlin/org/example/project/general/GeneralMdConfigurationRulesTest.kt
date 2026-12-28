@@ -79,7 +79,7 @@ class GeneralMdConfigurationRulesTest {
         val missing = contexts.filter { c ->
             SearchDomain.Setting.ShowExpandedChildren !in leaves(SearchDomain.configurationTree(ContextDomain.configOf(emptyList(), c.id)))
         }.map { it.id }
-        assertEquals(emptyList(), missing, "contexts whose configuration has no \"Show children of expanded rows\"")
+        assertEquals(emptyList(), missing, "contexts whose configuration has no \"Expanded rows show their children under them, shifted right\"")
     }
 
     // --- Scenes ---

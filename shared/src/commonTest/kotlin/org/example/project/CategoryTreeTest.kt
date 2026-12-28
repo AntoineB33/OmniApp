@@ -137,6 +137,18 @@ class CategoryTreeTest {
         assertEquals(emptyList<String>() to false, before.categoryOrder to before.expandInPopup)
     }
 
+    /** User 2026-12-28: the Life context window's "Currently on" says where children are shown and that the tree is the DAG. */
+    @Test
+    fun life_context_says_how_its_rows_expand_and_what_its_tree_is() {
+        val config = SearchDomain.lifeContextConfig()
+        val on = SearchDomain.configurationTree(config).filterIsInstance<SearchDomain.ConfigurationCategory>().single { it.label == "Currently on" }
+            .children.filterIsInstance<SearchDomain.ConfigurationLeaf>().map { it.setting.label }
+        assertTrue(on.containsAll(listOf("Expanded rows show their children under them, shifted right", "Tree: minimum-node category DAG")), on.toString())
+        // In a pop-up instead, it no longer says "under them".
+        val popup = SearchDomain.activeSettings(config.copy(expandInPopup = true))
+        assertTrue(SearchDomain.Setting.ExpandInPopup in popup && SearchDomain.Setting.ShowExpandedChildren !in popup)
+    }
+
     /** What the pop-up of a task's row lists: its children, whose own rows open the same way. */
     @Test
     fun a_row_expanded_in_a_pop_up_lists_what_is_under_it() {

@@ -2363,7 +2363,7 @@ suggestions before it was ever entered.
   (`elementChildRows`' `typeRows`, which `ElementChildren` and `shownRowOrder` both read). On in the calendar's "add…"
   (168 flat rows → 6 on a real account); not in the task tree's sub-trees, a picker, a drop-down, the actions section
   or the added list.
-- **"TREE BY CATEGORIES": THE ROWS LAID OUT BY CATEGORY INSTEAD OF BY PARENT** (user 2026-12-22: *"Add the search
+- **"TREE: MINIMUM-NODE CATEGORY DAG" ("Tree by categories" until 2026-12-28): THE ROWS LAID OUT BY CATEGORY INSTEAD OF BY PARENT** (user 2026-12-22: *"Add the search
   configuration that for the tree system replaces parent-children with a minimum-node DAG, based on the categories
   associated with the elements"*; `Config.categoryTree`, `Setting.CategoryTree`, `SearchDomain.categoryTreeOf`,
   `CategoryTreeTest`). The rows the configuration keeps are laid out through the md files' own DAG (`CategoryDag`,

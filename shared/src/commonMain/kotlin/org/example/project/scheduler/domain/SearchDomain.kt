@@ -3436,11 +3436,11 @@ object SearchDomain {
         /** User rule 2026-11-12: the top rows of the results open by default, not their children ([Config.actionsExpanded]). */
         ExpandResults(null, "Expand the results"),
         /** Whether an expanded result row shows its element or task children ([Config.showExpandedChildren]). */
-        ShowExpandedChildren(null, "Show children of expanded rows"),
+        ShowExpandedChildren(null, "Expanded rows show their children under them, shifted right"),
         /** User rule 2026-11-27: the rows laid out as a tree to navigate ([Config.navigationTree]). */
         NavigationTree(null, "Tree to navigate"),
         /** User 2026-12-22: the rows laid out by their categories, in place of parents and children ([Config.categoryTree]). */
-        CategoryTree(null, "Tree by categories"),
+        CategoryTree(null, "Tree: minimum-node category DAG"),
         /** User 2026-12-27: the order of that tree's categories ([Config.categoryOrder]). */
         CategoryOrder(null, "Order of the categories"),
         /** User 2026-12-27: where a row's arrow shows its sub-list ([Config.expandInPopup]). */
@@ -3679,7 +3679,8 @@ object SearchDomain {
         ) + Setting.entries.filter { s -> s.sorts && s.section != null && config.sorts.any { it.kind == s.section } } + listOfNotNull(
             Setting.CompletionList.takeIf { config.completion != null },
             Setting.ExpandResults.takeIf { config.actionsExpanded },
-            Setting.ShowExpandedChildren.takeIf { config.showExpandedChildren },
+            // (in a pop-up window instead: "Expand in a pop-up window" says it)
+            Setting.ShowExpandedChildren.takeIf { config.showExpandedChildren && !config.expandInPopup },
             Setting.NavigationTree.takeIf { config.navigationTree },
             Setting.CategoryTree.takeIf { config.categoryTree },
             Setting.CategoryOrder.takeIf { config.categoryOrder.isNotEmpty() },
@@ -4592,17 +4593,18 @@ object SearchDomain {
             Setting.ParentDistance -> "How far above those elements a parent stands to be listed: 1, the direct parents; 2, their parents alone…"
             Setting.GroupByAddedElements -> "The actions grouped by the added elements they act on."
             Setting.ExpandResults -> "The top rows open, showing their children, from the start."
-            Setting.ShowExpandedChildren -> "An expanded result row shows its task sub-tree or its element's linked children."
+            Setting.ShowExpandedChildren -> "A row's expansion button shows its children under it, in the same list, shifted to the right: its sub-tree, its linked " +
+                    "children, or what is under it in the category DAG. Off: a row shows nothing under it."
             Setting.NavigationTree ->
                 "The rows laid out as a tree to navigate: recent, on, default, by group and by type, no node holding more " +
                     "than $MAX_TREE_NODE_ROWS rows, then every row flat to find it by its name. In a list of elements: the task " +
                     "trees, then a node per type, while the bar is empty. Off: every row flat."
             Setting.CategoryTree ->
-                "The rows laid out by their categories instead of by parents and children: a category opens on what is in it and " +
+                "The tree is the minimum-node category DAG, calculated again each time what it is made of changes: a category opens on what is in it and " +
                     "on the categories under it. Each element is there once, in all the categories above it, with as few category " +
                     "rows as possible, so a category may stand at several places. While the bar holds text, every row flat."
             Setting.CategoryOrder ->
-                "In \"Tree by categories\", the categories one under the other in this order: the shape, then the color, then the " +
+                "In \"Tree: minimum-node category DAG\", the categories one under the other in this order: the shape, then the color, then the " +
                     "size. Those not in it, and every one while it is empty, are where the app puts them to have as few category rows as possible."
             Setting.ExpandInPopup -> "A row's arrow shows what is under it in a pop-up window. Off: under the row, shifted to the right."
             Setting.SearchSortsOnly -> "The actions section's bar sorts the actions and hides none."
