@@ -6,12 +6,12 @@ The md file also contains lists at the end of the md text:
 - all the categories of this file, from the root to file in the minimum-node DAG,
 - the names of all the files that have a link to this file,
 - the names of all the files that are "associated" to it,
-- the names of all the files that are its siblings from the children-parents tree,
-- the names of all the files that are its children from the children-parents tree,
-- the names of all the files that are its parent from the children-parents tree,
-- the names of all the files that are its siblings from the catgegory DAG,
-- the names of all the files that are its children in a category DAG.
-- the names of all the files that are its parent in a category DAG,
+- the names of all the files that are its siblings from the children-parent tree,
+- the names of all the files that are its children from the children-parent tree,
+- the names of all the files that are its parent from the children-parent tree,
+- the names of all the files that are its siblings from the minimum-node category DAG,
+- the names of all the files that are its children in a minimum-node category DAG.
+- the names of all the files that are its parent in a minimum-node category DAG,
 
 If a list is empty, it doesn't appear in the result.
 

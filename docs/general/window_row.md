@@ -64,8 +64,12 @@ A new user would find out how to do it easily thanks to search configurations th
 When a user change gives an error, the direct parent row P of the row A the user used to do this change goes red, shows an error message, a more detailed error message in its hover bubble, and the user’s change isn’t really applied but still displayed like it is until A gets hidden again.
 
 # Elements
-Any element can be associated with any element, as children, parents, or neither one of them.
-Any element can be associated to any category.
+Every element has those sets of elements that can contain any element:
+- categories
+- children
+- parents
+- associations
+When the docs say a "parent" of A, it can mean from the "parents" list of A, or the parent of A in the category DAG.
 
 # Pop-up windows
 The pop-up window must never be bigger than its list.
