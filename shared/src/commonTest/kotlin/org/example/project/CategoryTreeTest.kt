@@ -143,7 +143,7 @@ class CategoryTreeTest {
         val config = SearchDomain.lifeContextConfig()
         val on = SearchDomain.configurationTree(config).filterIsInstance<SearchDomain.ConfigurationCategory>().single { it.label == "Currently on" }
             .children.filterIsInstance<SearchDomain.ConfigurationLeaf>().map { it.setting.label }
-        assertTrue(on.containsAll(listOf("Expanded rows show their children under them, shifted right", "Tree: minimum-node category DAG")), on.toString())
+        assertTrue(on.containsAll(listOf("Children under the row, shifted right", "Minimum-node category DAG")), on.toString())
         // In a pop-up instead, it no longer says "under them".
         val popup = SearchDomain.activeSettings(config.copy(expandInPopup = true))
         assertTrue(SearchDomain.Setting.ExpandInPopup in popup && SearchDomain.Setting.ShowExpandedChildren !in popup)

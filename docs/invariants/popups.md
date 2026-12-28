@@ -299,7 +299,7 @@ means.
     (`LocalMenuControlHost`, provided over every window). A new control needs its action (`MenuControlsAreActionsTest`).
   - **What the menu held is what it starts as** (`CustomMenuButtons.DEFAULTS`: the Search button, the three sound
     switches together, Mute, Voice, Notifications (brought together once in a menu stored before), Task trees, History units
-    (every history unit), Life context (user 2026-12-22: every md element, "Tree: minimum-node category DAG" on, `SearchDomain.lifeContextConfig`;
+    (every history unit), Life context (user 2026-12-22: every md element, "Minimum-node category DAG" on, `SearchDomain.lifeContextConfig`;
     one md element alone before, a stored button still on it turned once — those three given once to a menu stored before, above the calendar's), Calendar, Look
     away now, Switch task, Sleep / Work, Ping this time; Online is the settings page's since 2026-11-04). A list stored before is given those
     ON TOP, once (`Stored.seeded`); from then on a removal is final, and an emptied menu stays empty.

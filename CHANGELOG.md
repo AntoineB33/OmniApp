@@ -10,7 +10,7 @@ Newest first within each section.
 
 ### Life context's "Currently on" says what its tree is — 2026-12-28
 
-- "Tree by categories" is now called **Tree: minimum-node category DAG**, and "Show children of expanded rows" **Expanded rows show their children under them, shifted right** (user).
+- "Tree by categories" is now called **Minimum-node category DAG**, and "Show children of expanded rows" **Children under the row, shifted right** (user).
   The second is no longer listed as on while "Expand in a pop-up window" is.
 - That tree is laid out again when an element that is a category without being a category object (a task) is renamed.
 

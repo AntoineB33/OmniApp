@@ -3436,11 +3436,11 @@ object SearchDomain {
         /** User rule 2026-11-12: the top rows of the results open by default, not their children ([Config.actionsExpanded]). */
         ExpandResults(null, "Expand the results"),
         /** Whether an expanded result row shows its element or task children ([Config.showExpandedChildren]). */
-        ShowExpandedChildren(null, "Expanded rows show their children under them, shifted right"),
+        ShowExpandedChildren(null, "Children under the row, shifted right"),
         /** User rule 2026-11-27: the rows laid out as a tree to navigate ([Config.navigationTree]). */
         NavigationTree(null, "Tree to navigate"),
         /** User 2026-12-22: the rows laid out by their categories, in place of parents and children ([Config.categoryTree]). */
-        CategoryTree(null, "Tree: minimum-node category DAG"),
+        CategoryTree(null, "Minimum-node category DAG"),
         /** User 2026-12-27: the order of that tree's categories ([Config.categoryOrder]). */
         CategoryOrder(null, "Order of the categories"),
         /** User 2026-12-27: where a row's arrow shows its sub-list ([Config.expandInPopup]). */
@@ -4604,7 +4604,7 @@ object SearchDomain {
                     "on the categories under it. Each element is there once, in all the categories above it, with as few category " +
                     "rows as possible, so a category may stand at several places. While the bar holds text, every row flat."
             Setting.CategoryOrder ->
-                "In \"Tree: minimum-node category DAG\", the categories one under the other in this order: the shape, then the color, then the " +
+                "In \"Minimum-node category DAG\", the categories one under the other in this order: the shape, then the color, then the " +
                     "size. Those not in it, and every one while it is empty, are where the app puts them to have as few category rows as possible."
             Setting.ExpandInPopup -> "A row's arrow shows what is under it in a pop-up window. Off: under the row, shifted to the right."
             Setting.SearchSortsOnly -> "The actions section's bar sorts the actions and hides none."
