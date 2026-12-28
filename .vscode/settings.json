@@ -11,5 +11,6 @@
   },
   "ltex.disabledRules": {
     "fr": ["FRENCH_WHITESPACE"]
-  }
+  },
+  "python-envs.defaultEnvManager": "ms-python.python:system"
 }

@@ -35,13 +35,13 @@ A "mode rule" is the same as an element rule, but only applied at the position o
 Example:
 - mode 1 → D 100% & E 100%
 
-The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness. This determinism is only there to guarantee the project defines in advance vague elements described in documentation, two devices run the scheduler with the same input only if they aren't connected.
+The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness. This determinism is only there to guarantee the project defines in advance vague elements described in documentation. Two devices run the scheduler with the same input only if they aren't connected.
 
 **Or tie-breaker:** If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, then:
 - For a "mode rule", if what is on the chip already satisfies the right side, then it doesn't change it.
 - Otherwise, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0.
 
-  For this tie-breaker, $ε_n$ can be used as a positive number so small it must be insignificant, but not too small for it to be computable. It can vary between $n$ with context around so it stays insignificant. If the context around is a set of position 0.5, 0.8, 1, 1.2, then maybe the epsilon for right after 1 could be 0.01. The project chooses one definition of "insignificant" to keep determinism.
+  For this tie-breaker, $ε_n$ can be used as a positive number so small it must be insignificant, but not too small for it to be computable. It can vary between $n$ with context around so it stays insignificant. If the context around is a set of position 0.5, 0.8, 1, 1.2, then maybe the epsilon for right after 1 could be 0.01. The project must define what "insignificant" means.
   Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + $ε_1$, and C at (0, 1 + $ε_1$)U(1 + $ε_1$, 2]
 
   If the solver hits a chain of consecutive ε-steps so large it actually becomes significant, switch to $δ_n$ instead as a small value that is significant.

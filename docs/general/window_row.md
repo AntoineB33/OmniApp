@@ -64,12 +64,8 @@ A new user would find out how to do it easily thanks to search configurations th
 When a user change gives an error, the direct parent row P of the row A the user used to do this change goes red, shows an error message, a more detailed error message in its hover bubble, and the user’s change isn’t really applied but still displayed like it is until A gets hidden again.
 
 # Elements
-Every element has those sets of elements that can contain any element:
-- categories
-- children
-- parents
-- associations
-When the docs say a "parent" of A, it can mean from the "parents" list of A, or the parent of A in the category DAG.
+Every element has the list "categories" that can contain any element. A list shows all the elements that have this element as a category. The user can add other lists, rename them, remove them, change their order.
+The action section of the element can be customized directly from it, instead of having to go to its search configuration, currently on, select the search configuration row, show the action section, and finally customize.
 
 # Pop-up windows
 The pop-up window must never be bigger than its list.

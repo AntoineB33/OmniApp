@@ -1,10 +1,8 @@
-
-
-# Category tree
+By default, every row, with some exceptions, have an expansion button that shows under them or in a pop-up window rows that are its children in the minimum-node DAG over the list "category" of the row.
 
 An element can appear several times in the category tree.
 
-**The category sub-list:** An element in a "category sub-list" appear with all the other elements of this set as siblings, and only them, for the category DAG. An element can't appear in several category sub-list
+**The category sub-list:** An element in a "category sub-list" appear with all the other elements of this set as siblings, and only them, for the category DAG. An element can't appear in several category sub-list. Every element has this category sub-list.
 
 ## Example
 A new user wants:
@@ -33,3 +31,8 @@ F: A, D
 Then select the two category sub-lists below for the category DAG.
 - A, B, C
 - E, D
+
+## Buttons in the left-side menu
+
+The Life context button shows a window W, and in the search configuration of W, in Currently on, it says the expansion buttons show the children under the parent in the same list with a right offset, and that the tree is the minimum-node category DAG, updated each time data about this DAG changes.
+The Task trees button does the same thing, but instead of starting with the element "context", it starts with the root of all task trees.
