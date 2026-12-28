@@ -8,6 +8,13 @@ Newest first within each section.
 
 ---
 
+### False prompts in the Claude Code logs — 2026-12-28
+
+- **The context summary, the side-sessions note and "continue from where you left off" were listed as prompts**, and each cut its
+  turn in two. They are written by Claude Code or its desktop app in the middle of the work: they are read as a part of the
+  reasoning chain now (`kindAsRead`), those already archived included.
+- No migration. The client apps need a rebuild.
+
 ### The engine writes its own rows off the frame loop — 2026-12-28
 
 - **An edit froze the window while its own save was written.** The engine wrote the banked breaks and this device's session from the

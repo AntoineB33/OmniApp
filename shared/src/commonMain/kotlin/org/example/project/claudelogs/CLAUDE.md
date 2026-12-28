@@ -32,6 +32,10 @@ for it: a new need is a kind, a filter, a sort or an action of `SearchDomain`, l
 - **Between two prompts, one reasoning chain and one answer** (user rule 2026-10-31, `foldedTurns`, read by
   `ClaudeLogCatalog.entries` alone): the last text is the answer, all the rest one chain. A reading, not a rewrite: the
   parser, the archive and the server keep the log's own entries, so old logs read the same and nothing is re-pushed.
+- **A prompt is what the user, or the session that started this one, asked** (anomaly 2026-12-28, `kindAsRead`): what
+  Claude Code or its desktop app writes as a "user" line in the middle of the work (the context summary, the
+  side-sessions note, "continue from where you left off") is a part of the reasoning chain. Told by its text when read, so
+  what older builds archived as prompts reads right too. Never dropped by the parser: the ids after it would move.
 - **An answer is what a turn ends on** (user rule 2026-11-01): while the last turn is going on (no `turn_duration` since it
   last wrote, or a `backgroundTaskId` not yet told ended, `ClaudeLogSession.working`, `ClaudeLogIndex.working`), it has no
   answer and all its text is its chain. Not kept: a fact of the log as it stands. A log silent for six hours is no turn

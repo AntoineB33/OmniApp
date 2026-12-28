@@ -61,6 +61,39 @@ class ClaudeLogSession(
 }
 
 /**
+ * **What an entry kept as [kind] is read as**: a "user" line that Claude Code or its desktop app wrote in the middle of
+ * the work — the summary of a conversation that ran out of context, the note that the sessions started have stopped, the
+ * request to go on after a cut — is no prompt but a part of the reasoning chain it stands in (anomaly 2026-12-28: each
+ * was listed as a prompt, and cut its turn in two). Told by the text alone, so that an entry archived as a prompt by an
+ * older build, here or on the server, is read right without being rewritten.
+ */
+fun kindAsRead(kind: ClaudeLogKind, text: String): ClaudeLogKind =
+    if (kind == ClaudeLogKind.Prompt && writtenByTheHost(text)) ClaudeLogKind.Reasoning else kind
+
+private fun writtenByTheHost(text: String): Boolean {
+    if (text.startsWith(CONTEXT_SUMMARY) || text in GO_ON_REQUESTS) return true
+    // The desktop app puts its reminders before the message they come with, the user's own included.
+    var at = 0
+    while (text.startsWith(REMINDER_START, at)) {
+        val end = text.indexOf(REMINDER_END, at)
+        if (end < 0) return false
+        at = end + REMINDER_END.length
+        while (at < text.length && text[at].isWhitespace()) at++
+    }
+    return text.startsWith(SIDE_SESSIONS_EVENT, at)
+}
+
+private const val CONTEXT_SUMMARY = "This session is being continued from a previous conversation that ran out of context."
+private const val SIDE_SESSIONS_EVENT = "<side-sessions-event>"
+private const val REMINDER_START = "<system-reminder>"
+private const val REMINDER_END = "</system-reminder>"
+private val GO_ON_REQUESTS =
+    setOf(
+        "Something went wrong while you were working. Please continue from where you left off.",
+        "I hit my usage limit while you were working, but it has reset now. Please continue from where you left off.",
+    )
+
+/**
  * **What the user reads of a session** (user rule 2026-10-31): each prompt followed by at most ONE reasoning chain and
  * ONE answer. A log holds a text for every step between two tool calls and a thinking block apart: of all that follows
  * a prompt, up to the next one, the LAST text is the answer, and everything else is one reasoning chain — its pieces in
@@ -173,9 +206,13 @@ class ClaudeLogParser(private val file: ClaudeLogFile) {
             }?.trim()
         if (text.isNullOrEmpty() || (origin == null && NOT_A_PROMPT.any { text.startsWith(it) })) return
         noteContext(o)
-        replyEnded = false
-        lastPrompt = text
-        entries += ClaudeLogEntry(ClaudeLogKind.Prompt, text, timeOf(o), null, entries.size)
+        val summary = o.bool("isCompactSummary")
+        // A summary asks for no reply: one made once the turn has ended leaves it ended, with its answer.
+        if (!summary) replyEnded = false
+        val kind = if (summary) ClaudeLogKind.Reasoning else kindAsRead(ClaudeLogKind.Prompt, text)
+        // Kept as an entry whatever it is: the places, so the ids, of the entries after it count it.
+        entries += ClaudeLogEntry(kind, text, timeOf(o), if (kind == ClaudeLogKind.Prompt) null else lastPrompt, entries.size)
+        if (kind == ClaudeLogKind.Prompt) lastPrompt = text
     }
 
     private fun acceptAssistant(o: JsonObject) {

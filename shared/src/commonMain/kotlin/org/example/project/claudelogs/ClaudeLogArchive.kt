@@ -94,7 +94,7 @@ object ClaudeLogArchive {
     private fun identified(records: List<ClaudeLogRecord>): List<Pair<Identity?, ClaudeLogRecord>> {
         val seen = HashMap<Identity, Int>()
         return records.sortedBy { it.ordinal }.map { r ->
-            val first = r.timeMillis?.let { Identity(r.session, it, r.kind, 0) }
+            val first = r.timeMillis?.let { Identity(r.session, it, kindAsRead(r.kind, r.text), 0) }
             val identity = first?.let { it.copy(occurrence = seen.getOrElse(it) { 0 }) }
             if (first != null) seen[first] = (identity?.occurrence ?: 0) + 1
             identity to r
@@ -182,9 +182,10 @@ object ClaudeLogArchive {
             var lastPrompt: String? = null
             val entries =
                 ordered.map { r ->
-                    val replyTo = if (r.kind == ClaudeLogKind.Prompt) null else lastPrompt
-                    if (r.kind == ClaudeLogKind.Prompt) lastPrompt = r.text
-                    ClaudeLogEntry(r.kind, r.text, r.timeMillis, replyTo, r.ordinal)
+                    val kind = kindAsRead(r.kind, r.text)
+                    val replyTo = if (kind == ClaudeLogKind.Prompt) null else lastPrompt
+                    if (kind == ClaudeLogKind.Prompt) lastPrompt = r.text
+                    ClaudeLogEntry(kind, r.text, r.timeMillis, replyTo, r.ordinal)
                 }
             val first = ordered.first()
             val path = ordered.firstOrNull { it.path.isNotEmpty() }?.path.orEmpty()
