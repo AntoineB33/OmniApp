@@ -4,4 +4,3 @@ If T is also one of its ascendants, its priority, if unpinned, is 0.
 By default, the priority of T relative to A, one of its ascendants, is the multiplication of the priorities of all the descendants of A up to T. If there are several paths, it is summed for every direct child of A.
 By default, a task has the presence ratio target evolution as a constant, which is its priority relative to the root of the main task tree. If it creates an error, it is 0 instead.
 By default, a task has the minimum time target evolution as the constant 45 min.
-If the new user creates A child of the root of the main tree, and parent of B and C, and does nothing else, then B and C have the presence ratio target evolution 50% every time, A and the root of the main task tree have the presence ratio target evolution 100% every time. The constraints have B → no C, B → A, C → A, A → B or C, root of the main tree ↔ A.

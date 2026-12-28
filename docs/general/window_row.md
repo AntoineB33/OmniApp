@@ -64,7 +64,7 @@ A new user would find out how to do it easily thanks to search configurations th
 When a user change gives an error, the direct parent row P of the row A the user used to do this change goes red, shows an error message, a more detailed error message in its hover bubble, and the user’s change isn’t really applied but still displayed like it is until A gets hidden again.
 
 # Elements
-Every element has the list "categories" that can contain any element. A list shows all the elements that have this element as a category. The user can add other lists, rename them, remove them, change their order.
+Every element has the list "categories" that can contain any element. A list shows all the elements that have this element as a category.
 The action section of the element can be customized directly from it, instead of having to go to its search configuration, currently on, select the search configuration row, show the action section, and finally customize.
 
 # Pop-up windows
@@ -75,10 +75,3 @@ If the number of rows in the pop-up changes, the size is adjusted, but doesn't m
 A row stops being selected if the user:
 - clicks on the same section but not in a row,
 - left-clicks on another row in the same section.
-
-# Tree navigation
-A row can have an expansion arrow to navigate in a tree structure. Depending on the search configuration, expanding can display the sub-list under the row with an offset to the right, or show them in a pop-up window. Depending on the search configuration, the sub-list can be the elements in the "children" list of the parent, or the children regarding the minimum-node category DAG.
-
-When there is a large list of elements, it can be hard to place them correctly in a tree: select the shape in the first level, then the color, then the size, or maybe in another order? With the minimum-node DAG, the app chooses the order itself thanks to the categories the user give each element. If the user wants another order, they can change it in the search configuration.
-
-The minimum-node DAG is calculated according to q, so it is never significant in CPU usage, every time the data to calculate it changes.

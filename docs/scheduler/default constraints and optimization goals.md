@@ -42,5 +42,5 @@ All those optimization goals are using the minimum window discrepancy criterion.
 - T → no "relaxing without screen"
 
 # Default categories on a task T
-- "high eye-strain" ("high eye-strain" element -> "high eye-strain")
+- "high eye-strain"
 - "task"
