@@ -90,7 +90,7 @@ class RuleProgram private constructor(
                 val to = cuts[k + 1]
                 while (w < byStart.size && byStart[w].value.startEpochMillis <= from) open += byStart[w++]
                 open.removeAll { it.value.endEpochMillis <= from }
-                val holding = open.minWithOrNull(compareBy({ it.value.taskId in aside }, { it.index }))?.value
+                val holding = open.minWithOrNull(compareBy({ it.value.taskId in aside }, { SchedulerDomain.isLaneRun(it.value) }, { it.index }))?.value
                 while (ruleIndex < rules.size && rules[ruleIndex].endEpochMillis <= from) ruleIndex++
                 val alternative =
                     rules.getOrNull(ruleIndex)?.let { r ->

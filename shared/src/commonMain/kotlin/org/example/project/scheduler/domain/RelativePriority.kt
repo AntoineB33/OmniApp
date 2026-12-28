@@ -74,20 +74,20 @@ object RelativePriorityDomain {
      */
     fun cellShare(state: SchedulerState, cellId: CellId): Double {
         val cell = state.cells[cellId] ?: return 0.0
-        val total = listWeightSum(state, cell.parentListId)
+        val total = listWeightSum(state, cell)
         if (total <= 0.0) return 0.0
         return SchedulerDomain.cellPriorityWeight(state, cellId) / total
     }
 
     /**
-     * Σ of the populated cells' weights in [listId]. It collapses to the sum of the columns' absolute
+     * Σ of the populated cells' weights in [cell]'s list, those of its category sub-list ([TaskLanes.sameGroup]). It collapses to the sum of the columns' absolute
      * weights over the columns that have a non-zero total, since each column's values sum back to its own
      * total (the same reduction [SchedulerDomain.absoluteTaskPriorities] makes).
      */
-    private fun listWeightSum(state: SchedulerState, listId: CellListId): Double {
-        val list = state.lists[listId] ?: return 0.0
+    private fun listWeightSum(state: SchedulerState, cell: org.example.project.scheduler.model.Cell): Double {
+        val list = state.lists[cell.parentListId] ?: return 0.0
         val absW = SchedulerDomain.columnAbsoluteWeights(list.weightColumns)
-        val populated = list.cellIds.filter { SchedulerDomain.isPopulatedCell(state, it) }
+        val populated = TaskLanes.sameGroup(state, cell.id, list.cellIds.filter { SchedulerDomain.isPopulatedCell(state, it) })
         var sum = 0.0
         for (c in absW.indices) {
             val colSum = populated.sumOf { id ->

@@ -547,6 +547,8 @@ object UserRules {
     data class Item(
         val element: String, val startMillis: Long, val endMillis: Long, val usersEdit: Boolean, val present: Boolean = true,
         val presence: Double = 1.0, val taskId: TaskId? = null,
+        /** A run already laid, that another is laid over ([TaskLanes]): it is there whatever the plan, and keeps nobody out by itself. */
+        val laid: Boolean = false,
     )
 
     /** [Item.presence] as the rules read it: a percentage, to the hundredth. */
@@ -885,11 +887,14 @@ object UserRules {
         /** A run of the plan ahead of the chip, and the names it puts there. */
         class Run(val task: TaskId, val names: Set<String>, val on: Interval)
 
-        /** In order: the plan lays one task at a time. */
+        /** In order: the plan lays one task at a time, but for those laid over others ([TaskLanes]). */
         val runs: List<Run>
+
+        private val inTurn: Boolean by lazy { runs.zipWithNext().all { (a, b) -> a.on.hi <= b.on.hi } }
 
         /** The [runs] that meet [span]. */
         fun runsAt(span: Interval): List<Run> {
+            if (!inTurn) return runs.filter { it.on.hi >= span.lo && it.on.lo <= span.hi }
             var lo = 0
             var hi = runs.size
             while (lo < hi) {
@@ -926,6 +931,11 @@ object UserRules {
                 val span = spanOf(item)
                 if (!item.present) {
                     if (item.taskId == null) absent += item.element to span
+                    continue
+                }
+                if (item.laid) {
+                    given += timed(item, names)
+                    stated += timed(item, names)
                     continue
                 }
                 if (item.taskId != null && !item.usersEdit) {

@@ -590,6 +590,33 @@ internal fun CategoriesField(state: SchedulerState, added: List<SearchDomain.Res
     }, "$rowId/categories")
 }
 
+/** `docs/general/DAG.md`: the priority of each added task relative to the tasks it is under by its categories, and to the trees' roots. */
+@androidx.compose.runtime.Composable
+internal fun CategoryPriorityRows(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit) {
+    val lanes = org.example.project.scheduler.domain.TaskLanes
+    val domain = org.example.project.scheduler.domain.SchedulerDomain
+    val rows = androidx.compose.runtime.remember(added, state.tasks, state.cells, state.lists, state.elementCategories, state.categoryPriorities) {
+        added.filterIsInstance<SearchDomain.TaskResult>().map { it.taskId }.distinct().flatMap { t -> lanes.relativeToOf(state, t).map { t to it } }
+    }
+    if (rows.isEmpty()) return
+    val priorities = domain.absoluteTaskPriorities(state)
+    androidx.compose.foundation.layout.Column {
+        for ((task, to) in rows) androidx.compose.runtime.key(task, to) {
+            val stated = state.categoryPriorities.firstOrNull { it.task == task && it.relativeTo == to }
+            val whole = priorities[to] ?: 0.0
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                org.example.project.scheduler.ui.PercentInputField(stated?.share ?: if (whole > 0.0) (priorities[task] ?: 0.0) / whole else 0.0) {
+                    run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetRelativePriority(task, to, it)))
+                }
+                androidx.compose.material3.Text(" " + domain.taskTitleLabel(state, task) + ", relative to " + domain.taskTitleLabel(state, to) + if (stated == null) " (by default)" else " ")
+                if (stated != null) FrameButton("back to the default") {
+                    run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.ClearCategoryPriority(task, to)))
+                }
+            }
+        }
+    }
+}
+
 /**
  * `docs/general/DAG.md`: the category sub-list of the added elements: the elements selector holds all of it, the added ones
  * included, so taking one out of it is taking its chip out. One already in another sub-list is refused, and named.

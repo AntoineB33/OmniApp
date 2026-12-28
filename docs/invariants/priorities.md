@@ -119,6 +119,9 @@ Global rules that always apply: `AGENTS.md`.
   out is the inert row ADR 0013 already caught once. It is the **header row's counterpart at the other end
   of the table**: a label and one weight field per column, and no pin (a pin holds a share while a solve
   moves the others; this row is in no sum and no solve).
+- **The rows of a list share by category sub-list** (`TaskLanes.sameGroup`, 2026-12-28): those of one share the whole of the parent's time, those of
+  none are one group. A task no cell gives time has its priority from its categories (`priorityByCategories`): the one stated, else its part of what
+  its siblings leave, summed over its categories.
 - **A task arriving in a sub-list: the unpinned children share what the pinned ones leave** (user 2026-12-20,
   `docs/general/default behaviors.md`; `sharedOnArrival` in `SchedulerReducer`, `DefaultBehaviorsTest`). However it arrives (named, moved
   from another list, assigned to an empty row, given a path, pasted beside others), right after the naming below, every child of the list's parent P that is pinned relative to P (a relative-priority pin of (child, P),

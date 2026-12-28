@@ -3909,7 +3909,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 }
             }
         // The plan drawn, for the next repair and while the next one computes (above). Read off [planPanels] once per new list, never per frame.
-        val planAsDrawn = remember(planPanels) { planPanels.filter { SchedulerDomain.isPlanRun(it) || SchedulerDomain.isRuleLaid(it) } }
+        val planAsDrawn = remember(planPanels) { planPanels.filter { SchedulerDomain.isScheduledRun(it) || SchedulerDomain.isRuleLaid(it) } }
         SideEffect { drawnPlan[0] = planAsDrawn }
         // Held on what it reads, so the memos keyed on this list see the same instance until one of those moves.
         val workPlanPanels =
@@ -4395,6 +4395,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // Done periods (PRD §8 task record, green) plus every calendar panel (PRD §8/§9 — auto and
             // user-authored, uniform blocks) drawn the same way; reminders (PRD §14) and screen breaks (PRD §15)
             // span the focused week.
+            val underCategorized = SchedulerDomain.underItsCategorized(displayState, displayWorkPlanPanels, displayFloorMillis, visibleSpanEndMillis)
+            val lanes = org.example.project.scheduler.domain.TaskLanes.of(displayState)
             val baseCalendarRecords =
                 Perf.measure("display.baseCalendarRecords") {
                 (
@@ -4410,12 +4412,14 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         if (task.record.isEmpty() || !SchedulerDomain.isLeafTask(displayState, task.id)) emptyList() else task.record.filter {
                             it.endEpochMillis >= displayFloorMillis && it.startEpochMillis <= visibleSpanEndMillis
                         }
-                        .map { CalendarRecord(title = task.title, range = it, taskId = task.id) }
+                        .let { lived -> underCategorized(task.id, 1.0).let { if (it.isEmpty() || lived.isEmpty()) lived else SchedulerDomain.subtractRegions(lived, it) } }
+                        // (what was laid over another was there whole, as the plan draws it: [SchedulerDomain.isLaneRun])
+                        .map { CalendarRecord(title = task.title, range = it, taskId = task.id, presence = if (lanes?.isOver(task.id) == true) 1.0 else null) }
                 } + mergePanelsForDisplay(
                     SchedulerDomain.giveWayToPlacedTasks(
                             // The user's own periods less what a line of an older build crossed of them (`afterCrossings`).
                             SchedulerDomain.afterCrossings(
-                                SchedulerDomain.panelsWithABlock(displayState, displayWorkPlanPanels),
+                                SchedulerDomain.withoutCategoriesUnder(SchedulerDomain.panelsWithABlock(displayState, displayWorkPlanPanels), underCategorized),
                                 displayState.periodCrossings, displayState.periodKindConfig,
                             ),
                         displayState.periodKindConfig,

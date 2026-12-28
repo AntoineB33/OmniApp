@@ -20,7 +20,7 @@ object TreeConstraints {
     /** The tasks that stand for [taskId] on the line: itself when it is a leaf, else every leaf under it the plan may lay. */
     fun leavesUnder(state: SchedulerState, taskId: TaskId): Set<TaskId> =
         if (SchedulerDomain.isLeafTask(state, taskId)) setOf(taskId)
-        else SchedulerDomain.structuralSubtreeTaskIds(state, taskId).filterTo(LinkedHashSet()) {
+        else subtree(state, taskId).filterTo(LinkedHashSet()) {
             it != taskId && SchedulerDomain.isPlaceableTask(state, it) && state.tasks[it]?.title?.isNotBlank() == true
         }
 
@@ -29,8 +29,12 @@ object TreeConstraints {
      * overlap with T"*): two tasks, neither under the other. A block of no task is of a task of its own.
      */
     fun apart(state: SchedulerState, a: TaskId?, b: TaskId?): Boolean =
-        a == null || b == null ||
+        if (a != null && b != null && TaskLanes.any(state)) TaskLanes.of(state)!!.apart(a, b)
+        else a == null || b == null ||
             (a != b && b !in SchedulerDomain.structuralSubtreeTaskIds(state, a) && a !in SchedulerDomain.structuralSubtreeTaskIds(state, b))
+
+    private fun subtree(state: SchedulerState, taskId: TaskId): Set<TaskId> =
+        TaskLanes.of(state)?.subtree(taskId) ?: SchedulerDomain.structuralSubtreeTaskIds(state, taskId)
 
     /** The tasks each task has in its sub-list, by the live lists (as [SchedulerDomain.structuralSubtreeTaskIds] reads them). */
     private fun childrenOf(state: SchedulerState, taskId: TaskId): List<TaskId> =
@@ -76,7 +80,8 @@ object TreeConstraints {
             if (id in above.first || parents == null) return sequenceOf(emptySet())
             return parents.asSequence().filter { it !in below }.flatMap { p -> ways(p, below + p).map { it + p } }
         }
-        return ways(taskId, setOf(taskId)).take(WAYS_UP).toList().ifEmpty { listOf(emptySet()) }
+        val byCategory = TaskLanes.of(state)?.let { lanes -> lanes.groupings.filterTo(HashSet()) { it != taskId && taskId in lanes.subtree(it) } }.orEmpty()
+        return ways(taskId, setOf(taskId)).take(WAYS_UP).toList().ifEmpty { listOf(emptySet()) }.let { ways -> if (byCategory.isEmpty()) ways else ways.map { it + byCategory } }
     }
 
     /** How many ways up the tree a task is read on ([waysUp]). */
@@ -98,9 +103,11 @@ object TreeConstraints {
         val placed = state.cells.values.mapNotNullTo(HashSet()) { it.taskId }
         for (id in state.tasks.keys) if (id !in placed) reach(id)
         while (stack.isNotEmpty()) childrenOf(state, stack.removeLast()).forEach(::reach)
+        // (what stands for a category is there by it alone)
+        val byCategory = if (TaskLanes.any(state)) refused.filter { TaskLanes.isGrouping(state, it) }.flatMap { leavesUnder(state, it) } else emptyList()
         // Only what is under a refused task can have gone with it: a task the walk never reaches for another reason stays.
         return refused.flatMapTo(LinkedHashSet()) { SchedulerDomain.structuralSubtreeTaskIds(state, it) }
-            .filterTo(LinkedHashSet()) { it !in stands }
+            .filterTo(LinkedHashSet()) { it !in stands }.also { it += byCategory }
     }
 
     /**

@@ -1134,6 +1134,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 ### Task panels
 
+- **A task's block is not drawn where a task it is a category of is, at an equal or greater percentage** (`calendar requirements.md` § *Width
+  sharing*; `SchedulerDomain.underItsCategorized`, 2026-12-28), behind the line too, and that is no "Inactivity". What is laid over the plan
+  is there at 100 %, over what stays: the past and the plan are drawn alike.
 - **The blue and the orange outlines are above every other outline** (user rule 2026-10-05; `outlineOnTop`, the day
   column's **outline pass**). The column's LAST drawing before the labels and the two markers is every `User` and
   `Pattern` outline again — a sleep window's, a period box's (`PeriodSegmentMarking(outlineOnly)`, a held box

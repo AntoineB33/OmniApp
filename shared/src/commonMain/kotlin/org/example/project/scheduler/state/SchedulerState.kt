@@ -1025,6 +1025,8 @@ data class SchedulerState(
     val elementCategories: List<org.example.project.scheduler.domain.ElementLink> = emptyList(),
     /** `docs/general/DAG.md`: **the category sub-list each element is in**, through [org.example.project.scheduler.domain.ElementCategories] too. Synced one row each. */
     val categorySubLists: List<org.example.project.scheduler.domain.CategorySubListMember> = emptyList(),
+    /** `docs/general/DAG.md`: **the priority of a task relative to one it is under by its categories**, where the user states it. Synced one row each. */
+    val categoryPriorities: List<org.example.project.scheduler.domain.CategoryPriority> = emptyList(),
     /**
      * User 2026-12-16: **the default configurations past the first** — level n ≥ 2 of a kind's, what level n − 1 goes back
      * to; a level with no row follows its default ([org.example.project.scheduler.domain.DefaultLevels]). Synced one row each.

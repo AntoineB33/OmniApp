@@ -1,5 +1,6 @@
 package org.example.project.scheduler.domain
 
+import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.state.SchedulerState
 
 /** `docs/general/DAG.md`: [element] is in the category sub-list [list]. One row per element, so it is in one at most. Synced. */
@@ -67,6 +68,23 @@ object ElementCategories {
         val id = own ?: wanted.min().let { first -> generateSequence(1) { it + 1 }.map { if (it == 1) first else "$first#$it" }.first { it !in taken } }
         val next = others + wanted.map { CategorySubListMember(it, id) }
         return if (next.toSet() == state.categorySubLists.toSet()) state else state.copy(categorySubLists = next)
+    }
+
+    /**
+     * [state] with the priority of [task] relative to [relativeTo] stated as [share] (null: stated no more). One for each
+     * task it is relative to; the first it is under is read ([TaskLanes]).
+     */
+    fun withPriority(state: SchedulerState, task: TaskId, relativeTo: TaskId, share: Double?): SchedulerState {
+        if (task == relativeTo || task !in state.tasks || relativeTo !in state.tasks) return state
+        val next = CategoryPriority(task, relativeTo, (share ?: 0.0).coerceIn(0.0, 1.0))
+        val at = state.categoryPriorities.indexOfFirst { it.id == next.id }
+        val others = state.categoryPriorities.filterNot { it.id == next.id }
+        return when {
+            share == null -> if (at < 0) state else state.copy(categoryPriorities = others)
+            at < 0 -> state.copy(categoryPriorities = others + next)
+            state.categoryPriorities[at] == next -> state
+            else -> state.copy(categoryPriorities = state.categoryPriorities.toMutableList().also { it[at] = next })
+        }
     }
 
     /** What an older or broken payload holds, healed: a blank key, an element in two sub-lists (the first is kept). */

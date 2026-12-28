@@ -2520,7 +2520,7 @@ private fun percentFieldText(fraction: Double): String =
  * going straight to 12% would (the scale factors compose), so a half-typed number leaves nothing skewed.
  */
 @Composable
-private fun PercentInputField(fraction: Double, onSet: (Double) -> Unit) {
+internal fun PercentInputField(fraction: Double, onSet: (Double) -> Unit) {
     var text by remember(fraction) { mutableStateOf(percentFieldText(fraction)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(

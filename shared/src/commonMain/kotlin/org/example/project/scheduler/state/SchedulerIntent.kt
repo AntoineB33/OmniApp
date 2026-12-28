@@ -195,6 +195,9 @@ sealed interface SchedulerIntent {
         val value: Double,
     ) : SchedulerIntent
 
+    /** `docs/general/DAG.md`: the priority of [taskId] relative to [relativeTo], a task it is under by its categories ([SetRelativePriority]), stated no more. */
+    data class ClearCategoryPriority(val taskId: TaskId, val relativeTo: TaskId) : SchedulerIntent
+
     /**
      * PRD §5 the relative-priority window: pin/unpin [cellId] for the (task, ancestor) pair, so its
      * percentage holds while the relative priority is retargeted. One History Unit since 2026-11-01, though it changes no priority).

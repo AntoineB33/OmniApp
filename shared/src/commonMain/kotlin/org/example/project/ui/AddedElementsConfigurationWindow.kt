@@ -2196,6 +2196,7 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.TaskPriorityWeights -> Unit
         SearchDomain.AddedAction.TaskRelativePriority -> {
             val cells = SearchDomain.addedTaskCells(state, added)
+            CategoryPriorityRows(state, added, run)
             if (cells.isEmpty()) NoteText("No added task stands in the tree")
             // User 2026-12-01: a chain cell's percentage opens its sub-list's weights in a pop-up window ([WeightsPopup]).
             androidx.compose.runtime.CompositionLocalProvider(LocalWeightsPopup provides rememberAccountWeightsPopups(state)) {

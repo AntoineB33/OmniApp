@@ -51,16 +51,14 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 | `window_row.md`: windows, sections, callers, pop-ups, selection, the info bubble | `GeneralMdOnTheAppTest`, `PopupsAreSearchWindowsTest`, `WindowsAreRowsTest`, `RowSelectionTest`, `RealWindowPopupsTest` (a desktop nobody sees; `popupScreenCheck`, on the real one, **not run since 2026-12**) |
 | `defaults.md`: siblings, a parent with one of its children, a task with one of its parents | `TreeRulesInUserRulesTest`, `RulesLeaveNoHoleTest` |
 | `window_row.md` § *Tree navigation*: the category DAG, its order, where a row expands | `CategoryDagTest`, `CategoryTreeTest`; the pop-up itself is **read**, not shown on a screen |
-| `DAG.md`: any element as a category, category sub-lists, the tree of its example | `CategorySubListTest`; the two fields of the actions section are **read**, not shown on a screen |
+| `DAG.md`: any element as a category, category sub-lists, the tree and the schedule of its example | `CategorySubListTest`, `TaskLanesTest`, `CategoryPriorityRowsTest`; the three fields of the actions section are **read**, not shown on a screen |
 | `md files.md` | `MdElementTest`, `MdLinkTest`, `MdFolderWriteTest`; the terminal on Windows alone, a web page keeps no folder, iOS written and never built |
 
 ## Not satisfied, or not shown
 
-- **The schedule `DAG.md`'s example asks for** (2026-12-28): D during A, B or C, F during A and D. The plan's pieces are sequential
-  and never overlap (`scheduler.md`), so no two tasks are planned at once; and a task's categories and sub-lists give no default
-  constraint nor priority: those come from the task tree, whose list shares add up to 1 (A, B, C and D ask for 1.5).
-- **A task's block hidden by a task it is a category of** (`calendar requirements.md` § *Width sharing*, as edited 2026-12-28): a task
-  with sub-tasks is still the one that has none.
+- **Tasks planned at the same time** (`DAG.md`, 2026-12-28), what is not done: one that needs the eyes is not laid over one that does not;
+  tasks in no sub-list that share a category never overlap; no "do this now" cue tells of a change of what is laid over the plan; a
+  hand edit of the generated script places the plan's own tasks alone.
 - **The category "task"** is every task's in the rules (`PointElementTest`), but is not shown among a task's categories nor can be taken off it.
 - **What a rule puts at a single position away from its reason** (`"A" → "B" at l + 1h`) is dropped where it has no length.
 - **"computer", "phone" and "screen on" in the user's own rules**: refused with the reason; the modes read them, these rules do not.

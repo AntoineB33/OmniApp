@@ -94,7 +94,7 @@ class RulesOnEdits private constructor(
             PanelRepeats.expand(state, from, until, timeZone, SchedulerDomain.statedPanels(state)).mapNotNull { p ->
                 when {
                     p.endEpochMillis <= from || p.startEpochMillis >= until || SchedulerDomain.isRuleLaid(p) || p.screenBreak -> null
-                    !SchedulerDomain.isPlanRun(p) || p.endEpochMillis <= nowMillis -> p
+                    !SchedulerDomain.isScheduledRun(p) || p.endEpochMillis <= nowMillis -> p
                     p.startEpochMillis < nowMillis -> p.copy(endEpochMillis = nowMillis)
                     else -> null
                 }
@@ -212,7 +212,7 @@ class RulesOnEdits private constructor(
             val out = ArrayList<TaskTimeRange>()
             if (before.panels !== after.panels || before.hiddenPanels !== after.hiddenPanels) {
                 fun stands(p: TaskPanel) =
-                    !p.chore && !p.screenBreak && !SchedulerDomain.isPlanRun(p) && !SchedulerDomain.isRuleLaid(p) && p.endEpochMillis > p.startEpochMillis
+                    !p.chore && !p.screenBreak && !SchedulerDomain.isScheduledRun(p) && !SchedulerDomain.isRuleLaid(p) && p.endEpochMillis > p.startEpochMillis
                 fun said(p: TaskPanel) =
                     listOf(p.startEpochMillis, p.endEpochMillis, p.taskId, p.restrictiveKind, p.presence, p.layoutWeight, p.tmShare, SchedulerDomain.isPinnedByUser(p))
                 // (an occurrence of what repeats, as far behind the chip as [PATTERN_READ_MILLIS], is one more of them)

@@ -25,6 +25,7 @@ import org.example.project.scheduler.domain.RulesOnEdits
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.TimelineLevels
 import org.example.project.scheduler.domain.WorkUnderBlocks
+import org.example.project.scheduler.domain.TaskLanes
 import org.example.project.scheduler.domain.TreeConstraints
 import org.example.project.scheduler.model.HiddenPanel
 import org.example.project.scheduler.domain.SearchDomain
@@ -522,7 +523,9 @@ object SchedulerReducer {
                     )
                 })
             is SchedulerIntent.SetRelativePriority ->
-                commitDelta(
+                if (RelativePriorityDomain.occurrenceChains(state, intent.taskId, intent.relativeTo).isEmpty())
+                    settingsUnit(state, "Relative priority") { org.example.project.scheduler.domain.ElementCategories.withPriority(it, intent.taskId, intent.relativeTo, intent.value) }
+                else commitDelta(
                     state,
                     priorityTreeDelta(state, "Relative priority") {
                         RelativePriorityDomain.setRelativePriority(
@@ -1044,6 +1047,8 @@ object SchedulerReducer {
             }
             is SchedulerIntent.SetCategorySubList ->
                 settingsUnit(state, "Category sub-list") { org.example.project.scheduler.domain.ElementCategories.withSubList(it, intent.anchors, intent.members) }
+            is SchedulerIntent.ClearCategoryPriority ->
+                settingsUnit(state, "Clear relative priority") { org.example.project.scheduler.domain.ElementCategories.withPriority(it, intent.taskId, intent.relativeTo, null) }
             is SchedulerIntent.SetDisplayModes -> {
                 val next = org.example.project.scheduler.domain.ElementDisplayModes.withMode(state.displayModes, intent.elements, intent.mode)
                 if (next == state.displayModes) state else state.copy(displayModes = next)
@@ -6493,10 +6498,10 @@ private fun advanceSchedule(
     val start = state.forcedStart
     var startSpent = false
     fun bank(taskId: TaskId?, startMillis: Long, endMillis: Long) {
-        if (switch != null && taskId != null && taskId != switch.taskId && endMillis > switch.atMillis) {
+        if (switch != null && taskId != null && taskId != switch.taskId && endMillis > switch.atMillis && TaskLanes.inTheSameLane(state, taskId, switch.taskId)) {
             switchSpent = true
         }
-        if (start != null && taskId != null && taskId != start.taskId && endMillis > start.atMillis) {
+        if (start != null && taskId != null && taskId != start.taskId && endMillis > start.atMillis && TaskLanes.inTheSameLane(state, taskId, start.taskId)) {
             startSpent = true
         }
         val outside = if (taskId != null && doneWithoutScreen(state, taskId)) emptyList() else noScreenRanges
@@ -7898,7 +7903,7 @@ private fun sharedOnArrival(state: SchedulerState, arrived: Collection<CellId>):
     val listId = arrived.firstNotNullOfOrNull { state.cells[it]?.parentListId } ?: return state
     val list = state.lists[listId] ?: return state
     val parent = SchedulerDomain.parentTaskIdOfList(state, list.id) ?: return state
-    val members = list.cellIds.filter { SchedulerDomain.isPopulatedCell(state, it) }
+    val members = TaskLanes.sameGroup(state, arrived.first(), list.cellIds.filter { SchedulerDomain.isPopulatedCell(state, it) })
     if (members.size < 2 || arrived.none { it in members }) return state
     val weightPins = state.priorityWeightPins[list.id].orEmpty()
     fun pinned(id: CellId): Boolean {

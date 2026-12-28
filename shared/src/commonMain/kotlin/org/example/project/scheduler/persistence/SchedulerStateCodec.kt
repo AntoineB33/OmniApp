@@ -686,6 +686,7 @@ object SchedulerStateCodec {
             associations = associations.map { PersistedAssociation(it.a, it.b) },
             elementCategories = elementCategories.map { it.toPersisted() },
             categorySubLists = categorySubLists.map { PersistedSubListMember(it.element, it.list) },
+            categoryPriorities = categoryPriorities.map { PersistedCategoryPriority(it.task.value, it.relativeTo.value, it.share) },
             heldValues = heldValues.sorted(),
             defaultLevels = defaultLevels.map { d ->
                 PersistedDefaultLevel(
@@ -1494,6 +1495,9 @@ object SchedulerStateCodec {
             categorySubLists = org.example.project.scheduler.domain.ElementCategories.healedSubLists(
                 categorySubLists.map { org.example.project.scheduler.domain.CategorySubListMember(it.element, it.list) },
             ),
+            // New 2026-12-28: a payload written before has none.
+            categoryPriorities = categoryPriorities.filter { it.task.isNotBlank() && it.relativeTo.isNotBlank() && it.share.isFinite() }
+                .map { org.example.project.scheduler.domain.CategoryPriority(TaskId(it.task), TaskId(it.relativeTo), it.share.coerceIn(0.0, 1.0)) }.distinctBy { it.id },
             // New 2026-12-16: a payload written before has none; a mode this build does not know reads as a plain row.
             displayModes = org.example.project.scheduler.domain.ElementDisplayModes.healed(
                 displayModes.mapNotNull { p ->
@@ -2048,6 +2052,7 @@ private data class PersistedState(
     val associations: List<PersistedAssociation> = emptyList(),
     val elementCategories: List<PersistedElementLink> = emptyList(),
     val categorySubLists: List<PersistedSubListMember> = emptyList(),
+    val categoryPriorities: List<PersistedCategoryPriority> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
     val defaultLevels: List<PersistedDefaultLevel> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
@@ -2663,6 +2668,10 @@ private data class PersistedAssociation(val a: String = "", val b: String = "")
 /** `docs/general/DAG.md`: the sub-list an element is in ([org.example.project.scheduler.domain.CategorySubListMember]). */
 @Serializable
 private data class PersistedSubListMember(val element: String = "", val list: String = "")
+
+/** `docs/general/DAG.md`: a task's priority relative to one it is under by its categories ([org.example.project.scheduler.domain.CategoryPriority]). */
+@Serializable
+private data class PersistedCategoryPriority(val task: String = "", val relativeTo: String = "", val share: Double = 0.0)
 
 /** User 2026-12-16: a default configuration past the first ([org.example.project.scheduler.domain.DefaultLevel]). */
 @Serializable
@@ -3974,6 +3983,7 @@ internal object SettingEntries {
             for (link in s.taskLinks) put("link|" + link.taskId.value, link.linkedTo.value)
             for (c in s.elementCategories) put("elementCategory|" + c.id, c.parent + "\n" + c.child + "\n" + c.rank)
             for (m in s.categorySubLists) put("subList|" + m.element, m.list)
+            for (p in s.categoryPriorities) put(pair("categoryPriority", p.task.value, p.relativeTo.value), p.share.toString())
         }
 
     /** [s] with the entry [key] set to [value] — null removes a pin, a mark, a link, a mode's switches, or clears a sleeping instant. */
@@ -4018,6 +4028,11 @@ internal object SettingEntries {
                 val others = s.categorySubLists.filterNot { it.element == element }
                 s.copy(categorySubLists = if (value == null) others else others + org.example.project.scheduler.domain.CategorySubListMember(element, value))
             }
+            "categoryPriority" ->
+                org.example.project.scheduler.domain.CategoryPriority(TaskId(parts[1]), TaskId(parts[2]), value?.toDoubleOrNull() ?: 0.0).let { row ->
+                    val others = s.categoryPriorities.filterNot { it.id == row.id }
+                    s.copy(categoryPriorities = if (value == null) others else others + row)
+                }
             "sleepingUntilMillis" -> s.copy(sleepingUntilMillis = value?.toLong())
             "sleepingSinceMillis" -> s.copy(sleepingSinceMillis = value?.toLong())
             "mode" -> LineMode.entries.firstOrNull { it.name == parts[1] }?.let { s.copy(modeSwitches = LineModes.withText(s.modeSwitches, it, value)) } ?: s

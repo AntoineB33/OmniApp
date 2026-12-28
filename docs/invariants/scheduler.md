@@ -116,7 +116,8 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   cursor or the machine.
 - **The set of rules output is WRITTEN the way it is read** (`SchedulerDomain.describeScheduleRules`,
   `ScheduleRulesOutputTest`; 2026-10-08, after an outside reader took the first wording for four violations of the
-  requirements). The pieces are **sequential and never overlap** — the timeline cut at every edge of a run, of a
+  requirements). The pieces of the main plan are **sequential and never overlap** (what is laid over it is said in the same piece: "and with
+it, run …") — the timeline cut at every edge of a run, of a
   break and of a change of alternative, the cuts the two cursors make; inside a break that refuses the run's task the
   piece is the break alone. The head states the **line's** mode: "on a break" while it stands in a break, whichever
   at-screen mode the class is named by. Offsets are **floored on both sides** of the line, so twenty seconds read
@@ -403,6 +404,22 @@ model exists to prevent.
   `spec/TasksThatNeedNoScreenTest`, `spec/TreeRulesInUserRulesTest`; and accounts drawn at random, with and without rules, each planned,
   drawn and held against the English text by a judge that shares no code with the app: `spec/RandomAccountsTest`
   (`-PaccountSeeds=<n>` for more, `-PaccountSeed=<seed>` for one, drawn).
+
+### Tasks at the same time: the lanes
+
+User 2026-12-28 (`docs/general/DAG.md`; `TaskLanes`, `SchedulerDomain.laidOver`, `TaskLanesTest`).
+- **The main plan is one task after another, and knows nothing of what is laid over it.** Its tasks are `mainLeaves`; everything that
+  reads "the plan" reads `isPlanRun`. What is laid over it has ids `auto/over/…` (`isLaneRun`); a reader that wants every run the
+  scheduler placed (the drawing, the past, the edits, the rules) reads `isScheduledRun`. A new reader picks one of the two.
+- **A lane is laid again with every plan**, from it: only the main plan is handed on, adopted, searched and compared.
+- **`defaults.md` is read per sub-list**: the tasks of one keep each other out, a parent needs one of each, the unpinned ones share what
+  the pinned ones leave. Children in no sub-list are one group.
+- **A task needs ALL its categories** (user 2026-12-28), and one of its direct parents. A category is planned itself, unless what is
+  under it alone takes its whole time, or it is a tree's root (`Lanes.groupings`).
+- **A task that needs the eyes is laid only over one of the plan's that does**: the breaks are placed on the main plan alone.
+- **The user's rules hold on what is laid over**: the runs under a lane are read as there already (`UserRules.Item.laid`), and a run
+  that makes a rule ask what cannot be leaves (`refusedWith`).
+- **An account with no such category nor sub-list never enters this path** (`TaskLanes.any`).
 
 ### What a line crossed of a period, in an older build
 

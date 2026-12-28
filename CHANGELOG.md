@@ -8,6 +8,20 @@ Newest first within each section.
 
 ---
 
+### Tasks planned at the same time, from their categories and sub-lists — 2026-12-28
+
+`docs/general/DAG.md`'s example is planned as it asks, from the steps it gives alone (`TaskLanesTest`).
+- **A task's categories and the category sub-lists now give its priority and its constraints**: the tasks of one sub-list keep each
+  other out and share their category's time among themselves; a task needs every one of its categories there. The first sub-list under a
+  task is planned as before, each other one is laid over it (`TaskLanes`, `SchedulerDomain.laidOver`).
+- **A priority relative to a task it is under by its categories** can be stated for a task no cell gives time ("Relative priority" in its
+  actions), before or after the category is given.
+- **A task's block is hidden where a task it is a category of is, at an equal or greater percentage** (`calendar requirements.md` § *Width
+  sharing*); a task that has sub-tasks still has none.
+- The shares of a list's rows in the task tree are those of their sub-list. An account with no task as a category of a task and no
+  sub-list of tasks is planned as before.
+- One new synced list, `categoryPriorities`: no migration, no Supabase deploy; the client apps need a rebuild.
+
 ### The category tree: any element as a category, and category sub-lists — 2026-12-28
 
 The user's new `docs/general/DAG.md`.
@@ -16,8 +30,6 @@ The user's new `docs/general/DAG.md`.
 - **A category sub-list** ("Category sub-list"): its elements are siblings in "Tree by categories", and only them; an element is in
   one at most. Where something else is under the same category, that category is drawn once more. What is of two categories that are
   each in a sub-list is under both. The lists written in the notes' files say the same siblings.
-- **Not done: what `DAG.md`'s example asks of the schedule.** The plan lays one task at a time, so D is never planned during A;
-  priorities and default constraints still come from the task tree alone.
 - Two synced lists, `elementCategories` and `categorySubLists`: rows like the others, no migration, no Supabase deploy. The client
   apps need a rebuild; one not rebuilt draws the tree without them.
 

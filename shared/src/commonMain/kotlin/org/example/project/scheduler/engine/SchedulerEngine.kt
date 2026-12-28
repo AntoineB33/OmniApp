@@ -3234,7 +3234,7 @@ class SchedulerEngine(
             if (replan) clock.nowMillis()
             else maxOf(
                 clock.nowMillis(),
-                target.state.panels.asSequence().filter { it.auto && it.taskId != null && !it.isRestrictivePeriod }
+                target.state.panels.asSequence().filter(SchedulerDomain::isPlanRun)
                     .maxOfOrNull { it.endEpochMillis } ?: Long.MIN_VALUE,
             )
         // Every step searches (§ *Two paces*: each works deeply on its ten minutes). Until the steps were fixed, a stage
@@ -3359,7 +3359,7 @@ class SchedulerEngine(
             workMillis += stepMillis
             notePlanRate(span, stepMillis - (search?.searchMillis ?: 0L))
             val placedAny = target.state.panels.any {
-                it.auto && it.taskId != null && !it.isRestrictivePeriod && it.endEpochMillis > reached && it.startEpochMillis < (capOrNull ?: goal)
+                SchedulerDomain.isPlanRun(it) && it.endEpochMillis > reached && it.startEpochMillis < (capOrNull ?: goal)
             }
             emptySkip = if (placedAny) 0L else if (emptySkip == 0L) PROGRESSIVE_MIN_ADVANCE_MILLIS else 2 * emptySkip
             reached = capOrNull ?: goal

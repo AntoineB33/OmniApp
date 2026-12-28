@@ -1022,13 +1022,16 @@ object SchedulerDomain {
         }
 
         // Per-list cache of (column absolute weights, per-column populated sums).
-        val listCache = HashMap<CellListId, Pair<List<Double>, List<Double>>>()
-        fun listInfo(listId: CellListId): Pair<List<Double>, List<Double>> =
-            listCache.getOrPut(listId) {
+        // (of each category sub-list in it apart: [TaskLanes.sameGroup])
+        val under = TaskLanes.underOf(state)
+        fun groupOf(cell: org.example.project.scheduler.model.Cell): String? = under?.group?.get(cell.taskId)
+        val listCache = HashMap<Pair<CellListId, String?>, Pair<List<Double>, List<Double>>>()
+        fun listInfo(listId: CellListId, group: String?): Pair<List<Double>, List<Double>> =
+            listCache.getOrPut(listId to group) {
                 val list = state.lists[listId]
                 val absW = columnAbsoluteWeights(list?.weightColumns ?: listOf(1.0))
                 val populated =
-                    list?.cellIds?.filter { isPopulatedCell(state, it) }.orEmpty()
+                    list?.cellIds?.filter { isPopulatedCell(state, it) && (under == null || groupOf(state.cells.getValue(it)) == group) }.orEmpty()
                 val colSums =
                     absW.indices.map { c ->
                         populated.sumOf { weightOf(state.cells[it]!!, c) }
@@ -1037,7 +1040,7 @@ object SchedulerDomain {
             }
 
         fun cellWeight(cell: org.example.project.scheduler.model.Cell): Double {
-            val (absW, colSums) = listInfo(cell.parentListId)
+            val (absW, colSums) = listInfo(cell.parentListId, groupOf(cell))
             var w = 0.0
             for (c in absW.indices) {
                 val sum = colSums[c]
@@ -1049,8 +1052,8 @@ object SchedulerDomain {
 
         // Σ of populated cells' weights in a list collapses to Σ of the columns' absolute weights
         // (over columns with a non-zero sum), since each column's values sum back to its own total.
-        fun listWeightSum(listId: CellListId): Double {
-            val (absW, colSums) = listInfo(listId)
+        fun listWeightSum(listId: CellListId, group: String?): Double {
+            val (absW, colSums) = listInfo(listId, group)
             return absW.indices.sumOf { c -> if (colSums[c] > 0.0) absW[c] else 0.0 }
         }
 
@@ -1067,12 +1070,16 @@ object SchedulerDomain {
             memo[taskId]?.let { return it }
             if (!visiting.add(taskId)) return 0.0 // cycle guard (constraints forbid real cycles)
             var sum = 0.0
-            for (cellId in cellsByTask[taskId].orEmpty()) {
+            // `docs/general/DAG.md`: a task under no other gets its time from the tasks that are its categories.
+            val byCategories = under?.byCategories(taskId) == true
+            if (byCategories) sum = TaskLanes.priorityByCategories(under!!, taskId, ::absolute)
+            else for (cellId in cellsByTask[taskId].orEmpty()) {
                 val cell = state.cells[cellId] ?: continue
-                val totalWeight = listWeightSum(cell.parentListId)
+                val totalWeight = listWeightSum(cell.parentListId, groupOf(cell))
                 if (totalWeight == 0.0) continue
                 val parent = parentTaskIdOfList(state, cell.parentListId) ?: continue
-                sum += absolute(parent) * (cellWeight(cell) / totalWeight)
+                val part = if (under == null) 1.0 else TaskLanes.partInTree(under, parent, groupOf(cell), ::absolute)
+                sum += absolute(parent) * (cellWeight(cell) / totalWeight) * part
             }
             visiting.remove(taskId)
             memo[taskId] = sum
@@ -1085,7 +1092,7 @@ object SchedulerDomain {
         // second 1.0 beside the tasks that divide that 1.0 up, so anything summing this map (the category
         // rules' solve, the tests that assert the leaves fill the tree) would count
         // the whole tree twice.
-        val byWeights = cellsByTask.keys.asSequence().filterNot(::isRootTask).associateWith { absolute(it) }
+        val byWeights = (if (under == null) cellsByTask.keys else cellsByTask.keys + under.reached).asSequence().filterNot(::isRootTask).associateWith { absolute(it) }
         // User rule 2026-11-19: the presence ratio target evolutions in force at [at] — the one place they are read.
         return if (!withEvolutions || state.presenceEvolutions.isEmpty()) byWeights else PresenceEvolutions.adjust(state, byWeights, at)
     }
@@ -1348,7 +1355,10 @@ object SchedulerDomain {
      * denormalized [Task.childTaskIds] is only updated for freshly-typed children (not for every way a
      * child can appear), so it can be stale. The [Task.childTaskIds] check is kept as a fast path.
      */
-    fun isLeafTask(state: SchedulerState, taskId: TaskId): Boolean {
+    fun isLeafTask(state: SchedulerState, taskId: TaskId): Boolean = isLeafInTree(state, taskId) && !TaskLanes.isGrouping(state, taskId)
+
+    /** [isLeafTask] by the task tree alone, the tasks it is a category of ([TaskLanes]) left aside. */
+    internal fun isLeafInTree(state: SchedulerState, taskId: TaskId): Boolean {
         val task = state.tasks[taskId] ?: return true
         if (task.childTaskIds.isNotEmpty()) return false
         val childListId = task.childListId ?: return true
@@ -1367,6 +1377,40 @@ object SchedulerDomain {
             return panel.chore || panel.isRestrictivePeriod || leaf.getOrPut(taskId) { isLeafTask(state, taskId) }
         }
         return if (panels.all(::hasBlock)) panels else panels.filter(::hasBlock)
+    }
+
+    /**
+     * `calendar requirements.md` § *Width sharing*: *"A task P present that is in the categories list of another task C present in equal or
+     * more percentage than P doesn't have a block on the calendar"* — where that is over `[fromMillis, toMillis]`, for a block of each task
+     * P at the percentage asked. [panels] and what was lived.
+     */
+    fun underItsCategorized(state: SchedulerState, panels: List<TaskPanel>, fromMillis: Long, toMillis: Long): (TaskId, Double) -> List<TaskTimeRange> {
+        if (!TaskLanes.any(state)) return { _, _ -> emptyList() }
+        val of = TaskLanes.categorizedIn(state)
+        val named = of.values.flatten().toHashSet()
+        val there = HashMap<TaskId, MutableList<Pair<TaskTimeRange, Double>>>()
+        for (p in panels) {
+            val id = p.taskId ?: continue
+            if (id !in named || p.chore || p.isRestrictivePeriod || p.endEpochMillis <= fromMillis || p.startEpochMillis >= toMillis) continue
+            there.getOrPut(id) { ArrayList() } += TaskTimeRange(p.startEpochMillis, p.endEpochMillis) to (p.presence ?: 1.0)
+        }
+        for (id in named) for (r in state.tasks[id]?.record.orEmpty()) {
+            if (r.endEpochMillis > fromMillis && r.startEpochMillis < toMillis) there.getOrPut(id) { ArrayList() } += r to 1.0
+        }
+        val known = HashMap<Pair<TaskId, Double>, List<TaskTimeRange>>()
+        return { task, presence ->
+            known.getOrPut(task to presence) {
+                mergeOccupied(of[task].orEmpty().flatMap { c -> there[c].orEmpty().filter { it.second >= presence - WidthShares.EPS }.map { it.first } })
+            }
+        }
+    }
+
+    /** [panels] without what [under] hides of them ([underItsCategorized]). */
+    fun withoutCategoriesUnder(panels: List<TaskPanel>, under: (TaskId, Double) -> List<TaskTimeRange>): List<TaskPanel> {
+        fun hiding(p: TaskPanel): List<TaskTimeRange> =
+            if (p.taskId == null || p.chore || p.isRestrictivePeriod) emptyList()
+            else under(p.taskId, p.presence ?: 1.0).filter { it.startEpochMillis < p.endEpochMillis && p.startEpochMillis < it.endEpochMillis }
+        return if (panels.all { hiding(it).isEmpty() }) panels else panels.flatMap { it.minus(hiding(it)) }
     }
 
     /**
@@ -1396,12 +1440,18 @@ object SchedulerDomain {
     fun schedulableLeaves(state: SchedulerState): List<TaskId> =
         state.tasks.keys.filter { isPlaceableTask(state, it) && state.tasks[it]?.title?.isNotBlank() == true }
 
+    /** Those of [schedulableLeaves] the plan lays one after another; the others are laid over them ([TaskLanes]). */
+    fun mainLeaves(state: SchedulerState): List<TaskId> {
+        val lanes = TaskLanes.of(state) ?: return schedulableLeaves(state)
+        return schedulableLeaves(state).filterNot(lanes::isOver)
+    }
+
     /**
      * Whether [taskId] is a task the scheduler can hand time to by where it lives: a cell of the tree holds it, or — with
      * no path at all — its set of tasks ([Task.fulfilment], user rule 2026-10-03) makes it worth time.
      */
     fun isInTreeOrFulfils(state: SchedulerState, taskId: TaskId): Boolean =
-        taskHasCells(state, taskId) || state.tasks[taskId]?.fulfilment?.isNotEmpty() == true
+        taskHasCells(state, taskId) || state.tasks[taskId]?.fulfilment?.isNotEmpty() == true || TaskLanes.isPlannedByCategories(state, taskId)
 
     // The §9 pick is the best-score continuation ([fillSchedule] / [ScheduleFill]); the §8 manual-add
     // pick is [manualAddTaskId]. The EDF-era helpers `edfPeriodMillis` / `nextTask` were deleted with that
@@ -2138,13 +2188,13 @@ object SchedulerDomain {
         tpMode: Int = DynamicPeriods.MODE_AT_SCREEN,
     ): Boolean {
         val end = nowMillis + FIRST_DEFINITIVE_MILLIS
-        val leaves = schedulableLeaves(state)
+        val leaves = mainLeaves(state)
         if (leaves.isEmpty()) return false
         val near = state.panels.filter { it.startEpochMillis < end && it.endEpochMillis > nowMillis }
         // A panel the previous rules DERIVED for a task that is no longer schedulable (the edit deleted the task the
         // line was on) covers nothing: any new set of rules drops it.
         val schedulable = leaves.toSet()
-        val work = near.filter { isWorkPanel(it) && !(it.auto && it.taskId !in schedulable) }.sortedBy { it.startEpochMillis }
+        val work = near.filter { isWorkPanel(it) && !isLaneRun(it) && !(it.auto && it.taskId !in schedulable) }.sortedBy { it.startEpochMillis }
         val edges = near.filter { it.isRestrictivePeriod }.flatMap { listOf(it.startEpochMillis, it.endEpochMillis) }
 
         val config = state.periodKindConfig
@@ -3267,7 +3317,7 @@ object SchedulerDomain {
             out.breaks = lived + on
             return out
         }
-        val settled = panels.filterNot { (isPlanRun(it) || it.screenBreak) && it.endEpochMillis > nowMillis }
+        val settled = panels.filterNot { (isScheduledRun(it) || it.screenBreak) && it.endEpochMillis > nowMillis }
         // (the same for every plan made at this instant: what a run would make them ask is weighed against it)
         val unplanned =
             if (!UserRules.placesPeriodsAfar(state)) null
@@ -3558,18 +3608,19 @@ object SchedulerDomain {
      */
     private fun plannedWithoutEyes(mode: Int): Boolean = ChipMode.restsEyes(mode) && !ChipMode.noTask(mode)
 
-    private class LeavesByScreen(val tasks: Any, val lists: Any, val cells: Any, val rules: Any, val onScreen: List<PlanTask>, val offScreen: List<PlanTask>)
+    private class LeavesByScreen(val tasks: Any, val lists: Any, val cells: Any, val rules: Any, val lanes: Any?, val onScreen: List<PlanTask>, val offScreen: List<PlanTask>)
 
     @kotlin.concurrent.Volatile
     private var leavesByScreen: LeavesByScreen? = null
 
     private fun leavesByScreen(state: SchedulerState): LeavesByScreen {
         val rules = UserRules.periodsOfTasks(state)
-        leavesByScreen?.let { if (it.tasks === state.tasks && it.lists === state.lists && it.cells === state.cells && it.rules === rules) return it }
+        val lanes = TaskLanes.of(state)
+        leavesByScreen?.let { if (it.tasks === state.tasks && it.lists === state.lists && it.cells === state.cells && it.rules === rules && it.lanes === lanes) return it }
         val (on, off) =
-            schedulableLeaves(state).map { withItsPeriods(PlanTask(it, 0.0, 0L, state.tasks[it]?.resilience.orEmpty()), state) }
+            mainLeaves(state).map { withItsPeriods(PlanTask(it, 0.0, 0L, state.tasks[it]?.resilience.orEmpty()), state) }
                 .partition { it.resilienceFor(PeriodKinds.NO_SCREEN) <= 0.0 }
-        return LeavesByScreen(state.tasks, state.lists, state.cells, rules, on, off).also { leavesByScreen = it }
+        return LeavesByScreen(state.tasks, state.lists, state.cells, rules, lanes, on, off).also { leavesByScreen = it }
     }
 
     /** The tasks the plan may lay that need the eyes, each with what it is resilient to (its priority left out). */
@@ -3681,7 +3732,7 @@ object SchedulerDomain {
     fun planMismatchAtLine(state: SchedulerState, nowMillis: Long, mode: Int, env: BreakEnvironment, timeZone: TimeZone): List<Any?>? {
         if (!state.automaticSchedule || ChipMode.noTask(mode)) return null
         // (a block of a task that has sub-tasks is not one of them running: [TreeConstraints])
-        val work = panelsWithABlock(state, state.panels).filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod }
+        val work = panelsWithABlock(state, state.panels).filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod && !isLaneRun(it) }
         val nextAuto = work.filter { it.auto && it.endEpochMillis > nowMillis }.minOfOrNull { it.startEpochMillis } ?: return null
         val atLine = work.firstOrNull { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }
         val breaksHere =
@@ -4530,7 +4581,7 @@ object SchedulerDomain {
      * is a REST (the README's "without any task") is a question about the tasks, not about the period.
      */
     fun planTasksOf(state: SchedulerState, nowMillis: Long): List<PlanTask> {
-        val leaves = schedulableLeaves(state)
+        val leaves = mainLeaves(state)
         if (leaves.isEmpty()) return emptyList()
         return ruleStateAt(state, leaves, nowMillis).map { it.copy(credits = emptyMap()) }
     }
@@ -5601,7 +5652,9 @@ object SchedulerDomain {
 
     /** The panel whose `[start, end)` contains [nowMillis] (the "task to do now"), or null. */
     fun panelAt(panels: List<TaskPanel>, nowMillis: Long): TaskPanel? =
-        panels.firstOrNull { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }
+        panels.firstOrNull { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis && !isLaneRun(it) }
+            // (what is laid over the plan is not the plan's answer, while it has one)
+            ?: panels.firstOrNull { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }
 
     /** The panel the line is in, if any. What the devices do changes it in no way (`default constraints and optimization goals.md`). */
     fun currentPanel(state: SchedulerState, nowMillis: Long): TaskPanel? = panelAt(state.panels, nowMillis)
@@ -5617,7 +5670,7 @@ object SchedulerDomain {
      * Under a block of a task that has sub-tasks it is the sub-task the plan runs there ([TreeConstraints]).
      */
     fun taskAtNowLine(state: SchedulerState, nowMillis: Long): TaskId? {
-        val here = state.panels.filter { isWorkPanel(it) && it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }
+        val here = state.panels.filter { isWorkPanel(it) && it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }.sortedBy(::isLaneRun)
         return (here.firstOrNull { p -> p.taskId?.let { isLeafTask(state, it) } == true } ?: here.firstOrNull())?.taskId
     }
 
@@ -6341,6 +6394,18 @@ object SchedulerDomain {
         noPast: Boolean = false,
     ): List<TaskPanel> {
         fillObserver?.invoke()
+        // What is laid over the plan ([TaskLanes]) is laid once the plan is made, which knows nothing of it.
+        val lanes = TaskLanes.of(state)?.takeIf { it.over.isNotEmpty() }
+        val whole = state
+        @Suppress("NAME_SHADOWING")
+        val state =
+            if (lanes == null && state.panels.none(::isLaneRun)) state
+            else state.copy(
+                panels = state.panels.filterNot { isLaneRun(it) },
+                // Asked to start a task laid over others: what it needs there starts under it.
+                forcedStart = state.forcedStart?.let { f -> if (lanes == null) f else lanes.standsFor(f.taskId, TaskLanes.MAIN)?.let { f.copy(taskId = it) } },
+                forcedSwitch = state.forcedSwitch?.takeIf { lanes?.isOver(it.taskId) != true },
+            )
         // Only the fill itself is measured: describing it is a diagnostic the two plan reductions ask for,
         // and folding its cost into `scheduler.fillSchedule` would misreport what a re-plan costs a user
         // (docs/PERFORMANCE.md — the section is how the re-plan cost is checked rather than assumed).
@@ -6389,7 +6454,14 @@ object SchedulerDomain {
                 }
             }
         // What the user's rules put on the line, read on the plan returned.
-        val panels = withRuleLaid(filled.panels, filled.read, nowMillis, horizonMillis)
+        val panels = withRuleLaid(filled.panels, filled.read, nowMillis, horizonMillis).let { main ->
+            // (what is under way of a task that is laid over nothing any more was lived all the same)
+            val lived = whole.panels.filter { p -> isLaneRun(p) && lanes?.over?.none { p.taskId in it.tasks } != false }.mapNotNull { livedOf(it, nowMillis) }
+            val laid = if (lanes == null) main else Perf.measure("scheduler.layOver") {
+                laidOver(whole, main, lanes, nowMillis, timeZone, horizonMillis, keepExistingUntilMillis, tpMode, frozenBreaks, noPast, again = adoptedPlacements != null, sameRules = sameRules)
+            }
+            if (lived.isEmpty()) laid else (laid + lived).sortedBy { it.startEpochMillis }
+        }
         for (tell in filled.told) tell()
         filled.toldOfSearch?.invoke()
         val ruleState = filled.ruleState
@@ -6403,6 +6475,159 @@ object SchedulerDomain {
             ),
         )
         return panels
+    }
+
+    /** One lane of [TaskLanes] for [fillScheduleUninstrumented] to lay: its tasks, the part of the time each is given, and where the fill starts. */
+    private class LaneFill(val tasks: List<TaskId>, val shares: Map<TaskId, Double>, val startMillis: Long)
+
+    /** Who has the time a lane leaves to nobody while it is laid: no task of the account's. */
+    private val NOBODY = TaskId("auto/over/nobody")
+
+    /** How far back a lane reads who was where, to give each task what it is owed. */
+    private const val LANE_LOOKBACK_MILLIS: Long = 14L * 24 * 60 * 60 * 1000
+
+    /** How many times a lane is laid again out of where the user's rules refuse what it did. */
+    private const val LANE_PASSES: Int = 6
+
+    /**
+     * [main], the plan made of [state], with what goes on at the same time laid over it (`docs/general/DAG.md`, [TaskLanes]): lane after
+     * lane, each by the instant schedule, where what it needs is and nothing else. A task that needs the eyes is laid where one of the plan's
+     * own that needs them is: the breaks are placed on the plan alone, and none of its rests is taken away.
+     */
+    private fun laidOver(
+        state: SchedulerState, main: List<TaskPanel>, lanes: TaskLanes.Lanes, nowMillis: Long, timeZone: TimeZone, horizonMillis: Long,
+        keepExistingUntilMillis: Long?, tpMode: Int, frozenBreaks: FrozenScreenBreaks?, noPast: Boolean, again: Boolean, sameRules: Boolean,
+    ): List<TaskPanel> {
+        if (!state.automaticSchedule) return main + state.panels.filter(::isLaneRun).filter { it.endEpochMillis <= nowMillis }
+        val from = nowMillis - LANE_LOOKBACK_MILLIS
+        val until = maxOf(horizonMillis, nowMillis) + REPEAT_SEARCH_MARGIN_MILLIS
+        val priorities = absoluteTaskPriorities(state, nowMillis)
+        val named = TreeConstraints.tasksInPeriods(state)
+        fun onScreen(id: TaskId): Boolean = (named[id] ?: state.tasks[id])?.onScreen ?: true
+        // Where each task is, the ones laid included; a run held at the line is not ahead of it.
+        val there = HashMap<TaskId, List<TaskTimeRange>>()
+        fun put(panels: List<TaskPanel>, ids: Collection<TaskId>) {
+            val blocks = panels.filter { !it.chore && !it.isRestrictivePeriod && it.endEpochMillis > from && it.startEpochMillis < until }.groupBy { it.taskId }
+            for (id in ids) {
+                there[id] = mergeOccupied(
+                    state.tasks[id]?.record.orEmpty().filter { it.endEpochMillis > from } + blocks[id].orEmpty().flatMap { p ->
+                        val span = listOf(TaskTimeRange(p.startEpochMillis, p.endEpochMillis))
+                        if (p.heldAtLine.isEmpty()) span
+                        else subtractRegions(span, mergeOccupied(p.heldAtLine.map { TaskTimeRange(maxOf(it.startEpochMillis, nowMillis), it.endEpochMillis) }.filter { it.endEpochMillis > it.startEpochMillis }))
+                    },
+                )
+            }
+        }
+        put(main, state.tasks.keys.filter { lanes.laneOf(it) == TaskLanes.MAIN })
+        fun together(ids: Collection<TaskId>) = mergeOccupied(ids.flatMap { there[it].orEmpty() })
+        val eyes = together(there.keys.filter(::onScreen))
+        val runs = main.filter { isPlanRun(it) && it.endEpochMillis > nowMillis }
+        val start = if (keepExistingUntilMillis == null) nowMillis
+        else maxOf(nowMillis, main.filter { isPlanRun(it) && it.startEpochMillis < keepExistingUntilMillis }.maxOfOrNull { minOf(it.endEpochMillis, keepExistingUntilMillis) } ?: nowMillis)
+        val laid = ArrayList<TaskPanel>()
+        val taken = state.panels.mapTo(HashSet()) { it.id }
+        var counter = 0
+        fun nextId(): String { while ("$LANE_ID_PREFIX$counter" in taken) counter++; return "$LANE_ID_PREFIX${counter++}" }
+        for (lane in lanes.over) {
+            val shares = lanes.sharesIn(lane, priorities)
+            val rest = 1.0 - shares.values.sum()
+            val withNobody = rest > 1e-3
+            val nobody = if (withNobody) setOf(NOBODY) else emptySet()
+            // Where each of its tasks may be.
+            val may = lane.tasks.associateWith { t ->
+                var where = listOf(TaskTimeRange(from, until))
+                for (need in lanes.needs[t].orEmpty()) where = intersectRegions(where, there[need].orEmpty())
+                if (lane.under.isNotEmpty() && lanes.needs[t].isNullOrEmpty()) where = intersectRegions(where, together(lane.under))
+                if (onScreen(t)) intersectRegions(where, eyes) else where
+            }
+            val refusals = ArrayList<RestrictivePeriod>()
+            val everyone = lane.tasks.toSet() + nobody
+            refusals += RestrictivePeriod(from - SCHEDULE_PAST_LOOKBACK_CAP_MILLIS, from, PeriodKinds.NO_TASKS, without = everyone)
+            val edges = (may.values.asSequence().flatten().flatMap { sequenceOf(it.startEpochMillis, it.endEpochMillis) } + sequenceOf(from, until)).distinct().sorted().toList()
+            val at = HashMap<TaskId, Int>()
+            for ((a, b) in edges.zipWithNext()) {
+                val here = lane.tasks.filterTo(LinkedHashSet()) { t ->
+                    val ranges = may.getValue(t)
+                    var i = at[t] ?: 0
+                    while (i < ranges.size && ranges[i].endEpochMillis <= a) i++
+                    at[t] = i
+                    i < ranges.size && ranges[i].startEpochMillis <= a
+                }
+                if (here.size == lane.tasks.size) continue
+                val without = if (here.isEmpty()) everyone else lane.tasks.toSet() - here
+                val last = refusals.last()
+                if (last.endMillis == a && last.without == without) refusals[refusals.size - 1] = last.copy(endMillis = b)
+                else refusals += RestrictivePeriod(a, b, PeriodKinds.NO_TASKS, without = without)
+            }
+            val own = state.panels.filter { isLaneRun(it) && it.taskId in shares }
+            // The user's blocks of the plan's other tasks are where they are: no obstacle to this lane.
+            val laneState = state.copy(
+                panels = state.panels.filterNot { isScheduledRun(it) || it.screenBreak } + own.map { it.copy(presence = null) },
+                screenBreaks = emptyList(),
+                scheduleCycle = null,
+                plannedIdle = emptyList(),
+                forcedStart = state.forcedStart?.let { f -> lanes.standsFor(f.taskId, lane.id)?.let { f.copy(taskId = it) } },
+                forcedSwitch = state.forcedSwitch?.takeIf { it.taskId in shares },
+                tasks = if (!withNobody) state.tasks
+                else state.tasks + (NOBODY to Task(NOBODY, "nobody", minimumMinutes = lane.tasks.minOf { state.tasks[it]?.minimumMinutes ?: 1 }, resilience = state.tasks[lane.tasks.first()]?.resilience.orEmpty())),
+            )
+            val fill = LaneFill(lane.tasks + nobody, shares + nobody.associateWith { rest }, start)
+            val ruled = state.userRules.isNotBlank()
+            // (each is there whole, whatever is there with it)
+            val beside = if (ruled) (runs + laid.filter { it.endEpochMillis > nowMillis }).map { it.copy(presence = 1.0) } else emptyList()
+            var held = emptyList<RestrictivePeriod>()
+            fun lay(): List<TaskPanel> =
+                fillScheduleUninstrumented(
+                    laneState, nowMillis, timeZone, horizonMillis, keepExistingUntilMillis, tpMode,
+                    adoptedPlacements = if (again) placements(own.filter { it.endEpochMillis > nowMillis }).takeIf { it.isNotEmpty() } else null,
+                    instant = true, sameRules = sameRules, frozenBreaks = frozenBreaks, noPast = noPast,
+                    userRulesPlanned = beside, userRulesLaid = beside.mapTo(HashSet()) { it.id }, userRulesHeld = refusals + held, lane = fill,
+                ).filter { isScheduledRun(it) && it.taskId in shares }
+            var over = lay()
+            // *"The rules hold all at once"*: where what the user's rules ask because of the lane refuses it, or what is under it, it leaves.
+            if (ruled) for (pass in 1..LANE_PASSES) {
+                val against = refusedWith(state, laneState, beside, over, nowMillis, timeZone, horizonMillis, tpMode, frozenBreaks)
+                val out = over.filter { p -> p.endEpochMillis > nowMillis && against.any { it.startEpochMillis < p.endEpochMillis && p.startEpochMillis < it.endEpochMillis } }
+                if (out.isEmpty()) break
+                held = held + out.map { RestrictivePeriod(maxOf(it.startEpochMillis, nowMillis), it.endEpochMillis, PeriodKinds.noTaskKind(it.taskId!!)) }
+                over = if (pass < LANE_PASSES) lay() else over.mapNotNull { p -> if (p in out) livedOf(p, nowMillis) else p }
+            }
+            over = over.map { p ->
+                p.copy(
+                    id = if (p.id.startsWith(LANE_ID_PREFIX)) p.id else nextId(), alternativeTaskId = null, alternativeSpans = emptyList(), heldAtLine = emptyList(),
+                    // (it is there whole, and so is what it is over)
+                    presence = 1.0,
+                )
+            }
+            laid += over
+            put(main + laid, lane.tasks)
+        }
+        return (main + laid).sortedBy { it.startEpochMillis }
+    }
+
+    /** Where the user's rules, read on the plan ([beside]) with [over] on it, refuse a run of [over]. */
+    private fun refusedWith(
+        state: SchedulerState, laneState: SchedulerState, beside: List<TaskPanel>, over: List<TaskPanel>, nowMillis: Long, timeZone: TimeZone,
+        horizonMillis: Long, tpMode: Int, frozenBreaks: FrozenScreenBreaks?,
+    ): List<TaskTimeRange> {
+        // (named apart from those of [beside]: the fill that laid them numbers its own from 0 too)
+        val runs = over.filter { it.endEpochMillis > nowMillis }.mapIndexed { i, p -> p.copy(id = "${LANE_ID_PREFIX}read/$i", presence = 1.0) }
+        val until = runs.maxOfOrNull { it.endEpochMillis } ?: return emptyList()
+        var read: UserRules.Outputs? = null
+        fillScheduleUninstrumented(
+            laneState.copy(panels = laneState.panels.filterNot(::isScheduledRun)), nowMillis, timeZone, horizonMillis, null, tpMode,
+            frozenBreaks = frozenBreaks, userRulesPlanned = beside + runs, userRulesLaid = beside.mapTo(HashSet()) { it.id }, userRulesSink = { asks, _ -> read = asks; true },
+        )
+        val asks = read?.periods.orEmpty().ifEmpty { return emptyList() }
+        val asking = asks + TreeConstraints.refusalsUnder(state, asks) + companionPeriods(asks, state.periodKindConfig)
+        val out = ArrayList<TaskTimeRange>()
+        for (run in runs) {
+            val task = withItsPeriods(PlanTask(run.taskId!!, 1.0, 0L, state.tasks[run.taskId]?.resilience.orEmpty()), state)
+            for (w in ScheduleFill.windowsFor(asking, listOf(task), maxOf(run.startEpochMillis, nowMillis), run.endEpochMillis)) {
+                if (!w.allows(task.id)) out += TaskTimeRange(w.startMillis, w.endMillis ?: until)
+            }
+        }
+        return mergeOccupied(out)
     }
 
     /**
@@ -6543,7 +6768,7 @@ object SchedulerDomain {
             decided += seg.trimmedBy(next?.straddlers().orEmpty()).mapNotNull { p ->
                 when {
                     p.startEpochMillis >= from -> p
-                    isPlanRun(p) && p.endEpochMillis > from -> p.copy(startEpochMillis = from)
+                    isScheduledRun(p) && p.endEpochMillis > from -> p.copy(startEpochMillis = from)
                     else -> null
                 }
             }
@@ -6562,7 +6787,7 @@ object SchedulerDomain {
                 when {
                     !isInstantDecision(it) || isRuleLaid(it) -> null
                     it.startEpochMillis >= from && it.startEpochMillis < until -> it
-                    isPlanRun(it) && it.startEpochMillis < from && it.endEpochMillis > from -> it.copy(startEpochMillis = from)
+                    isScheduledRun(it) && it.startEpochMillis < from && it.endEpochMillis > from -> it.copy(startEpochMillis = from)
                     else -> null
                 }
             }
@@ -6582,7 +6807,7 @@ object SchedulerDomain {
             return own().mapNotNull { p ->
                 when {
                     p.endEpochMillis <= cut -> p
-                    isPlanRun(p) && p.startEpochMillis < cut -> p.copy(endEpochMillis = cut)
+                    isScheduledRun(p) && p.startEpochMillis < cut -> p.copy(endEpochMillis = cut)
                     else -> null
                 }
             }
@@ -6626,7 +6851,7 @@ object SchedulerDomain {
         if (t >= 0) t / INSTANT_CHUNK_MILLIS else -((-t + INSTANT_CHUNK_MILLIS - 1) / INSTANT_CHUNK_MILLIS)
 
     /** What an instant plan DECIDED (a run, a break it walked to, what the rules put there) rather than what the state states (shown once). */
-    internal fun isInstantDecision(panel: TaskPanel): Boolean = isPlanRun(panel) || panel.screenBreak || isRuleLaid(panel)
+    internal fun isInstantDecision(panel: TaskPanel): Boolean = isScheduledRun(panel) || panel.screenBreak || isRuleLaid(panel)
 
     /** The grid the instant plan past [instantAttachedEndMillis] is planned in ([instantDisplayPlan]). */
     const val INSTANT_CHUNK_MILLIS: Long = 7L * 24 * 60 * 60 * 1000
@@ -6642,7 +6867,16 @@ object SchedulerDomain {
      * The one reading of "the plan's own runs" for everything that hands a plan on: the plan a re-plan replaces
      * (a seed), the rules a device publishes to its peers, and the plan the line leaves at a mode flip.
      */
-    fun isPlanRun(panel: TaskPanel): Boolean =
+    fun isPlanRun(panel: TaskPanel): Boolean = isScheduledRun(panel) && !panel.id.startsWith(LANE_ID_PREFIX)
+
+    /** Id prefix of a run laid over the plan's own ([TaskLanes]). */
+    const val LANE_ID_PREFIX: String = "auto/over/"
+
+    /** A run laid over the plan's own ([TaskLanes]): laid again with the plan, wherever that is, so no plan is handed on with it. */
+    fun isLaneRun(panel: TaskPanel): Boolean = panel.id.startsWith(LANE_ID_PREFIX) && isScheduledRun(panel)
+
+    /** Every run the scheduler placed, the plan's own ([isPlanRun]) and those laid over it ([isLaneRun]). */
+    fun isScheduledRun(panel: TaskPanel): Boolean =
         panel.auto && !panel.pinned && !panel.chore && panel.taskId != null && !panel.isRestrictivePeriod
 
     /** Id prefix of a run that is only who is in a 20s break ([InTheBreaks]), and no run of the plan's own. */
@@ -6737,7 +6971,7 @@ object SchedulerDomain {
      */
     fun planInForceRun(state: SchedulerState, nowMillis: Long, tpMode: Int): org.example.project.scheduler.state.SchedulerRunEntry? {
         val script = state.script.takeUnless { it.isInitial } ?: return null
-        val planned = state.panels.filter { it.auto && !it.chore }
+        val planned = state.panels.filter { it.auto && !it.chore && !isLaneRun(it) }
         if (planned.isEmpty()) return null
         return org.example.project.scheduler.state.SchedulerRunEntry(
             timeMillis = script.plannedFromMillis,
@@ -6780,7 +7014,7 @@ object SchedulerDomain {
                 .filter { (it.auto && !it.chore && it.taskId != null) || it.screenBreak }
                 .sortedWith(compareBy({ it.startEpochMillis }, { it.endEpochMillis }))
                 .toList()
-        val runs = instructions.filter { !it.screenBreak }
+        val (over, runs) = instructions.filter { !it.screenBreak }.partition(::isLaneRun)
         val breaks = instructions.filter { it.screenBreak }
         val onBreak = breaks.any { it.startEpochMillis <= nowMillis }
         val lineMode = if (tpMode == DynamicPeriods.MODE_AT_SCREEN && onBreak) DynamicPeriods.MODE_ON_BREAK else tpMode
@@ -6841,6 +7075,7 @@ object SchedulerDomain {
                     else "    else run ${nameOf(alternative)} on [now-line; now-line + $alternativeLength], then the scheduler runs again"
                 if (run.lineBound) lines += "    where a break ahead of the now-line keeps this run out, it runs only if the now-line comes there with no break at it"
             }
+            for (p in over) if (p.startEpochMillis <= from && from < p.endEpochMillis) lines += "    and with it, run ${p.taskId?.let(::nameOf)}"
             pieces += lines.joinToString("\n")
         }
         return listOf(head) + pieces + if (overflow > 0) listOf("… $overflow more rules") else emptyList()
@@ -7256,6 +7491,8 @@ object SchedulerDomain {
         frozen: FrozenScreenBreaks? = null,
         livedUntilMillis: Long = nowMillis,
         works: (TaskId) -> Boolean = { true },
+        /** The runs already laid, by their ids ([UserRules.Item.laid]). */
+        laid: Set<String> = emptySet(),
     ): List<UserRules.Item> {
         val from = nowMillis - USER_RULES_LOOKBACK_MILLIS
         val lived =
@@ -7275,7 +7512,7 @@ object SchedulerDomain {
         for (panel in blocks) {
             val task = state.tasks[panel.taskId] ?: continue
             fun item(start: Long, end: Long, presence: Double) =
-                UserRules.Item(task.title, start, end, usersEdit = isUsersEdit(panel), presence = presence, taskId = task.id)
+                UserRules.Item(task.title, start, end, usersEdit = isUsersEdit(panel), presence = presence, taskId = task.id, laid = panel.id in laid)
             val shared = shares[panel.id]
             if (shared == null) out += item(panel.startEpochMillis, panel.endEpochMillis, panel.presence ?: 1.0)
             else for (s in shared) out += item(s.span.startEpochMillis, s.span.endEpochMillis, s.percentage)
@@ -7400,6 +7637,10 @@ object SchedulerDomain {
         leftEmpty: List<TaskTimeRange> = emptyList(),
         /** Only how far each total of time can go ([quantityMost]): handed here, and the fill searches nothing. */
         quantityMostSink: ((List<Pair<PlanQuantity, Long>>) -> Unit)? = null,
+        /** Those of [userRulesPlanned] this fill lays over, whatever it makes. */
+        userRulesLaid: Set<String> = emptySet(),
+        /** The lane laid over the plan already made ([laidOver]); null: the plan itself. */
+        lane: LaneFill? = null,
     ): List<TaskPanel> {
         val horizon = maxOf(horizonMillis, nowMillis)
         // `docs/scheduler/scheduler requirements.md`: the pre-placed tasks and restrictive periods can be in infinite patterns.
@@ -7502,8 +7743,12 @@ object SchedulerDomain {
         // User rule 2026-11-16: the rule state at `now` — each weight and minimum given as a formula read at the line.
         // User 2026-12-09 (replacing 2026-12-05's "ignored"): an incoherent goal is read at its version before, the others as they are
         // ([FormulaCoherence.read], where the goals are read) — every task is scheduled.
-        val leaves = schedulableLeaves(state)
-        val priorities = absoluteTaskPriorities(state, nowMillis)
+        val lanes = TaskLanes.of(state)
+        val leaves = lane?.tasks ?: mainLeaves(state)
+        val priorities = lane?.shares ?: absoluteTaskPriorities(state, nowMillis)
+        // Whether a block of [taskId] is in the way of what this fill lays: not where it is in a lane of its own.
+        val laneHere = lane?.tasks?.first()?.let { lanes?.laneOf(it) } ?: TaskLanes.MAIN
+        fun inTheWay(taskId: TaskId?): Boolean = lanes == null || taskId == null || lanes.laneOf(taskId).let { it == null || it == laneHere }
         val keptIds = kept.mapTo(HashSet()) { it.id }
         val working = state.copy(panels = kept)
 
@@ -7612,7 +7857,7 @@ object SchedulerDomain {
         val userRuleOutputs =
             if (state.userRules.isBlank()) UserRules.Outputs()
             else {
-                val line = userRulesItems(state, kept + userRulesPlanned.filterNot { it.screenBreak }, periodOwn + ownOf(withRuns), nowMillis, searchEnd, frozenBreaks)
+                val line = userRulesItems(state, kept + userRulesPlanned.filterNot { it.screenBreak }, periodOwn + ownOf(withRuns), nowMillis, searchEnd, frozenBreaks, laid = userRulesLaid)
                 UserRules.outputs(
                     state, line, nowMillis, searchEnd, tpMode, pulledBack,
                     unplanned = breakEnv.unplanned?.let { userRulesItems(state, emptyList(), it, nowMillis, searchEnd) },
@@ -7647,7 +7892,12 @@ object SchedulerDomain {
                     placedParents.mapNotNull { p ->
                         val leaves = TreeConstraints.leavesUnder(state, p.taskId ?: return@mapNotNull null)
                         RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.ONLY_TASKS, p.title, only = OnlyTasks(leaves))
-                    }
+                    } +
+                    // A block of a task of another lane asks here for what it needs.
+                    (if (lanes == null) emptyList() else kept.mapNotNull { p ->
+                        if (!isSchedulerFixed(p) || p.chore || p.isRestrictivePeriod || inTheWay(p.taskId)) return@mapNotNull null
+                        lanes.standsFor(p.taskId!!, laneHere)?.let { RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.ONLY_TASKS, p.title, only = OnlyTasks(setOf(it))) }
+                    })
                 ).filter { it.kind.isNotEmpty() && it.endMillis > it.startMillis }
         val standingRestrictions = restricting(periodOwn + userRuleOutputs.periods + userRulesHeld + restsKept + askedByMode)
 
@@ -7661,7 +7911,7 @@ object SchedulerDomain {
                     it.endEpochMillis > nowMillis && it.startEpochMillis < keepExistingUntilMillis &&
                     it.startEpochMillis <= horizon && !it.isRestrictivePeriod
             }
-        val startMillis = maxOf(nowMillis, keptHead.maxOfOrNull { it.endEpochMillis } ?: nowMillis).coerceAtMost(horizon)
+        val startMillis = maxOf(nowMillis, lane?.startMillis ?: nowMillis, keptHead.maxOfOrNull { it.endEpochMillis } ?: nowMillis).coerceAtMost(horizon)
         // *"the timeline is infinite
         // forward and backward"*. How far back is not a wall-time constant — it is four of the longest task window
         // `Theta`, measured on the schedulable clock, so a task rare enough to need a month of it gets one
@@ -7679,10 +7929,10 @@ object SchedulerDomain {
         val parentIds = placedParents.mapTo(HashSet()) { it.id }
         val pinnedBlocks =
             kept.asSequence()
-                .filter { isSchedulerFixed(it) && !it.chore && !it.isRestrictivePeriod && it.id !in parentIds }
+                .filter { isSchedulerFixed(it) && !it.chore && !it.isRestrictivePeriod && it.id !in parentIds && inTheWay(it.taskId) }
                 .filter { it.endEpochMillis > scoreFrom && it.startEpochMillis < searchEnd }
                 .map { PlanBlock(it.taskId, it.startEpochMillis, it.endEpochMillis) }
-                .plus(userRuleOutputs.blocks.asSequence())
+                .plus(userRuleOutputs.blocks.asSequence().filter { inTheWay(it.taskId) })
                 .filter { it.endMillis > it.startMillis }
                 .sortedBy { it.startMillis }
                 .toList()
@@ -7751,7 +8001,7 @@ object SchedulerDomain {
         // --- the rule state: `R(now)` and, where a formula moves it over this fill, the timeline the fill walks
         // (every stretch is placed under the rule state
         // in force THERE; user rule 2026-11-16, the formulas of the instant).
-        val timeline = if (ruleStateChangesWithin(state, nowMillis, searchEnd)) FormulaTimeline(state, ordered, ::goingWithItsPeriods) else null
+        val timeline = if (lane == null && ruleStateChangesWithin(state, nowMillis, searchEnd)) FormulaTimeline(state, ordered, ::goingWithItsPeriods) else null
         val ruleState = timeline?.at(startMillis) ?: planTasks.map(::goingWithItsPeriods)
 
         // `docs/scheduler_score.md` § *Degradation*: the plan this re-plan replaces competes with the search, re-scored
@@ -7792,7 +8042,7 @@ object SchedulerDomain {
                     // `goals: MinimumTimes ≫ PresenceRatios` and its like: criterion 2's tier.
                     minimumTierOffset = UserGoals.minimumTierOffset(state),
                     // User 2026-12-09: the totals of time of the user's rules, kept by the search itself.
-                    quantities = TimeTotals.quantitiesOf(working, nowMillis),
+                    quantities = TimeTotals.quantitiesOf(working, nowMillis).let { all -> if (lanes == null) all else all.filter { q -> q.members.any { it in orderedIds } } },
                     instant = instant,
                     sameRules = sameRules,
                     leftEmpty = leftEmpty,
@@ -7891,7 +8141,7 @@ object SchedulerDomain {
                 // as the plan's own runs. The fill counted them as pre-placed (it plans around them) but a pre-placed
                 // block of the USER's is a panel already, and these were none: a rule laying a task was never drawn.
                 userRuleOutputs.blocks.mapNotNull { b ->
-                    val id = b.taskId ?: return@mapNotNull null
+                    val id = b.taskId?.takeIf(::inTheWay) ?: return@mapNotNull null
                     val a = maxOf(b.startMillis, startMillis)
                     if (b.endMillis <= a) return@mapNotNull null
                     TaskPanel(
@@ -8011,6 +8261,12 @@ object SchedulerDomain {
         if (state.minimumTimeWeight != DEFAULT_MINIMUM_TIME_WEIGHT) result = 31 * result + state.minimumTimeWeight.hashCode()
         // The user's rules: another set is another plan (an account without any hashes as it always did).
         if (state.userRules.isNotBlank()) result = 31 * result + state.userRules.hashCode()
+        // The tasks that are categories, their sub-lists and the priorities relative to them ([TaskLanes]).
+        if (TaskLanes.any(state)) {
+            for (c in state.elementCategories.sortedBy { it.id }) result = 31 * result + (c.parent + ">" + c.child).hashCode()
+            for (m in state.categorySubLists.sortedBy { it.element }) result = 31 * result + (m.element + ">" + m.list).hashCode()
+            for (p in state.categoryPriorities.sortedBy { it.id }) result = 31 * result + p.id.hashCode() + p.share.hashCode()
+        }
         return result
     }
 
@@ -8047,7 +8303,7 @@ object SchedulerDomain {
         if (local.script.isInitial || local.script.signature != schedulingSignature(state)) {
             val carried = state.script.carrying(local.script, local.script.chipMillis)
             val lived =
-                local.panels.filter { (isRuleLaid(it) || isPlanRun(it)) && (it.taskId == null || it.taskId in state.tasks) && it.id !in received }.mapNotNull { livedOf(it, nowMillis) }
+                local.panels.filter { (isRuleLaid(it) || isScheduledRun(it)) && (it.taskId == null || it.taskId in state.tasks) && it.id !in received }.mapNotNull { livedOf(it, nowMillis) }
             return if (lived.isEmpty() && carried === state.script) state else state.copy(panels = state.panels + lived, script = carried)
         }
         return state.copy(
@@ -8442,7 +8698,7 @@ object SchedulerDomain {
         val cell = state.cells[cellId] ?: return 0.0
         val list = state.lists[cell.parentListId] ?: return 0.0
         val absW = columnAbsoluteWeights(list.weightColumns)
-        val populated = list.cellIds.filter { isPopulatedCell(state, it) }
+        val populated = TaskLanes.sameGroup(state, cellId, list.cellIds.filter { isPopulatedCell(state, it) })
         var w = 0.0
         for (c in absW.indices) {
             val colSum = populated.sumOf { state.cells[it]!!.priorityWeights.getOrElse(c) { defaultWeightAt(c) } }

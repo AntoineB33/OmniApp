@@ -78,7 +78,7 @@ object ModesOverBlocks {
         val around =
             PanelRepeats.expand(state, from, until, timeZone, SchedulerDomain.statedPanels(state))
                 .filter { it.startEpochMillis < until && from < it.endEpochMillis && !it.screenBreak && it.id !in byMode.mapTo(HashSet()) { b -> b.id } }
-                .filterNot { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > atMillis || SchedulerDomain.isRuleLaid(it) && it.endEpochMillis > atMillis }
+                .filterNot { SchedulerDomain.isScheduledRun(it) && it.endEpochMillis > atMillis || SchedulerDomain.isRuleLaid(it) && it.endEpochMillis > atMillis }
         val order = TimelineLevels.Order(state.panels, state.hiddenPanels)
         val rest = (there - byMode.toSet()).sortedByDescending { order.newest(it) }
         val ids = rest.mapTo(HashSet()) { it.id }
@@ -136,7 +136,7 @@ object ModesOverBlocks {
         }
         // (what was planned in its place, as if it were gone, is not ahead of the chip either: it comes with it)
         return SchedulerDomain.atLine(shown, periods, nowMillis, state.tasks, state.periodKindConfig).flatMap { p ->
-            if (!SchedulerDomain.isPlanRun(p)) listOf(p)
+            if (!SchedulerDomain.isScheduledRun(p)) listOf(p)
             else SchedulerDomain.subtractRegions(listOf(TaskTimeRange(p.startEpochMillis, p.endEpochMillis)), taken).mapIndexed { i, r ->
                 if (r.startEpochMillis == p.startEpochMillis && r.endEpochMillis == p.endEpochMillis) p
                 else p.copy(id = if (i == 0) p.id else "${p.id}$AHEAD_SUFFIX$i", startEpochMillis = r.startEpochMillis, endEpochMillis = r.endEpochMillis)

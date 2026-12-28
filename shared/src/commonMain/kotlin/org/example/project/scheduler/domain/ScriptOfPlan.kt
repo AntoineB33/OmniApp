@@ -240,7 +240,7 @@ object ScriptOfPlan {
             header += "Positions are seconds after ${at(origin)} ($timeZone); the script places up to ${seconds(script.untilMillis)} (${at(script.untilMillis)})."
             header += "An interval (a, b] holds the positions after a up to b. The mode at the chip then: ${ChipMode.label(script.mode)}."
             val tasks = state.panels.asSequence()
-                .filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > nowMillis }
+                .filter { SchedulerDomain.isScheduledRun(it) && it.endEpochMillis > nowMillis }
                 .map { kindOfTask(it.taskId!!.value) to (state.tasks[it.taskId]?.title ?: it.title) }
                 .distinct().sortedBy { it.first }.toList()
             header += "Kinds: Break20s, Break5 and Break15 are the three screen breaks, BeforeBed is \"1h before bed\", UserAction is \"user action\";" +

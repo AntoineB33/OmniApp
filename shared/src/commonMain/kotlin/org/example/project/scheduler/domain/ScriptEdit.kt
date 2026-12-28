@@ -277,7 +277,7 @@ object ScriptEdit {
         nowMillis: Long,
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
     ): String? {
-        fun standing(task: TaskId) = panels.filter { it.taskId == task && SchedulerDomain.isPlanRun(it) && it.endEpochMillis > nowMillis }
+        fun standing(task: TaskId) = panels.filter { it.taskId == task && SchedulerDomain.isScheduledRun(it) && it.endEpochMillis > nowMillis }
             .flatMap { SchedulerDomain.subtractRegions(listOf(TaskTimeRange(it.startEpochMillis, it.endEpochMillis)), it.heldAtLine) }
         fun at(millis: Long) = ScriptInWords.instantText(millis, nowMillis, timeZone)
         fun over(r: TaskTimeRange) = "(${at(r.startEpochMillis)}, ${at(r.endEpochMillis)}]"
