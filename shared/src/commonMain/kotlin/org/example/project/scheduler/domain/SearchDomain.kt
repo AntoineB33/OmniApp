@@ -5562,6 +5562,8 @@ object SearchDomain {
          * names its "Tree name" edits. Empty: in no tree.
          */
         val treeRoots: Set<TaskId> = emptySet(),
+        /** The node of the category tree this row is, where the task is a category there ([nodeKeyOf]). */
+        val node: String? = null,
     ) : Result {
         override val kind: Kind get() = Kind.Task
         override val name: String get() = title
@@ -5687,7 +5689,7 @@ object SearchDomain {
     ) : Result
 
     /** What a [NavigationTree] knows [row] by: a category stands at several nodes, each holding other rows; any other row is its element. */
-    fun nodeKeyOf(row: Result): String = (row as? ItemResult)?.node ?: keyOf(row)
+    fun nodeKeyOf(row: Result): String = (row as? ItemResult)?.node ?: (row as? TaskResult)?.node ?: keyOf(row)
 
     /**
      * User rule 2026-11-04: **a row's detail as drawn**: a workplace setup still being applied says "running", as a timer
@@ -7827,6 +7829,10 @@ object SearchDomain {
          * with**, of any type, both ways ([Associations]) — md elements included, which "Notes" edits too.
          */
         ElementAssociations(null, "Associated with"),
+        /** `docs/general/window_row.md` § *Elements*: **the element's list of categories**, any elements — a task of a task included ([ElementCategories]). */
+        ElementAllCategories(null, "In the categories"),
+        /** `docs/general/DAG.md`: **the category sub-list the element is in**: the others it stands with in the category tree, and only them. */
+        ElementSubList(null, "Category sub-list"),
         /**
          * User rule 2026-11-26 (*"each element has in the action section the behavior of when [it] is clicked, when it is
          * double-clicked etc…"*): **what each press does on a row of the added elements' kinds, in each context**
@@ -8360,6 +8366,8 @@ object SearchDomain {
             // A "New …" row's, as it follows its default ([ElementDefaults]).
             AddedAction.ElementAssociations -> keyOf(row).let { k -> if (ElementDefaults.isCreationKey(k)) ElementDefaults.associationsOf(state, k) else Associations.of(state, k) }
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row))
+            AddedAction.ElementAllCategories -> ElementCategories.of(state, keyOf(row)).toSet()
+            AddedAction.ElementSubList -> ElementCategories.besides(state, keyOf(row)).toSet()
             // A command with nothing to read: the same for every element it is offered for.
             AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
             AddedAction.WorkplaceApply, AddedAction.MdAskClaude -> Unit
@@ -8481,7 +8489,7 @@ object SearchDomain {
      * notes. Their pairs gather every element of the account ([CONTEXT_KINDS]), never a kind's, and have no "no state" pair:
      * every element holds one.
      */
-    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations) }
+    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList) }
 
     /**
      * User rule 2026-11-27 (*"I want the app to easily get the user any info they want"*, the example *"for any row, the user
@@ -8504,6 +8512,8 @@ object SearchDomain {
         return when (action) {
             AddedAction.ElementParents -> names(ElementTree.parentsOf(state, keyOf(row)))
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row)).label
+            AddedAction.ElementAllCategories -> names(ElementCategories.of(state, keyOf(row)))
+            AddedAction.ElementSubList -> names(ElementCategories.besides(state, keyOf(row)))
             AddedAction.ElementAssociations -> names(keyOf(row).let { k -> if (ElementDefaults.isCreationKey(k)) ElementDefaults.associationsOf(state, k) else Associations.of(state, k) })
             AddedAction.ElementMd -> MdDomain.associatedWith(state, keyOf(row)).takeIf { it.isNotEmpty() }
                 ?.joinToString(", ") { md -> md.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: md.id }
@@ -8830,6 +8840,13 @@ object SearchDomain {
                 val with = Associations.of(state, keyOf(from))
                 to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetAssociated(keyOf(t), (with - keyOf(t)).toList()))) }
             }
+            // Its categories, given to each target; and each target put in its sub-list.
+            AddedAction.ElementAllCategories -> {
+                val of = ElementCategories.of(state, keyOf(from))
+                to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetElementCategories(keyOf(t), of - keyOf(t)))) }
+            }
+            AddedAction.ElementSubList ->
+                one(AddedCommand.Raw(SchedulerIntent.SetCategorySubList(listOf(keyOf(from)), ElementCategories.besides(state, keyOf(from)) + keyOf(from) + to.map(::keyOf))))
             // Its display mode, given to each target.
             AddedAction.ElementDisplayMode ->
                 one(AddedCommand.Raw(SchedulerIntent.SetDisplayModes(to.map(::keyOf), ElementDisplayModes.modeOf(state, keyOf(from)))))
@@ -9105,7 +9122,7 @@ object SearchDomain {
 
     /** The added elements' parents and categories: nothing a list without an element offers ([actionsFor]). */
     val ELEMENT_CATEGORY_ACTIONS: Set<AddedAction> = setOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory)
-    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations)
+    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList)
 
     /**
      * User rule 2026-11-12: **the Search window "Add a parent" opens**, *"with the search configuration of only tasks"*: the
@@ -9834,7 +9851,7 @@ object SearchDomain {
             ),
             ActionCategory(
                 "filed", "Categories, parents & notes",
-                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations),
+                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList),
             ),
         )
     }
@@ -9872,7 +9889,7 @@ object SearchDomain {
         ActionCategory(
             "task-tree", "Sub-tasks & place in the tree",
             listOf(
-                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.TaskAddUnder,
+                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.TaskAddUnder,
                 AddedAction.TaskTreeName, AddedAction.TaskCollapseSubtrees, AddedAction.TaskAddDefaultSubtree,
                 AddedAction.TaskDefaultSubtree,
             ),
@@ -10245,6 +10262,8 @@ object SearchDomain {
             AddedAction.ElementMd -> "md markdown text notes note add associate dissociate"
             AddedAction.ElementDisplayMode -> "display mode check box checkbox tick row drawn"
             AddedAction.ElementAssociations -> "associated with associate dissociate link linked related relation"
+            AddedAction.ElementAllCategories -> "categories category add remove task element dag tree"
+            AddedAction.ElementSubList -> "category sub-list siblings group dag tree"
             AddedAction.MdText -> "md markdown text notes edit"
             AddedAction.MdAssociated -> "associated with elements dissociate"
             AddedAction.MdAskClaude -> "claude code ask questions ai graph links children folder files terminal open obsidian"
@@ -11300,37 +11319,72 @@ object SearchDomain {
         val rowsOf = HashMap<String, List<Result>>()
         elements.forEach { rowsOf[keyOf(it)] = emptyList() }
         if (flat) return NavigationTree(rows, rowsOf)
-        val titles = state.categories.associate { ElementTree.categoryKey(it.id) to it.title }
         val categoriesOf = ElementTree.categoriesAbove(state)
         // (a category is not in itself, were two put in each other)
         val carried = elements.associate { row -> keyOf(row).let { it to categoriesOf(it) - it } }
+        val asCategory = carried.values.flatMapTo(LinkedHashSet()) { it }
+        val titles = categoryTitlesOf(state, asCategory + state.categories.map { ElementTree.categoryKey(it.id) })
         val used = carried.filterKeys { it !in titles }.values.flatMapTo(HashSet()) { it }
         // Listed categories: the ones no other element is in are elements, the deepest saying which of the others are nodes.
         val alone = elements.map(::keyOf).filter { it in titles }.sortedByDescending { carried.getValue(it).size }
             .filterTo(HashSet()) { key -> (key !in used).also { if (it) used += carried.getValue(key) } }
-        elements = elements.filter { row -> keyOf(row).let { it !in titles || (it in alone && it !in used) } }
         val byKey = elements.associateBy(::keyOf)
-        val nodes = CategoryDag.of(elements.associate { row -> keyOf(row).let { it to carried.getValue(it) } }, titles, order, CategoryDag.workFor(state.planQ()))
+        elements = elements.filter { row -> keyOf(row).let { it !in titles || (it in alone && it !in used) } }
+        val subLists = ElementCategories.subListIndex(state)
+        val laid = elements.mapTo(LinkedHashSet(), ::keyOf)
+        fun laidOut() = CategoryLayout.of(byKey.keys.filter { it in laid }, categoriesOf, subLists, titles, order, CategoryDag.workFor(state.planQ()))
+        var layout = laidOut()
+        // A listed category that is no node (what is in it stands with its sub-list, under what they share) is an element, the
+        // deepest first: another may be a node once those are laid.
+        while (subLists.isNotEmpty()) {
+            val drawn = layout.drawn()
+            val missing = byKey.keys.filter { it !in drawn }
+            if (!laid.addAll(missing.filter { key -> missing.none { it != key && key in carried.getValue(it) } })) break
+            layout = laidOut()
+        }
+        val nodes = layout.nodes
         val under = Array(nodes.size) { ArrayList<Int>() }
         nodes.forEachIndexed { i, node -> node.parents.forEach { under[it] += i } }
-        val held = arrayOfNulls<Set<String>>(nodes.size)
-        for (i in nodes.indices.reversed()) held[i] = under[i].flatMapTo(nodes[i].files.toHashSet()) { held[it]!! }
-        fun idOf(i: Int) = "CategoryNode/" + nodes[i].path.sorted().joinToString(",")
+        // What a node holds, at any depth (two categories may each be in the other: read once each).
+        val held = Array(nodes.size) { start ->
+            val seen = hashSetOf(start)
+            val from = arrayListOf(start)
+            val out = HashSet<String>()
+            while (from.isNotEmpty()) from.removeAt(from.size - 1).let { i -> out += nodes[i].elements; under[i].forEach { if (seen.add(it)) from += it } }
+            out.size
+        }
+        val categoryRows = resolve(state, asCategory.filter { ElementTree.kindOf(it) != Kind.Category }, { emptyMap() }).associateBy(::keyOf)
+        val place = byKey.keys.withIndex().associate { it.value to it.index }
+        fun nameOf(i: Int): String = nodes[i].category?.let(titles::getValue)
+            ?: (nodes[i].elements.sortedBy { place[it] ?: Int.MAX_VALUE }.map { byKey.getValue(it).name } + under[i].mapNotNull { nodes[it].category }.map(titles::getValue)).joinToString(", ")
         fun rowOf(i: Int, parent: Int?): Result {
             val node = nodes[i]
-            val also = node.parents.filter { it != parent }.map { titles.getValue(nodes[it].category) }.distinct()
-            return ItemResult(
-                Kind.Category, node.category.substringAfter('/'), titles.getValue(node.category),
-                held[i]!!.size.toString() + if (also.isEmpty()) "" else also.joinToString(prefix = " · also in "), node = idOf(i),
-            )
+            val also = node.parents.filter { it != parent }.mapNotNull { nodes[it].category }.map(titles::getValue).distinct()
+            val detail = held[i].toString() + if (also.isEmpty()) "" else also.joinToString(prefix = " · also in ")
+            val key = node.category ?: return ItemResult(Kind.Type, node.id, nameOf(i), detail, node = node.id)
+            return when (val row = byKey[key]?.takeIf { it.kind != Kind.Category } ?: categoryRows[key]) {
+                is TaskResult -> row.copy(node = node.id)
+                is ItemResult -> row.copy(node = node.id)
+                else -> ItemResult(Kind.Category, key.substringAfter('/'), titles.getValue(key), detail, node = node.id)
+            }
         }
-        fun byTitle(of: List<Int>) = of.sortedBy { titles.getValue(nodes[it].category).lowercase() }
-        val place = elements.withIndex().associate { keyOf(it.value) to it.index }
+        fun byTitle(of: List<Int>) = of.sortedBy { nameOf(it).lowercase() }
         nodes.forEachIndexed { i, node ->
-            rowsOf[idOf(i)] = byTitle(under[i]).map { rowOf(it, i) } + node.files.sortedBy(place::getValue).map(byKey::getValue)
+            rowsOf[node.id] = byTitle(under[i]).map { rowOf(it, i) } + node.elements.sortedBy(place::getValue).map(byKey::getValue)
         }
-        val roots = byTitle(nodes.indices.filter { nodes[it].parents.isEmpty() }).map { rowOf(it, null) }
-        return NavigationTree(creations + roots + elements.filter { carried.getValue(keyOf(it)).isEmpty() }, rowsOf)
+        val top = nodes.indices.filter { nodes[it].parents.isEmpty() }
+        val roots = byTitle(top).map { rowOf(it, null) }
+        // A row the configuration keeps is never dropped: one no node reaches (categories in each other's sub-lists) stands at the root.
+        val drawn = layout.drawn()
+        val loose = layout.loose.toHashSet()
+        return NavigationTree(creations + roots + byKey.filterKeys { it in loose || it !in drawn }.values, rowsOf)
+    }
+
+    /** What the elements [keys] are named as categories: a category object by its title, any other element by its row's name. */
+    fun categoryTitlesOf(state: SchedulerState, keys: Collection<String>): Map<String, String> {
+        val objects = state.categories.associate { ElementTree.categoryKey(it.id) to it.title }
+        val others = resolve(state, keys.filter { it !in objects }.distinct(), { emptyMap() }).associate { keyOf(it) to it.name }
+        return keys.mapNotNull { key -> (objects[key] ?: others[key])?.let { key to it } }.toMap()
     }
 
     /**

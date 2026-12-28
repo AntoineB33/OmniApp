@@ -460,37 +460,41 @@ object MdDomain {
             for (to in links(md.text).mapNotNull(resolver::idOf).distinct()) linkedFrom.getOrPut(to, ::ArrayList).add(md.id)
         }
 
-        val titles = state.categories.associate { ElementTree.categoryKey(it.id) to it.title }
         val categoriesOf = ElementTree.categoriesAbove(state)
-        val nodes = CategoryDag.of(state.mdElements.associate { it.id to categoriesOf(keyOf(it.id)) }, titles, work = CategoryDag.workFor(state.planQ()))
+        val titles = SearchDomain.categoryTitlesOf(state, state.mdElements.flatMapTo(LinkedHashSet()) { categoriesOf(keyOf(it.id)) })
+        // With the sub-lists the user made (`docs/general/DAG.md`): in one, its siblings are the others of it, and only them.
+        val nodes = CategoryLayout.of(
+            state.mdElements.map { keyOf(it.id) }, categoriesOf, ElementCategories.subListIndex(state), titles, work = CategoryDag.workFor(state.planQ()),
+        ).nodes
         val associated = HashMap<String, MutableList<String>>()
         fun pair(a: String, b: String) { associated.getOrPut(a, ::ArrayList).add(b); associated.getOrPut(b, ::ArrayList).add(a) }
         for (md in state.mdElements) for (key in md.of) idOf(key)?.takeIf { it != md.id }?.let { pair(md.id, it) }
         for (p in state.associations) { val a = idOf(p.a) ?: continue; idOf(p.b)?.takeIf { it != a }?.let { pair(a, it) } }
-        val nodeOf = HashMap<String, Int>()
+        val nodeOf = HashMap<String, MutableList<Int>>()
         val nodesBelow = Array(nodes.size) { ArrayList<Int>() }
         for ((i, node) in nodes.withIndex()) {
-            node.files.forEach { nodeOf[it] = i }
+            node.elements.forEach { key -> idOf(key)?.let { nodeOf.getOrPut(it, ::ArrayList).add(i) } }
             node.parents.forEach { nodesBelow[it].add(i) }
         }
-        fun filesOf(of: List<Int>) = of.flatMap { nodes[it].files }.inOrder()
+        fun filesOf(of: List<Int>) = of.flatMap { nodes[it].elements }.mapNotNull(::idOf).inOrder()
         val byNode = nodes.withIndex().associate { (i, node) ->
-            i to Triple(filesOf(node.parents.flatMap { nodesBelow[it] } + i), filesOf(nodesBelow[i]), filesOf(node.parents))
+            val beside = if (node.subList != null) listOf(i) else node.parents.flatMap { nodesBelow[it] }.filter { nodes[it].subList == null } + i
+            i to Triple(filesOf(beside), filesOf(nodesBelow[i]), filesOf(node.parents))
         }
 
         return state.mdElements.associate { md ->
-            val node = nodeOf[md.id]
-            val (beside, under, over) = node?.let(byNode::getValue) ?: Triple(emptyList(), emptyList(), emptyList())
+            val at = nodeOf[md.id].orEmpty()
+            val around = at.map(byNode::getValue)
             md.id to Related(
-                categories = node?.let { nodes[it].path.map(titles::getValue) }.orEmpty(),
+                categories = at.flatMap { nodes[it].path }.distinct().map(titles::getValue),
                 linkedFrom = linkedFrom[md.id].orEmpty(),
                 associated = associated[md.id].orEmpty().inOrder(),
                 siblings = parents[keyOf(md.id)].orEmpty().flatMap { below[it].orEmpty() }.mapNotNull(::idOf).filter { it != md.id }.inOrder(),
                 children = children.getValue(md.id),
                 parents = up[md.id].orEmpty().inOrder(),
-                categorySiblings = beside.filter { it != md.id },
-                categoryChildren = under,
-                categoryParents = over,
+                categorySiblings = around.flatMap { it.first }.filter { it != md.id }.inOrder(),
+                categoryChildren = around.flatMap { it.second }.inOrder(),
+                categoryParents = around.flatMap { it.third }.inOrder(),
             )
         }
     }

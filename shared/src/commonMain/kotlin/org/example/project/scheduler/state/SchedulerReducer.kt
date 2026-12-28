@@ -1028,6 +1028,22 @@ object SchedulerReducer {
                 val mark = org.example.project.scheduler.domain.ElementDefaults.heldId(intent.element, org.example.project.scheduler.domain.SearchDomain.AddedAction.ElementAssociations)
                 if (!org.example.project.scheduler.domain.ElementDefaults.isCreationKey(intent.element) || mark in s.heldValues) s else s.copy(heldValues = s.heldValues + mark)
             }
+            is SchedulerIntent.SetElementCategories -> {
+                val categories = org.example.project.scheduler.domain.ElementCategories
+                val now = categories.of(state, intent.element).toSet()
+                val wanted = intent.keys.toSet()
+                val changed = (now - wanted) + (wanted - now)
+                val objects = state.categories.mapTo(HashSet()) { org.example.project.scheduler.domain.ElementTree.categoryKey(it.id) }
+                // A category object is carried as it always was; any other element is a row.
+                val carried = changed.filter { it in objects }.fold(state) { s, category ->
+                    org.example.project.scheduler.domain.ElementTree.parentIntents(s, listOf(intent.element), category, on = category in wanted).fold(s) { acc, i -> reduce(acc, i) }
+                }
+                settingsUnit(carried, "Categories") { s ->
+                    changed.filter { it !in objects }.fold(s) { acc, c -> categories.with(acc, intent.element, c, on = c in wanted) }
+                }
+            }
+            is SchedulerIntent.SetCategorySubList ->
+                settingsUnit(state, "Category sub-list") { org.example.project.scheduler.domain.ElementCategories.withSubList(it, intent.anchors, intent.members) }
             is SchedulerIntent.SetDisplayModes -> {
                 val next = org.example.project.scheduler.domain.ElementDisplayModes.withMode(state.displayModes, intent.elements, intent.mode)
                 if (next == state.displayModes) state else state.copy(displayModes = next)

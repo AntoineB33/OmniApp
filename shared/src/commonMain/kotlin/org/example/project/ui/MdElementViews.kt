@@ -579,3 +579,41 @@ internal fun AssociationsField(
         }
     }, "$rowId/associated")
 }
+
+/** `docs/general/window_row.md` § *Elements*: the added elements' list of categories, any elements ([org.example.project.scheduler.domain.ElementCategories]). */
+@androidx.compose.runtime.Composable
+internal fun CategoriesField(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val keys = added.map(SearchDomain::keyOf)
+    val shared = keys.map { org.example.project.scheduler.domain.ElementCategories.of(state, it).toSet() }.distinct().singleOrNull()
+    ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
+        for (key in keys) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetElementCategories(key, chosen - key)))
+    }, "$rowId/categories")
+}
+
+/**
+ * `docs/general/DAG.md`: the category sub-list of the added elements: the elements selector holds all of it, the added ones
+ * included, so taking one out of it is taking its chip out. One already in another sub-list is refused, and named.
+ */
+@androidx.compose.runtime.Composable
+internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val categories = org.example.project.scheduler.domain.ElementCategories
+    val keys = added.map(SearchDomain::keyOf)
+    val index = categories.subListIndex(state)
+    val list = keys.firstNotNullOfOrNull { index[it] }
+    val members = state.categorySubLists.filter { list != null && it.list == list }.map { it.element }
+    var refused by androidx.compose.runtime.remember(keys, state.categorySubLists) { androidx.compose.runtime.mutableStateOf(emptyList<String>()) }
+    fun set(wanted: List<String>) {
+        refused = categories.refused(state, keys, wanted)
+        if (refused.isEmpty()) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetCategorySubList(keys, wanted)))
+    }
+    androidx.compose.foundation.layout.Column {
+        ElementSelectorField(state, null, members, { chosen -> set(if (members.isEmpty()) (keys + chosen).distinct() else chosen) }, "$rowId/sub-list")
+        if (keys.size > 1 && keys.any { it !in members }) {
+            FrameButton("put the " + keys.size + " added elements in one sub-list") { set((members + keys).distinct()) }
+        }
+        if (refused.isNotEmpty()) {
+            val names = SearchDomain.resolve(state, refused, { emptyMap() }).joinToString(", ") { it.name }
+            androidx.compose.material3.Text("Already in another category sub-list: " + names, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+        }
+    }
+}

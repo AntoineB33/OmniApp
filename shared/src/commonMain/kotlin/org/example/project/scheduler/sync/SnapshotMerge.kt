@@ -191,6 +191,9 @@ object SnapshotMerge {
                 displayModes = mergeKeyedList(base.displayModes, local.displayModes, remote.displayModes, { it.element }, { k -> n("displayModes")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // Row by row: each pair, added or taken out on either side.
                 associations = mergeKeyedList(base.associations, local.associations, remote.associations, { it.id }, { k -> n("associations")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                elementCategories = mergeKeyedList(base.elementCategories, local.elementCategories, remote.elementCategories, { it.id }, { k -> n("elementCategories")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                // By element: put in two sub-lists on two devices, it is in one.
+                categorySubLists = mergeKeyedList(base.categorySubLists, local.categorySubLists, remote.categorySubLists, { it.element }, { k -> n("categorySubLists")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 defaultLevels = mergeKeyedList(base.defaultLevels, local.defaultLevels, remote.defaultLevels, { it.id }, { k -> n("defaultLevels")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 heldValues = mergeKeyedList(base.heldValues, local.heldValues, remote.heldValues, { it }, { k -> n("heldValues")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 chronos = chronos.map(org.example.project.scheduler.domain.ChronoDomain::healed),

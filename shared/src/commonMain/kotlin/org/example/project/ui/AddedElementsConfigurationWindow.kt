@@ -1894,6 +1894,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.ElementMd -> MdElementsEditor(state, added, run)
         SearchDomain.AddedAction.ElementDisplayMode -> DisplayModeChips(state, added, run)
         SearchDomain.AddedAction.ElementAssociations -> AssociationsField(state, added, run, rowId)
+        SearchDomain.AddedAction.ElementAllCategories -> CategoriesField(state, added, run, rowId)
+        SearchDomain.AddedAction.ElementSubList -> SubListField(state, added, run, rowId)
         SearchDomain.AddedAction.MdText -> MdTextEditor(state, added, run)
         SearchDomain.AddedAction.MdAssociated -> MdAssociatedEditor(state, added, run)
         SearchDomain.AddedAction.MdAskClaude -> MdAskClaudeButton(state, added)

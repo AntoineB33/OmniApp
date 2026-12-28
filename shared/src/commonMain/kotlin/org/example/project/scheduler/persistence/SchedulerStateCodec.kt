@@ -684,6 +684,8 @@ object SchedulerStateCodec {
             deviceWindows = deviceWindows.map { it.toPersisted() },
             displayModes = displayModes.map { PersistedDisplayMode(it.element, it.mode.name) },
             associations = associations.map { PersistedAssociation(it.a, it.b) },
+            elementCategories = elementCategories.map { it.toPersisted() },
+            categorySubLists = categorySubLists.map { PersistedSubListMember(it.element, it.list) },
             heldValues = heldValues.sorted(),
             defaultLevels = defaultLevels.map { d ->
                 PersistedDefaultLevel(
@@ -1487,6 +1489,11 @@ object SchedulerStateCodec {
             associations = org.example.project.scheduler.domain.Associations.healed(
                 associations.map { org.example.project.scheduler.domain.ElementAssociation(it.a, it.b) },
             ),
+            // New 2026-12-28: a payload written before has neither.
+            elementCategories = org.example.project.scheduler.domain.ElementCategories.healedCategories(elementCategories.map { it.toElementLink() }),
+            categorySubLists = org.example.project.scheduler.domain.ElementCategories.healedSubLists(
+                categorySubLists.map { org.example.project.scheduler.domain.CategorySubListMember(it.element, it.list) },
+            ),
             // New 2026-12-16: a payload written before has none; a mode this build does not know reads as a plain row.
             displayModes = org.example.project.scheduler.domain.ElementDisplayModes.healed(
                 displayModes.mapNotNull { p ->
@@ -2039,6 +2046,8 @@ private data class PersistedState(
     val displayModes: List<PersistedDisplayMode> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
     val associations: List<PersistedAssociation> = emptyList(),
+    val elementCategories: List<PersistedElementLink> = emptyList(),
+    val categorySubLists: List<PersistedSubListMember> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
     val defaultLevels: List<PersistedDefaultLevel> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
@@ -2650,6 +2659,10 @@ private data class PersistedCategoryTime(val id: String = "", val atMillis: Long
 /** User 2026-12-16: two elements associated ([org.example.project.scheduler.domain.ElementAssociation]). */
 @Serializable
 private data class PersistedAssociation(val a: String = "", val b: String = "")
+
+/** `docs/general/DAG.md`: the sub-list an element is in ([org.example.project.scheduler.domain.CategorySubListMember]). */
+@Serializable
+private data class PersistedSubListMember(val element: String = "", val list: String = "")
 
 /** User 2026-12-16: a default configuration past the first ([org.example.project.scheduler.domain.DefaultLevel]). */
 @Serializable
@@ -3959,6 +3972,8 @@ internal object SettingEntries {
                 put(pair("mark", key.taskId.value, key.relativeTo.value), "${mark.kept},${mark.retargeted},${mark.hidden}")
             }
             for (link in s.taskLinks) put("link|" + link.taskId.value, link.linkedTo.value)
+            for (c in s.elementCategories) put("elementCategory|" + c.id, c.parent + "\n" + c.child + "\n" + c.rank)
+            for (m in s.categorySubLists) put("subList|" + m.element, m.list)
         }
 
     /** [s] with the entry [key] set to [value] — null removes a pin, a mark, a link, a mode's switches, or clears a sleeping instant. */
@@ -3991,6 +4006,17 @@ internal object SettingEntries {
                 val task = TaskId(parts[1])
                 val others = s.taskLinks.filterNot { it.taskId == task }
                 s.copy(taskLinks = if (value == null) others else others + org.example.project.scheduler.model.TaskLink(task, TaskId(value)))
+            }
+            "elementCategory" -> {
+                val id = key.substringAfter('|')
+                val others = s.elementCategories.filterNot { it.id == id }
+                val row = value?.split('\n')?.takeIf { it.size == 3 }
+                s.copy(elementCategories = if (row == null) others else others + org.example.project.scheduler.domain.ElementLink(id, row[0], row[1], row[2].toDoubleOrNull() ?: 0.0))
+            }
+            "subList" -> {
+                val element = key.substringAfter('|')
+                val others = s.categorySubLists.filterNot { it.element == element }
+                s.copy(categorySubLists = if (value == null) others else others + org.example.project.scheduler.domain.CategorySubListMember(element, value))
             }
             "sleepingUntilMillis" -> s.copy(sleepingUntilMillis = value?.toLong())
             "sleepingSinceMillis" -> s.copy(sleepingSinceMillis = value?.toLong())

@@ -340,7 +340,9 @@ object ElementTree {
      * those the user put these under. One the account no longer holds is none. What a [CategoryDag] is made of.
      */
     fun categoriesAbove(state: SchedulerState): (String) -> Set<String> {
+        // An element that is a category of another is one too, while the account holds it (`docs/general/DAG.md`).
         val held = state.categories.mapTo(HashSet()) { categoryKey(it.id) }
+        held += SearchDomain.resolve(state, state.elementCategories.map { it.parent }.distinct(), { emptyMap() }).map(SearchDomain::keyOf)
         val direct = HashMap<String, MutableList<String>>()
         fun add(child: String, parent: String) {
             if (parent in held) direct.getOrPut(child, ::ArrayList).add(parent)
@@ -348,6 +350,7 @@ object ElementTree {
         for (task in state.tasks.values) task.categoryIds.forEach { add(SearchDomain.taskKey(task.id), categoryKey(it)) }
         for (panel in state.panels) panel.categoryIds.forEach { add(blockKey(panel.id), categoryKey(it)) }
         for (link in state.elementLinks) add(link.child, link.parent)
+        for (link in state.elementCategories) add(link.child, link.parent)
         return { key ->
             val all = LinkedHashSet<String>()
             val from = arrayListOf(key)

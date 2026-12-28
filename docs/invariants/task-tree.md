@@ -2373,6 +2373,14 @@ suggestions before it was ever entered.
   Typed into, every row flat. It is a `NavigationTree` like "Tree to navigate", over which it wins, and is left out of the
   same lists. A category stands at several nodes, so a node's rows are found by `nodeKeyOf`, never by the row's key. On in
   the Life context button's window (every md element, `LIFE_CONTEXT`).
+- **CATEGORY SUB-LISTS SHAPE THAT TREE** (user 2026-12-28, `docs/general/DAG.md`; `CategoryLayout`, `ElementCategories`,
+  `CategorySubListTest`). `CategoryLayout` is the one layout, read by "Tree by categories" and by the notes' lists
+  (`MdDomain.relations`); with no sub-list it is `CategoryDag`'s, node for node. A sub-list is laid as one element, whose categories
+  are those ALL its members have, in a node of its own: its category's row once more where something else is under it, a node
+  naming its members where no category is left. A category that is in a sub-list has that place alone, so what is of two such
+  categories is under both. A category only some members have is not said by the tree. A row the configuration keeps is never
+  dropped. A category here is any element (`ElementCategories.of`), a task of a task included: never its parent nor child.
+  **Agent readings**, for the user to overrule: a sub-list of one is none; an element in another sub-list is refused, not moved.
 - **THE ▾'S TREE IS A SEARCH CONFIGURATION, AND NO NODE OF IT IS LONG** (user rule 2026-11-27: *"set to on (and add if
   didn't exist) search configurations for some contexts, so that in some contexts the elements are organized in an
   intuitive tree structure … Make sure there are not lots of elements in one node"*; `Config.navigationTree`,

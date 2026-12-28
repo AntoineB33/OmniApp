@@ -961,6 +961,12 @@ sealed interface SchedulerIntent {
     /** User 2026-12-16: [elements] (keys) drawn in [mode] in every list ([org.example.project.scheduler.domain.ElementDisplayModes]). */
     data class SetDisplayModes(val elements: List<String>, val mode: org.example.project.scheduler.domain.DisplayMode?) : SchedulerIntent
 
+    /** `docs/general/DAG.md`: the categories of [element] are exactly [keys], any elements ([org.example.project.scheduler.domain.ElementCategories]). */
+    data class SetElementCategories(val element: String, val keys: List<String>) : SchedulerIntent
+
+    /** `docs/general/DAG.md`: the category sub-list [anchors] are in (a new one, in none) is [members]; refused where one is in another. */
+    data class SetCategorySubList(val anchors: List<String>, val members: List<String>) : SchedulerIntent
+
     /** User 2026-12-16: [element] associated with exactly [keys] ([org.example.project.scheduler.domain.Associations.withAssociated]). */
     data class SetAssociated(val element: String, val keys: List<String>) : SchedulerIntent
 

@@ -8,6 +8,19 @@ Newest first within each section.
 
 ---
 
+### The category tree: any element as a category, and category sub-lists — 2026-12-28
+
+The user's new `docs/general/DAG.md`.
+- **Any element can be a category of any other**, a task of a task included ("In the categories", in any element's actions): it is
+  neither its parent nor its child, so the task tree does not move. Only the account's category objects could be one.
+- **A category sub-list** ("Category sub-list"): its elements are siblings in "Tree by categories", and only them; an element is in
+  one at most. Where something else is under the same category, that category is drawn once more. What is of two categories that are
+  each in a sub-list is under both. The lists written in the notes' files say the same siblings.
+- **Not done: what `DAG.md`'s example asks of the schedule.** The plan lays one task at a time, so D is never planned during A;
+  priorities and default constraints still come from the task tree alone.
+- Two synced lists, `elementCategories` and `categorySubLists`: rows like the others, no migration, no Supabase deploy. The client
+  apps need a rebuild; one not rebuilt draws the tree without them.
+
 ### False prompts in the Claude Code logs — 2026-12-28
 
 - **The context summary, the side-sessions note and "continue from where you left off" were listed as prompts**, and each cut its

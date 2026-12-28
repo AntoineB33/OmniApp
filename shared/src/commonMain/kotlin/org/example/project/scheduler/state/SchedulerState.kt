@@ -1019,6 +1019,13 @@ data class SchedulerState(
      */
     val associations: List<org.example.project.scheduler.domain.ElementAssociation> = emptyList(),
     /**
+     * `docs/general/DAG.md`: **the elements that are a category of another without being a category object** (the task A of
+     * the task F); read and written through [org.example.project.scheduler.domain.ElementCategories] alone. Synced one row each.
+     */
+    val elementCategories: List<org.example.project.scheduler.domain.ElementLink> = emptyList(),
+    /** `docs/general/DAG.md`: **the category sub-list each element is in**, through [org.example.project.scheduler.domain.ElementCategories] too. Synced one row each. */
+    val categorySubLists: List<org.example.project.scheduler.domain.CategorySubListMember> = emptyList(),
+    /**
      * User 2026-12-16: **the default configurations past the first** — level n ≥ 2 of a kind's, what level n − 1 goes back
      * to; a level with no row follows its default ([org.example.project.scheduler.domain.DefaultLevels]). Synced one row each.
      */

@@ -1015,9 +1015,9 @@ fun SearchWindow(
     val layable = !arranging && treeList == null && options == null && actionRows == null && addedList == null && picker == null && menuList == null
     val categoriesCarried =
         if (!config.categoryTree || !layable) null
-        else remember(listed, state.tasks, state.panels, state.elementLinks, state.categories) {
+        else remember(listed, state.tasks, state.panels, state.elementLinks, state.categories, state.elementCategories, state.categorySubLists) {
             val of = ElementTree.categoriesAbove(state)
-            state.categories.map { it.id to it.title } to listed.map { of(resultKey(it)) }
+            listOf(state.categories.map { it.id to it.title }, listed.map { of(resultKey(it)) }, state.categorySubLists)
         }
     val navigation: SearchDomain.NavigationTree? =
         remember(listed, config.navigationTree, config.categoryTree, config.categoryOrder, state.planResources, query, config.extraQueries, arranging, categoriesCarried) {
