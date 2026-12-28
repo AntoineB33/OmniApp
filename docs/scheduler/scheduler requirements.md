@@ -42,7 +42,7 @@ The rules must be deterministic, giving the same result if the input, the progra
 - Otherwise, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0.
 
   For this tie-breaker, $ε_n$ can be used as a positive number so small it must be insignificant, but not too small for it to be computable. It can vary between $n$ with context around so it stays insignificant. If the context around is a set of position 0.5, 0.8, 1, 1.2, then maybe the epsilon for right after 1 could be 0.01. The project chooses one definition of "insignificant" to keep determinism.
-  Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + $ε_1$, and C at (0, 1 + $ε_1$)U(1 + $ε_1$, 2].
+  Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + $ε_1$, and C at (0, 1 + $ε_1$)U(1 + $ε_1$, 2]
 
   If the solver hits a chain of consecutive ε-steps so large it actually becomes significant, switch to $δ_n$ instead as a small value that is significant.
 
@@ -92,7 +92,7 @@ Edits from the user win over what is on the line. Mode rules win over user edits
 "A → B 100% or C 100%"
 A and B at [1, 2]
 user edit: remove B at 1.5
-Now A at [1, 2], B at [1, 1.5)U(1.5, 2] and C at 1.5.
+Now A at [1, 2], B at [1, 1.5)U(1.5, 2] and C at 1.5
 
 
 The line is computed from all the user's edits, kept in the order they were made, minus those the user decided to permanently delete.
