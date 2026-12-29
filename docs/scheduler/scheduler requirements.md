@@ -51,7 +51,8 @@ The rules must be deterministic, giving the same result if the input, the progra
 
 If an interval that stretches to +infinity must be placed at -infinity and vice versa, then it is placed on the whole line.
 
-A set of rules that is impossible to satisfy is refused. If the rules imply to put something at infinity, it is considered possible.
+A set of rules that the program knows is impossible to satisfy is refused.
+If the rules imply to put something at infinity, it is considered possible.
 Some possible sets of rules are refused too, with an error message explaining the user where it goes wrong.
 
 The state of the line can be modified only by the user, the mode rules, the "generated script", the memory limit managers and the syncing between devices.
@@ -74,20 +75,19 @@ The reason for this is that the goal is to get a good idea of what could be the 
 
 A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min. If the program gets interrupted, this pace can be adjusted. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
 
-When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The default set of rules must abide by those two paces.
-The two schedulers must be ultra optimized for the default scheduler rules.
+When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The default set of rules must abide by those two paces. If the big scheduler still can't satisfy the pace, then the calendar shows an error.
+The two schedulers must be ultra optimized for the default scheduler rules. The open/closed interval bounds and 0D points are allowed because they are useful in some context (recorded user action on a device that cuts a screen break in a 0D point, a screen break placed as (now, now+5min] in "high eye-strain when screen on" mode, etc...). That means the user can theoretically do anything with those rules, but the ones we already know can be useful must be included in what the schedulers are ultra-optimized to solve correctly.
 
-
-# anticipating changes
+# Anticipating changes
 Why a program to generate a script instead of the schedule directly? Because it allows the schedule to smoothly adapt to quasi-continuous changes that can probably happen.
 Examples:
-- the user adds a block of task A, the generated script may react by triggering a new run of both schedulers. The result is a generated script that could give instructions parameterized by the position of the block of task A if the user drags it with the mouse. As a result, if the user drags this block, instead of launching both schedulers in a rafal, reacting to every new position of task A, it already knows what is the best schedule as the block moves.
+- the user adds a block of task A, the generated script may react by triggering a new run of both schedulers. The result is a generated script that could give instructions parameterized by the position of the block of task A if the user drags it with the mouse. As a result, if the user drags this block, instead of launching both schedulers repeatedly very fast, reacting to every new position of task A, it already knows what is the best schedule as the block moves.
 - if the user starts dragging the bound of a block, the generated script launches both schedulers to get the perfect or very good schedule depending on the position of the bound around its current one.
 Of course, it must not be an excuse to increase the cpu usage for little gain. This is only an option when q is high and the resources are high too, or when the parameterized schedule is actually easy to get.
 
 The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator be more performant with a low q.
 
-# user edits
+# User edits
 Edits from the user win over what is on the line. Mode rules win over user edits. The fewest older elements are changed (under a reasonable computation limit). If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that something is wrong with the rules. The project defines what "reasonable" is, to keep determinism. For example:
 "A → B 100% or C 100%"
 A and B at [1, 2]
