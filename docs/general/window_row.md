@@ -44,7 +44,9 @@ A button/input field/right-click can summon a window. When a caller opens a pop-
 The hover bubble does it but only once when appearing, then it keeps the same position and size relative to the mouse position.
 When a caller supplies its text as the pop-up's search query, the search bar remains editable and edits to it update that text.
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
-The caller defines the search configuration of the window it summons and other attributes. The user can change it.
+The caller defines the search configuration of the window it summons and other attributes. The user can change it in the action section of the row that has the caller.
+
+**Example:** When the expansion arrow of a row shows the children in a pop-up instead of under the row in the same window, then the caller uses the current DAG to know what row to show. That means that the search configuration of the pop-up has in "Currently on" a row that says it is the children of the element according to the current DAG.
 
 # Sections
 When a window is one of the two other sections of a window, the section defines its search configuration. For example, in the default search configuration of a window A that is the added elements list section of the window W, we can find the filter for only the rows the user added from W, and a search bar row at the top.
