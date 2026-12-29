@@ -2,7 +2,7 @@ By default, every row, with some exceptions like the search bar row, have an exp
 
 Every element in the DAG must have all the elements in its "category" list to be in its ascendants.
 
-Each time a change can alter what would be the minimum-node DAG, a program tries to find the configuration for the minimum-node DAG that is possible with relative priority while keeping a lightweight app. The user can also launch a new calculation round. That means that an element can get different parents depending on the current DAG.
+Each time a change can alter what would be the minimum-node DAG, a program tries to find the configuration for the minimum-node DAG that is possible with relative priority, while maximizing absolute priority of each element, and while keeping a lightweight app. Minimizing nodes has a higher priority than maximizing absolute priorities. The user can also launch a new calculation round. That means that an element can get different parents depending on the current DAG.
 
 An element can appear several times in the category tree.
 
@@ -44,7 +44,7 @@ The Task trees button does the same thing, but instead of starting with the elem
 # Default values
 
 By default, there must already be two tasks: the root of all trees, and the root of the main task tree that has the root of all task trees as a category.
-By default, a task T’s priority value is 0 if it has no direct parent. If T has or get one, then all the direct children of P share the priority of P, minus what must be taken from descendants of P with pinned priorities. The priority value can change if the current DAG changes, as long as it is not pinned.
+By default, a task T’s priority value is 0 if it has no direct parent. If T has or get one, then all the direct children of P share the priority of P, minus what must be taken from descendants of P with pinned priorities. The relative priority values can change if the current DAG changes, as long as it is not pinned.
 If T is also one of its ascendants, its priority, if unpinned, is 0.
 By default, the priority of T relative to A, one of its ascendants, is the multiplication of the priorities of all the descendants of A up to T. If there are several paths, it is summed for every direct child of A.
 By default, a task has the presence ratio target evolution as a constant, which is its priority relative to the root of the main task tree. If it creates an error, it is 0 instead.
