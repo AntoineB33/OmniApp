@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### The calendar shows the elements of the documents, and no other — 2026-12-29
+
+User: *"There are still elements like "no phone unlocked" in the calendar"*. `docs/scheduler/` dropped them on 12-12, 12-26 and 12-27.
+- **"screen on", "computer" and "phone" are drawn where a screen was on**, behind the line (`ScreenElements`). "No computer unlocked", "no phone
+  unlocked", "not on a …", "no screen" and the "Inactivity" of empty stretches are drawn, named and offered nowhere.
+- **They can be edited and removed**: "no screen on" is read as every screen off, by the breaks behind the chip too (`ScreenOnEdits`).
+- "Inactivity" periods an older build banked are kept in the database and not drawn. A former kind the user placed a period of can still be found.
+- What mode "inactivity" lays is named "No task".
+- A pop-up opened by a row's arrow in the DAG says so in "Currently on" ("Children in the current DAG", `window_row.md` § *Caller*).
+- No migration, no Supabase deploy. The client apps need a rebuild.
+
 ### The minimum-node DAG gives the tasks their priorities — 2026-12-29
 
 User (`docs/general/DAG.md`): fewest nodes first, then the highest priorities, with the pinned ones possible (`TaskDag`, `TaskDagTest`).

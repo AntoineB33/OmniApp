@@ -124,7 +124,7 @@ class RestrictivePeriodKindTest {
             SchedulerReducer
                 .reduce(SchedulerState.empty(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.INACTIVITY, NOW, NOW + HOUR))
                 .panels.single { it.isRestrictivePeriod }
-        assertEquals("Inactivity", grey.title)
+        assertEquals("No task", grey.title)
         assertTrue(grey.inactivity)
         assertFalse(grey.noScreen)
         assertEquals(PeriodKinds.INACTIVITY, grey.restrictiveKind)
@@ -418,7 +418,7 @@ class RestrictivePeriodKindTest {
     @Test
     fun a_kinds_title_and_legacy_flags_come_from_one_place() {
         assertEquals("No screen", PeriodKinds.periodTitle(PeriodKinds.NO_SCREEN))
-        assertEquals("Inactivity", PeriodKinds.periodTitle(PeriodKinds.INACTIVITY))
+        assertEquals("No task", PeriodKinds.periodTitle(PeriodKinds.INACTIVITY))
         assertEquals("Relaxing without screen", PeriodKinds.periodTitle(PeriodKinds.BEFORE_BED))
         assertEquals(SchedulerDomain.BEFORE_BED_PANEL_TITLE, PeriodKinds.periodTitle(PeriodKinds.BEFORE_BED))
         assertEquals(DEEP, PeriodKinds.periodTitle(DEEP))

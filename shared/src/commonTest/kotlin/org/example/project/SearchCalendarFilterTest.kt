@@ -27,7 +27,7 @@ class SearchCalendarFilterTest {
 
     /** Anomaly 2026-10-03: "edit…" on a past 20 s break listed no break — it is not a panel of the state. */
     @Test
-    fun a_screen_break_is_on_the_calendar_at_the_minute_it_falls_in_with_no_screen() {
+    fun a_screen_break_is_on_the_calendar_at_the_minute_it_falls_in() {
         val kinds = org.example.project.scheduler.domain.PeriodKinds
         val config = org.example.project.scheduler.domain.PeriodKindConfig.DEFAULT
         val minute = 60_000L
@@ -39,15 +39,15 @@ class SearchCalendarFilterTest {
         assertEquals(listOf(lookAway), SearchDomain.calendarBreaksAt(breaks, 1_001 * minute), "still inside it")
         assertEquals(emptyList(), SearchDomain.calendarBreaksAt(breaks, 998 * minute))
         assertEquals(listOf(pose), SearchDomain.calendarBreaksAt(breaks, 2_007 * minute))
-        // What it lists: the break's own kind and what goes with it ("no screen") — the 20 s break is a kind like any other, and the one the machine gives a 20 s break.
-        assertEquals(setOf(kinds.BREAK_20S, kinds.NO_SCREEN), SearchDomain.calendarBreakKinds(kinds.BREAK_20S, config))
+        // What it lists: the break's own kind and not the "no screen" the plan reads there — the 20 s break is a kind like any other, and the one the machine gives a 20 s break.
+        assertEquals(setOf(kinds.BREAK_20S), SearchDomain.calendarBreakKinds(kinds.BREAK_20S, config))
         assertEquals(
             kinds.BREAK_20S,
             org.example.project.scheduler.domain.DynamicPeriods.breakKind(org.example.project.scheduler.domain.DynamicPeriods.LABEL_20S),
         )
         assertTrue(kinds.BREAK_20S in org.example.project.scheduler.state.SchedulerState.empty().allPeriodKinds)
         assertEquals(1.0, kinds.resilienceFor(emptyMap(), kinds.BREAK_20S), "it refuses who needs the eyes, by the \"no screen\" it brings")
-        assertEquals(setOf(kinds.BREAK_15MIN, kinds.NO_SCREEN), SearchDomain.calendarBreakKinds(kinds.BREAK_15MIN, config))
+        assertEquals(setOf(kinds.BREAK_15MIN), SearchDomain.calendarBreakKinds(kinds.BREAK_15MIN, config))
     }
     private fun r(state: SchedulerState, intent: SchedulerIntent) = SchedulerReducer.reduce(state, intent)
 

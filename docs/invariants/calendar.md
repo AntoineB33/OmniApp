@@ -54,10 +54,19 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 ### The layers and what they read
 
-- **Two orthogonal things, and keeping them orthogonal is the point.** The **layers** say who was at a
-  screen; the **restrictive periods** say what may be placed. Both are markings drawn over the timeline
-  without occupying it, and the marking is what names the statement: each kind's own drawing (by default `/`
-  no computer unlocked, `\` no phone unlocked, `|` inactivity).
+- **THE CALENDAR SAYS WHERE A SCREEN WAS ON, NEVER WHERE NONE WAS** (2026-12-29, `ScreenElements`, `ScreenElementsTest`). `docs/scheduler/`
+  has "screen on", "computer" and "phone", and no longer "no computer unlocked", "no phone unlocked", "not on a …", "no screen", "looking 20
+  feet away", "no break" nor "inactivity" (`PeriodKinds.FORMER_KINDS`). The three are drawn behind the line only, per device kind, each in its
+  kind's drawing ("computer" `/`, "phone" `\`, "screen on" none), named in the hover bubble. A device nothing is known of has none.
+  - **Nothing is drawn where nothing is**: no derived "Inactivity" band, and not what the hole rule or a build of before 2026-08-30 stored as
+    one (`SchedulerDomain.isDerivedInactivityFill`). Mode "inactivity" lays "No task".
+  - **They can be edited** (*"can be edited later by the user"*): a stretch is a block of its element (`SearchDomain.deviceBlocks`) — edited, the
+    user's period of it; removed, "x -> no screen on", which `ScreenOnEdits` reads as every screen off, so the breaks behind the chip follow.
+  - **A former kind is offered nowhere** (`SchedulerState.offeredPeriodKinds`, `SearchDomain.listedPeriodKinds`) unless the user placed a period
+    of it, which can still be found, edited and removed. The kinds stay readable, and the plan is still written in "no screen" and
+    "inactivity" inside: what follows about layers and rules is what the SCHEDULER reads of them, not what the calendar draws.
+- **Two orthogonal things, and keeping them orthogonal is the point.** The device elements say which screen was on; the **restrictive
+  periods** say what may be placed. Both are drawn over the timeline without occupying it.
 - **A layer is read from the DEVICE'S OS HISTORY** (`deviceLockedIntervals`), never from the app's own
   sessions or from banked panels. Both of those were shipped and both were wrong.
 - **`WindowsPowerLog` is the ONLY reading of that history** — the ids, the debounce, the pairing, the query.
@@ -114,10 +123,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 - **THE FOUR LAYERS: REAL AND FAKE, PER DEVICE KIND** (2026-09-30). Each device kind has a real layer ("no computer unlocked", read off the OS) and a **fake** one
   ("not on a computer", `PeriodKinds.NOT_ON_A_COMPUTER` / `NOT_ON_A_PHONE`): the device is
   unlocked and the user said nobody is at it — a period drawn of the fake kind, or a spell declared with the "I'm away" button of a build before 2026-12-12. **The two
-  never overlap** (`SchedulerDomain.fakeLayerRegions`: the real layer wins). The fake layer is its OWN band (`CalendarRecord.layerFake`), in the fake kind's drawing —
-  by default the real slope dotted (`PeriodDrawing.DottedRisingObliques` / `DottedFallingObliques`), the look the
-  away stretches had before. A peer's fake layer is not drawn: nothing carries a peer's fake layer, and the mode reads
-  the account's away flag.
+  never overlap** (`SchedulerDomain.fakeLayerRegions`: the real layer wins). Drawn no more (2026-12-29).
 - **A LAYER IS EVERY DEVICE OF ITS KIND ASSOCIATED WITH THE ACCOUNT** (2026-12-19; `docs/scheduler/scheduler requirements.md`:
   *"Each device recorded to have been using this account is associated with a period, to show in the timeline which was
   unlocked and when"*, which the two layers answer — the user, 2026-09-12; `DeviceAssociation.layerLocked`). This device
@@ -178,50 +184,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     whose formulas do not parse; in `schedulingSignature`.
   - **Not built yet**: editing a derived period by hand to make it a stored, blue-outlined one (user rule: "then" is
     derived *"except when modified by the user"*).
-- **The "I'm away" stretches of an older build are this device's FAKE layer** (`SchedulerEngine.declaredAwaySpans` →
-  `SchedulerDomain.declaredAwayRegions`, `device_away_span`, local-only). The button is gone (2026-12-12, "Ping this
-  time"): nobody writes one now, and those kept are still drawn, on the layer of the device they were declared on.
-- **A HATCH THE LOCK LOG CONTRADICTS IS "NOT ON A COMPUTER" (OR PHONE) — WHOEVER SAID IT**
-  (`SchedulerDomain.declaredLayerRegions` -> drawn as the FAKE band, `CalendarRecord.layerFake`). **"Not on a
-  computer" IS the dotted oblique lines** (user, 2026-10-01): a stretch the user says nobody was at while the OS
-  saw the device unlocked is that kind, under its name and its drawing — never a dotted copy of the real layer
-  (`CalendarRecord.layerDeclared` and `periodDrawing(dotted = …)` were deleted that day; dashes come only from
-  the dotted drawings themselves). Two things state it where the OS log disagrees, and they are **one rule**, in
-  one funnel:
-  - a spell declared with the former **"I'm away" button**;
-  - a **period the user DREW** asserting the layer over hours already elapsed (*"when the user adds a no
-    screen period on a past time period where some computers were unlocked, the oblique lines for the no
-    computer unlocked restrictive period must be dotted there"*) — `assertedLayerRanges`, the same value the
-    hatch itself is built from, so there is no second reading of which periods assert what.
-  - The answer is **the declaration MINUS this kind's lock evidence, intersected with the band drawn**. The
-    evidence wins where it overlaps (the button survives a lock, a drawn period covers hours the machine
-    really did sleep through, and over that slice nothing was unlocked, so the hatch is a reading again) and
-    it is read through the same `layerEvidence` funnel `layerRegions`
-    draws from, seam filter included — rebuilt beside it, a standby flicker too short to hatch would still
-    slice a dotted band into hairlines. An **asserted** region does not win: a sleep window or a screen
-    break is a promise about every screen, and a promise cannot un-unlock the machine. A `null` lock history
-    ("cannot be asked", hence assumed locked) dots nothing, which is every PEER layer.
-  - **Only the OBSERVED window can contradict anything**, so a declaration is clipped to
-    `[since, until]` — the caller's now-line — before the evidence is subtracted. A period drawn over the
-    FUTURE is not yet a claim about an observation and draws solid; one straddling the line dots only its
-    elapsed half. Without that clip every projected hatch ahead of the line would dot, since there is no
-    evidence out there to contradict.
-  - The app's **own** promises are not declarations: a projected sleep window and a screen break are
-    nobody's statement about what happened, and each already wears the outline (orange, grey) that says who
-    laid it. `App.kt` hands over the away spells and the drawn periods, and nothing else.
-  - The both-layers identity is untouched: the fake layer brings "no screen" with the real one, by the same
-    default rule (`LAYERS_RULE`).
-  - **THREE MARKS, THREE QUESTIONS, AND THAT IS WHY DELETING THE DOTS DID NOT STICK.** They were removed on
-    2026-09-12 under *one drawing per statement* — "a stretch a hand states is a restrictive period, and a
-    period is outlined in the accent blue" — and restored the same day. The hatch says **what is claimed**
-    (nobody of this kind was unlocked), the blue outline says **a hand placed this**, the dots say **the
-    machine's log disagrees**. They are independent: a declared-away stretch has dots and no outline (the
-    button lays no period to outline); a no-screen period over a locked night has an outline and no dots; one
-    over an evening at the keyboard has both.
-  - What the removal got right and the dots do not undo: the REGION is unchanged. A declaration still rides
-    the **asserted** slot (so the sub-minute seam filter can never drop one) and still merges with the
-    evidence beside it into one region — the dots split the region's DRAWING, which is why the `∞` marker is
-    asked of the merged list. `CalendarLayerTest` pins both halves.
+- **The "I'm away" stretches of an older build** (`SchedulerEngine.declaredAwaySpans`, `device_away_span`, local-only) are kept and drawn no more.
 
 ### The hover bubble
 
@@ -230,7 +193,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   hover pickup where that is nothing. (An **alarm/timer ring** is inert in the other sense — it registers no
   *click* — but it is opaque, so unlike a layer it carries hover tiles of its own; see below.)
 - **The hover bubble is a STACK of sections**, one per thing true at the instant under the cursor, ordered
-  `reminder > alarm/timer ring > task = break > inactivity = sleep > no computer unlocked = no phone unlocked`
+  `reminder > alarm/timer ring > task = break > inactivity = sleep > screen on = computer = phone`
   (equal ranks are ties, kept in collection order). **When there is a break there can't be a task.** Both rules
   live in `orderedBubbleSections`, applied in the one funnel `Modifier.calendarTitleHover` — never at a call
   site. The **two zero-duration markers lead** it for the same reason they are emitted last: a §14 reminder tag
@@ -242,8 +205,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   the calendar's "edit…" turns on, dominant (`calendarAtConfig`, `withCalendarBubbleSort`). Never restate a
   rank at a reader.
 - **A period's COMPANIONS are sections of the bubble too**, over the period's own span, read from the same
-  `PeriodKindConfig` the box's drawings are (`companionBubbleSections`) — so a sleep window names its
-  "No screen", as does the wind-down hour. The layer kinds are left to the layer band. Until 2026-09-19 the
+  `PeriodKindConfig` the box's drawings are (`companionBubbleSections`), less the kinds that are no element any more: "no screen" is not named. Until 2026-09-19 the
   sleep band's "No screen" line hung on pause *evidence* enclosing it (an inactivity gap passed by position
   into the wrong parameter), so every night without one, all the future ones included, named only "Sleep".
 - **The bubble's times are written TO THE SECOND** (`HH:MM:SS`), through the one funnel `bubbleTimeRange` —
@@ -1210,18 +1172,10 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 ### The definitive front and what overrides a panel
 
-- **Derived inactivity periods run to the DEFINITIVE-SCHEDULE FRONT, not to the now-line**:
-  `[displayFloor, the front]` (`SchedulerDomain.derivedInactivityBands`) minus everything already drawn, except the periods that assert a
-  layer and the screen breaks. The user's rule is that the timeline is fully accounted for — every stretch is
-  a task panel or a restrictive period — and the ONE place that may fail is past the instant the scheduler
-  has a definitive schedule for, where there is no answer yet to give. The future's empty stretches are the
-  same statement as the past's, derived from the plan instead of from what happened. Display-only on both
-  sides, sub-minute remnants dropped.
-- **A TASK PANEL PAST THAT SAME FRONT IS DRAWN WITH BLURRED EDGES**
+- **A TASK PANEL PAST THE DEFINITIVE-SCHEDULE FRONT IS DRAWN WITH BLURRED EDGES**
   (`SchedulerDomain.definitiveScheduleFrontMillis` / `isProvisionalPanel` → `CalendarRecord.provisional` →
-  `CalendarBlockBody`'s `provisional`, `ProvisionalPanelTest`). The front is one instant and it answers three
-  questions at once: where the derived bands stop, where the far-week display fill takes over, and which blocks
-  are unsettled. Past it the scheduler has returned nothing — what is drawn is the far-week fill, never
+  `CalendarBlockBody`'s `provisional`, `ProvisionalPanelTest`). The front is one instant and it answers two
+  questions at once: where the far-week display fill takes over, and which blocks are unsettled. Past it the scheduler has returned nothing — what is drawn is the far-week fill, never
   retained and recomputed from scratch on the next visit — so § *Progressive Calculation*'s guarantee
   ("every later set of rules says the same for `t < t₁`") does not cover it. Only the fill's OWN panels blur:
   a pinned or hand-drawn one is § *Starting timeline* input, as fixed past the front as before it. A merged
@@ -1233,9 +1187,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 ### Screen breaks on the calendar
 
-- **A SCREEN BREAK'S BUBBLE NAMES THE "NO SCREEN" IT IS ACCOMPANIED BY** (2026-10-02, `contextOverlays`): over
-  each break band's own span, its kind's companions (`companionBubbleSections(breakKind)`) and always "No screen"
-  — the requirements' *"always accompanied by the 'no screen' period"*, the 20 s look-away included.
+- **A screen break's bubble names the break, and the elements its kind carries** (`contextOverlays`): no "No screen" since 2026-12-29.
 - **NO PERIOD DRAWING IN A BLOCK TITLE'S TEXT AREA** (2026-10-02, `CalendarBlockBody`): what a task panel redraws
   over itself (`panelDecor` — patterns, outlines, layer hatches, hour lines) stops at its title: the title's box, as
   wide as the words and not the block, is painted the block's own colour. Only where the block is opaque and carries
@@ -1251,36 +1203,11 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 - **"edit…" LISTS A SCREEN BREAK** (2026-10-03): the breaks are not `state.panels` (banked locally behind the
   line, predicted ahead), so the Search window's "is on the calendar at" is handed them with the layer bands
   (`CalendarLayersHolder.breaks` ← `displaySidePanels`, `SearchDomain.calendarBreaksAt` / `calendarBreakKinds`): the
-  break's own kind ("20s screen break", "5min screen break", "15min screen break"), what it carries, and "no
-  screen". The right-click's instant is rounded to the minute, so a break STARTING within the minute is there too
+  break's own kind and the elements it carries. The right-click's instant is rounded to the minute, so a break STARTING within the minute is there too
   (a 20 s break was never found at the instant itself), and the layers it lays are read where the break is.
-- **A SCREEN BREAK LAYS THE LAYERS** (2026-10-02, reversing "a break is the app's, so it brings nothing"): the
-  "no screen" every drawn break is accompanied by counts as STATED (`statedKindRegions(breaks = …)`, `App`'s
-  `displaySidePanels` while `showScreenBreaks` is on), so the account's "when no screen then …" rule
-  (`NO_SCREEN_LAYERS_RULE`) hatches both layers over it — "not on a …" (dotted) where the OS saw that device
-  unlocked, which is a past 20 s break worked at a screen. DISPLAY ONLY: the scheduler's periods and
-  `isUserStated` are unchanged, and a materialized break is still never an input to its own placement. The hatch
-  of the break the line is in is laid at the display's quantized instant.
 
 ### What the layers lead to
 
-- **WHAT THE RULES DERIVE FROM THE LAYERS IS NAMED IN THE BUBBLE, AND THE LAYERS GIVE WAY TO A PLACED PANEL IT
-  REFUSES** (2026-10-02). Where "no computer unlocked" and "no phone unlocked" both fall, the account's rules
-  say "no screen" (`SchedulerDomain.kindsDerivedFromLayers`, i.e. `PeriodKindConfig.closeRegions` over the
-  bands — never a hard-coded intersection). It has no drawing (the two hatches are the drawing), so the hover
-  bubble names it (`derivedLayerPeriods` → `contextOverlays`), except over a stretch a stated period or sleep
-  band already names that kind for. A task panel the **user placed** that a derived kind refuses keeps its
-  length and the **layer bands are cut under it** — so the derived period is gone there too, "all three
-  retract" (`SchedulerDomain.layerRetractionCuts`, `layerBandsAroundPlaced`, `placedPanelSpans`). One layer
-  alone refuses nobody and is not cut. At rest the column cuts by its blocks outlined as the user's; during a
-  block drag `shownLayerBands` cuts by the dragged block at the preview's bounds, from the bands AT REST, so
-  they give way as the block arrives and grow back as it leaves. **The cut is taken where the panel STANDS**
-  (anomaly 2026-10-08): a screen break that refuses the panel's task holes its drawing (`layoutWithBreakHoles`),
-  and `placedPanelSpans` leaves the same holes out, asking the same question of the same break kind — so under
-  the 15-minute pose the line carries, where a held panel is retracted, both layers are still drawn. A panel a
-  break covers end to end is retracted WHOLE — one slice of no height at its start, kept so the hand still has
-  something to hold — and takes nothing from the layers; it is never drawn entire inside the break. `App` still hands the column the UNCUT bands;
-  its Search filter (`CalendarLayersHolder.kindsAt`) asks the same two functions at the one instant.
 - **AN EMPTY PERIOD IS NEVER MANUFACTURED FROM EVIDENCE.** The calendar says "nothing is placed here" for
   exactly three reasons: a covering period every task has 0 resilience to, a period the **user** drew, or past
   beyond the app's memory. "The

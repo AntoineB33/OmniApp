@@ -150,6 +150,8 @@ class TaskResilienceTest {
                 PeriodKinds.LOOKING_AWAY,
                 PeriodKinds.NO_BREAK,
                 PeriodKinds.SCREEN_ON,
+                PeriodKinds.COMPUTER,
+                PeriodKinds.PHONE,
                 // The three screen breaks' kinds (the 20 s one since 2026-10-03).
                 PeriodKinds.BREAK_20S,
                 PeriodKinds.BREAK_5MIN,
@@ -177,25 +179,18 @@ class TaskResilienceTest {
         // PRD §17's wind-down is an ordinary kind in this respect: "I may still do this in the hour before
         // bed" is a resilience above 0, so the window offers a row for it.
         assertTrue(PeriodKinds.isResilienceEditable(PeriodKinds.BEFORE_BED))
-        // What the edit window puts a row against: every kind the account knows, minus that one.
+        // What the edit window puts a row against: every kind that can turn a task away, minus that one.
         assertEquals(
             listOf(
                 PeriodKinds.SLEEP,
                 PeriodKinds.NO_SCREEN,
                 PeriodKinds.BEFORE_BED,
-                PeriodKinds.NO_COMPUTER_UNLOCKED,
-                PeriodKinds.NO_PHONE_UNLOCKED,
-                PeriodKinds.NOT_ON_A_COMPUTER,
-                PeriodKinds.NOT_ON_A_PHONE,
-                PeriodKinds.LOOKING_AWAY,
-                PeriodKinds.NO_BREAK,
-                PeriodKinds.SCREEN_ON,
                 PeriodKinds.BREAK_20S,
                 PeriodKinds.BREAK_5MIN,
                 PeriodKinds.BREAK_15MIN,
                 "deep focus",
             ),
-            s.allPeriodKinds.filter(PeriodKinds::isResilienceEditable),
+            org.example.project.scheduler.domain.SearchDomain.resilienceKinds(s),
         )
     }
 

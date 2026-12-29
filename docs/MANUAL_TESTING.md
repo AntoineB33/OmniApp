@@ -118,9 +118,11 @@ the desktop app signed in as account 1). Default dev run enables debug tooling (
   - [ ] **Uncheck it on the panel the now-line is standing in** → its elapsed half stays exactly where it
         is (the past never moves); only the future tail is re-planned.
   - [ ] Undo (Ctrl+Z with the calendar focused) puts the pin back.
-  - [ ] **"add…" → restrictive period → "no screen"** → an EMPTY box **outlined in blue**, labelled "No
-        screen", with the "no screen" drawing (by default `(` half-circles) across it, **no** layer lines (by
-        default "no screen" is not accompanied by the layer periods) and no fill.
+  - [ ] **No former element (2026-12-29):** nothing on the calendar, in its hover bubble, in "add…" or in "edit…" says "no computer
+        unlocked", "no phone unlocked", "not on a …", "no screen" or "inactivity". Behind the line, hovering an hour this computer was
+        used names "Screen on" and "Computer"; an empty stretch draws nothing.
+  - [ ] **Remove a "Screen on" stretch** (Search: "screen on" → "Blocks on the calendar" → Remove) → "no screen on" stands there, and the
+        breaks behind the chip are placed as if every screen was off. Ctrl+Z brings it back.
   - [ ] **Period edit window (✎ on a kind):** no "Always present with it" section. Under "Combinations",
         "Add a combination" for "no screen" → "When" shows one field reading "no screen"; open its drop-down
         (check boxes, "Select all" first) and leave it; under "then" tick "no computer unlocked" and "no phone
@@ -133,44 +135,17 @@ the desktop app signed in as account 1). Default dev run enables debug tooling (
         ⌫ undoes one step at a time down to the first field. "not" is enabled where "(" is (under "When" only);
         "then" has or / and / ( / ) / ⌫. A rule `sleep or <your kind>` → `before bed` hatches the zig-zags over
         both kinds' periods.
-  - [ ] **Drawn "no screen" → layers (default rule):** add a "no screen" period on the calendar → both the `/` and
-        `\` layer hatches appear over it.. A 15-min break shows no layer hatch; a sleep window and its wind-down hour show both (solid ahead of the line; behind it, "not on a computer" over hours this computer was unlocked).
-        Draw a "no screen" over an hour of the PAST this computer was unlocked for → there the computer band is the
-        dotted "not on a computer" one (not a dotted `/` hatch); over any part it was locked, the solid `/`.
-  - [ ] **Add a "no computer unlocked" period over a stretch you were REALLY at the machine for** (earlier
-        today, at the keyboard, screen never locked) → the `/` "no computer unlocked" lines over it are **DOTTED**,
-        while the same period drawn over last night's locked hours keeps them **solid**. Three marks, three
-        questions: the hatch claims, the blue outline says a hand claimed it, the dots say the lock log
-        disagrees. Drawn over the FUTURE it is solid — nothing out there has been observed yet.
   - [ ] **A reminder tag is outlined BLUE and an alarm/timer ring ORANGE** — the outline says which
         SURFACE the thing was stated on, not who stated it: a reminder is added from the calendar's own menu,
         an alarm is a rule defined in the Alarms window off the left menu (like the sleep schedule). Check a
         reminder off: its fill goes muted and the blue border is then the only thing left saying it is the
         calendar's. **A daily alarm drawn blue is the anomaly of 2026-09-12** — it means the ring is being
         read as "the user added it" again.
-  - [ ] **"add…" → restrictive period → "no task allowed"** → an EMPTY blue-outlined box with **vertical
-        lines** across it and no fill of any kind. The bin in its editor is the only way to take it away —
-        the menu has no "Remove".
   - [ ] **Scroll to tonight's sleep window and the hour before it** → each is an EMPTY box outlined in
         **orange** (a repeating rule laid it), labelled "Sleep" / "Before bed", with no fill.
-  - [ ] **Scroll back over a past day with idle time in it** → a derived inactivity stretch draws the same
-        vertical lines and the same label, and **no outline** (nobody placed it).
-  - [ ] **Scroll FORWARD past the last scheduled panel** → the empty stretches ahead carry the same
-        inactivity lines, up to the point the plan stops; beyond that, nothing at all.
   - [ ] **Find a screen break** (zoom in on the now-line if need be) → an empty box outlined in **grey**,
         down to a single grey line for a 20-second look-away. "Look away now" records one that looks the
         same — not a blue-outlined block.
-- [ ] **A layer can be said by hand (PRD §8).**
-  - [ ] **"add…" → restrictive period → "no computer unlocked"** over a couple of hours → an empty
-        blue-outlined box, and over its span the "no computer unlocked" oblique lines appear (only that
-        slope). The plan still places on-screen work inside it.
-  - [ ] **Add a "no phone unlocked" period over the same hours** → both slopes now cross that stretch and
-        it behaves as a no-screen period: on-screen tasks are no longer scheduled in it.
-  - [ ] Two overlapping "no computer unlocked" periods fuse into one period (one object, one box).
-  - [ ] **Let the OS lock the machine for an hour, then draw a "no computer unlocked" period over that hour
-        AND the hour after it.** The first hour shows the oblique lines with no outline; the second shows
-        the same lines inside a **blue-outlined** box. The outline is the whole of what says a hand stated
-        it.
 - [ ] **Overlapping periods are each their own box (PRD §8, 2026-10-05).**
   - [ ] Draw a period of a kind 11:00→13:00, then one of the SAME kind 10:00→12:00. The column shows **two
         full-width boxes that overlap from 11 to 12**, each with its whole outline (blue round 10–12, blue round
@@ -186,8 +161,8 @@ the desktop app signed in as account 1). Default dev run enables debug tooling (
   - [ ] **task panel** → the calendar edit window pre-filled with the highest-priority task and its minimum
         time; **reminder** → the reminder editor at the clicked time. (Both used to be their own entry.)
   - [ ] **restrictive period** reveals a **kind** field with a drop-down — the same control as a task cell's
-        categories field. It lists "no on-screen task", "no task allowed", "before bed", "no computer
-        unlocked", "no phone unlocked" and every kind the account has defined; typing narrows the list; a name it does not hold offers **"Create and use"**,
+        categories field. It lists the elements of `docs/scheduler/` ("sleep", "relaxing without screen",
+        "screen on", "computer", "phone"…) and every kind the account has defined; typing narrows the list; a name it does not hold offers **"Create and use"**,
         and the kind then appears in the task edit window's resilience section too (it is one list).
   - [ ] Pick a kind → the **period editor**, headed with that kind's name and describing what it does.
         Its bounds (date+time / now / ∞) behave exactly as before, whichever kind was picked.
@@ -211,16 +186,11 @@ the desktop app signed in as account 1). Default dev run enables debug tooling (
   - [ ] Right-click a task panel that sits inside a restrictive period → the chooser reads **task**, **task
         panel**, then the period's row, which is third.
   - [ ] Right-click a stretch carrying several periods → the **"restrictive period"** row sits third,
-        wherever the periods are; picking it opens a second chooser naming each period by kind —
-        **inactivity**, **sleep**, **no computer unlocked**, **no phone unlocked**, **no screen**,
-        **before bed**, then any kind you defined, in that order.
+        wherever the periods are; picking it opens a second chooser naming each period by kind.
   - [ ] **The order is always task, task panel, restrictive period, reminder, alarm, timer.** Right-click a
         point carrying as many of them as you can arrange (a panel inside a period with a reminder tag and an
         alarm ring on it) and read the chooser top to bottom. A **sleep** row, where there is one, comes
         after all six.
-  - [ ] With a "no computer unlocked" period and a "no phone unlocked" period over the same hours, the
-        period chooser offers exactly those two rows and **no "no screen"** row; editing one leaves the
-        other untouched. (On-screen tasks still stay out of the overlap.)
   - [ ] Right-click a reminder tag → **"edit reminder"** opens the reminder editor seeded with its title
         and switches; its bin removes the tag. Right-click an alarm ring → **"edit alarm"** opens the §18
         window ("edit timer" for a timer's ring).

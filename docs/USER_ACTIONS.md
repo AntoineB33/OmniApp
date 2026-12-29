@@ -86,7 +86,7 @@ Open **Calendar**. The planner has already filled the week; nothing is pressed.
 | Zoom | `Ctrl` + `+`/`−`/wheel, `Ctrl+0` resets to the waking day | |
 | Inspect a spot | Hover (desktop) — the info bubble lists every layer there; on phone, double-tap | "Why is nothing scheduled at 14:00?" → a *no screen* period |
 | Show / hide drawings | **Screen breaks**, **Reminders** switches (drawing only, never notifications) | |
-| See what she actually did | The past is task panels, grey (nothing scheduled) and hatch layers (no computer / no phone unlocked) | Friday: 2 h of "Client work" actually done |
+| See what she actually did | The past is task panels, and where a screen was on ("computer", "phone") | Friday: 2 h of "Client work" actually done |
 
 ## 6. Steer the plan
 

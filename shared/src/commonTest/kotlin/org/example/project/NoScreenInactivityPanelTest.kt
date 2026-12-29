@@ -70,7 +70,7 @@ class NoScreenInactivityPanelTest {
         val s = SchedulerReducer.reduce(s0, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.INACTIVITY, NOW, NOW + HOUR))
         val panel = s.panels.firstOrNull { it.inactivity }
         assertNotNull(panel)
-        assertEquals("Inactivity", panel.title)
+        assertEquals("No task", panel.title)
         val focused = SchedulerReducer.reduce(s, SchedulerIntent.SetCalendarFocus(true))
         val undone = SchedulerReducer.reduce(focused, SchedulerIntent.Undo)
         assertTrue(undone.panels.none { it.inactivity })
@@ -84,7 +84,7 @@ class NoScreenInactivityPanelTest {
         val decoded = SchedulerStateCodec.decode(SchedulerStateCodec.encode(s))
         assertNotNull(decoded)
         assertTrue(decoded.panels.any { it.noScreen && it.title == "No screen" })
-        assertTrue(decoded.panels.any { it.inactivity && it.title == "Inactivity" })
+        assertTrue(decoded.panels.any { it.inactivity && it.title == "No task" })
     }
 
     @Test

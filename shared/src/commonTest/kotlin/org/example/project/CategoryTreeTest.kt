@@ -158,5 +158,10 @@ class CategoryTreeTest {
         assertEquals("", popup.query)
         assertEquals(true, popup.expandInPopup)
         assertEquals("CategoryNode/c", SearchDomain.expandedPopupConfig(org.example.project.scheduler.state.SchedulerState.empty(), config, "Category/c", "CategoryNode/c", inTree = true).treeRoot)
+        // `window_row.md` § Caller: "Currently on" says the rows are the children of the element according to the current DAG.
+        val inDag = SearchDomain.expandedPopupConfig(org.example.project.scheduler.state.SchedulerState.empty(), config, "Category/c", "CategoryNode/c", inTree = true)
+        assertTrue(SearchDomain.Setting.ChildrenInDag in SearchDomain.activeSettings(inDag))
+        assertTrue(SearchDomain.Setting.ChildrenOf in SearchDomain.activeSettings(popup))
+        assertFalse(SearchDomain.Setting.ChildrenInDag in SearchDomain.activeSettings(config))
     }
 }

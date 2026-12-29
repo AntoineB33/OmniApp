@@ -162,7 +162,7 @@ class NowLineSecondsTest {
         // BELOW it, which reads as the app claiming to know a phone would stay locked.
         val now = LocalTime(16, 41, 47)
         val layer = CalendarRecord(
-            title = "No phone unlocked",
+            title = "Phone",
             range = TaskTimeRange(at(16, 38, 0), at(16, 41, 47)),
         )
         val placed = recordsForDay(listOf(layer), day, tz).single()

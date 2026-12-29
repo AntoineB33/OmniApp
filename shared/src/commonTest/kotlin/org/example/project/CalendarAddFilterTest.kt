@@ -47,7 +47,8 @@ class CalendarAddFilterTest {
             s, kinds, "", filters = SearchDomain.Filters(calendarAddAtMillis = millis).withCalendarAddFilter(filter), nowMillis = now,
         ).mapTo(HashSet()) { SearchDomain.keyOf(it) }
 
-    private val noScreen = SearchDomain.Kind.RestrictivePeriod.name + "/" + PeriodKinds.NO_SCREEN
+    /** "relaxing without screen": it refuses the task, as "no screen" did, which no list offers any more. */
+    private val beforeBed = SearchDomain.Kind.RestrictivePeriod.name + "/" + PeriodKinds.BEFORE_BED
 
     @Test
     fun the_three_states() {
@@ -57,8 +58,8 @@ class CalendarAddFilterTest {
         val keeping = keys(s, SearchDomain.CalendarAddFilter.KeepingEverything, 10.0)
 
         assertTrue(everything.containsAll(addable) && addable.containsAll(keeping), "each state keeps a part of the one before")
-        assertTrue(noScreen in addable, "a \"no screen\" period can be added over the task's panel…")
-        assertFalse(noScreen in keeping, "…but it removes that panel: the task is on screen")
+        assertTrue(beforeBed in addable, "a period can be added over the task's panel…")
+        assertFalse(beforeBed in keeping, "…but it removes that panel: the period refuses the task")
         // docs/scheduler_input_requirements.md (2026-10-10): a task's panel positioned over another task's hides it
         // (until then the two shared the width, so adding one removed nothing).
         assertFalse(SearchDomain.taskKey(read) in keeping, "another task's panel put over it takes it off the timeline")
@@ -71,7 +72,7 @@ class CalendarAddFilterTest {
     fun what_is_removed_is_asked_of_the_add_itself() {
         val (s, work, _) = state()
         val rows = SearchDomain.results(s, kinds, "")
-        val period = rows.single { SearchDomain.keyOf(it) == noScreen }
+        val period = rows.single { SearchDomain.keyOf(it) == beforeBed }
         fun keeps(from: Double, to: Double) =
             SearchDomain.calendarAddKeepsEverything(SearchDomain.calendarAddSurroundings(s, at(from), at(to)), period, at(from), at(to))
 
@@ -79,7 +80,7 @@ class CalendarAddFilterTest {
         assertFalse(keeps(10.5, 11.5), "half of the panel is removed")
         assertTrue(keeps(11.0, 12.0), "beside it, nothing is")
         // Exactly what the add does: the reducer trims the panel where the filter says something is removed.
-        val added = SchedulerReducer.reduce(s, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, at(10.5), at(11.5)))
+        val added = SchedulerReducer.reduce(s, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.BEFORE_BED, at(10.5), at(11.5)))
         assertEquals(listOf(at(10.0) to at(10.5)), added.panels.filter { it.taskId == work }.map { it.startEpochMillis to it.endEpochMillis })
     }
 

@@ -784,7 +784,7 @@ internal fun LengthField(
 internal fun QuotaResilienceEditor(state: SchedulerState, quotas: List<QuotaEntry>, run: (SchedulerIntent) -> Unit) {
     // EVERY kind of period, the 20 s break and `inactivity` included: those two "allow no task", which is a rule about
     // tasks — a quota's progression through them is the user's to say ([QuotaDomain.resilienceFor]).
-    val kinds = state.allPeriodKinds
+    val kinds = state.allPeriodKinds.filterNot(PeriodKinds::saysNothingOfTasks)
     var open by remember { mutableStateOf(false) }
     // How many periods the added quotas do not all pass through untouched: what the button says without being opened.
     val changed = kinds.count { kind -> quotas.any { QuotaDomain.resilienceFor(it, kind) != 1.0 } }

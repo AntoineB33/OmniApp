@@ -256,14 +256,12 @@ private fun pageOfSearch(name: String): OmniPage = OmniPage.entries.firstOrNull 
  * [title] is what the window's head reads, for the one place that names a window while it is NOT open: the
  * Search window's "window" rows ([SearchDomain.WindowEntry]). An open window is named by its head itself.
  */
-/** The calendar's layer bands as last drawn ([kindsAt]: the kinds of those covering an instant). */
+/** What the calendar draws of the devices, and its breaks and periods, as last drawn ([kindsAt]: the kinds of those covering an instant). */
 private class CalendarLayersHolder {
     var records: List<CalendarRecord> = emptyList()
 
-    /** The account's rules, the task panels the user placed and its tasks — what the bands are read through. */
+    /** The account's rules, what the breaks carry is read through. */
     var config: PeriodKindConfig = PeriodKindConfig.DEFAULT
-    var placed: List<TaskPanel> = emptyList()
-    var tasks: Map<TaskId, Task> = emptyMap()
 
     /** The screen breaks as drawn (banked behind the line, predicted ahead): each span and the kind it is. */
     var breaks: List<Pair<TaskTimeRange, String>> = emptyList()
@@ -286,40 +284,10 @@ private class CalendarLayersHolder {
         return periods.filter { it.first.startEpochMillis <= atMillis && atMillis < it.first.endEpochMillis }.mapTo(HashSet()) { it.second }
     }
 
-    /**
-     * The layer kinds at [atMillis] with what the rules derive from them ("no screen" under both layers) — or none
-     * where a task panel placed by hand lies that a derived kind refuses: the layers give way to it there
-     * ([SchedulerDomain.layerRetractionCuts], asked at the one instant).
-     */
-    fun kindsAt(atMillis: Long): Set<String> {
-        // A screen break there: its kind, what it carries and "no screen" — and the layers it lays, read where the
-        // break is rather than at the minute the right-click was rounded to.
-        val hit = SearchDomain.calendarBreaksAt(breaks, atMillis)
-        val breakKinds = hit.flatMapTo(HashSet()) { SearchDomain.calendarBreakKinds(it.second, config) }
-        val instants = (listOf(atMillis) + hit.map { maxOf(atMillis, it.first.startEpochMillis) }).distinct()
-        return breakKinds + instants.flatMapTo(HashSet()) { layerKindsAt(it) }
-    }
-
-    private fun layerKindsAt(atMillis: Long): Set<String> {
-        val layers =
-            records
-                .filter { it.range.startEpochMillis <= atMillis && atMillis < it.range.endEpochMillis }
-                .mapNotNullTo(HashSet()) { record ->
-                    record.layer?.let { if (record.layerFake) PeriodKinds.fakeLayerKind(it) else PeriodKinds.layerKind(it) }
-                }
-        if (layers.isEmpty()) return layers
-        val here = listOf(TaskTimeRange(atMillis, atMillis + 1))
-        val regions = layers.associateWith { here }
-        val cuts =
-            SchedulerDomain.layerRetractionCuts(
-                regions,
-                placed.filter { it.startEpochMillis <= atMillis && atMillis < it.endEpochMillis }
-                    .map { it.taskId to TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
-                config,
-            ) { taskId, kind -> SchedulerDomain.periodRefuses(tasks, taskId, kind, config) }
-        if (cuts.isNotEmpty()) return emptySet()
-        return layers + SchedulerDomain.kindsDerivedFromLayers(regions, config).keys
-    }
+    /** What the devices put at [atMillis], and a screen break there: its kind and what it carries. */
+    fun kindsAt(atMillis: Long): Set<String> =
+        SearchDomain.calendarBreaksAt(breaks, atMillis).flatMapTo(HashSet()) { SearchDomain.calendarBreakKinds(it.second, config) } +
+            records.filter { it.range.startEpochMillis <= atMillis && atMillis < it.range.endEpochMillis }.mapNotNull { it.layer }
 }
 
 /** The placement rows that are not a window's layout: they are recorded by what they hold, or not at all. */
@@ -1467,7 +1435,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // PRD §8 + the same section: the stretches this device's button was ON for. The OS log cannot show
         // them (the machine stays unlocked while the user is away from it), so they are the only source there
         // is for the layer over a declared absence.
-        val declaredAwaySpans by engine.declaredAwaySpans.collectAsState()
         // the screen breaks the line has banked — the calendar
         // draws the past from them and every placement continues from their front.
         val liveFrozenBreaks by engine.frozenBreaks.collectAsState()
@@ -4090,8 +4057,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             val shownPlanPanels =
                 if (withoutModes.panels === displayState.panels) expandedPanels
                 else org.example.project.scheduler.domain.ModesOverBlocks.asSeen(displayState, expandedPanels, withoutModes, nowMillis, expandFromMillis, visibleSpanEndMillis, tz)
-            val declaredAwayRegions =
-                SchedulerDomain.declaredAwayRegions(declaredAwaySpans, null, nowMillis)
             // What the modes the user has on ask of the chip, as the engine reads it (`SchedulerEngine.devicesTpMode`).
             val baseTpMode = devicesTpMode
             // Every forward DISPLAY projection stops here: the end of the displayed span, floored at the horizon
@@ -4362,25 +4327,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // now-line every tick and would spam a line per second, but any real change — a band appearing,
             // vanishing, or a hole opening up inside the coverage — moves an interior edge or a count.
             val bandSignature = diagnosticsBandSignature(noScreenPeriods)
-            // PRD §12 "∞ start": the earliest layer region is open-ended into the past when nothing precedes it
-            // — no activity session, task record, or user-authored/materialized panel begins before it (an
-            // emptied DB has none). Its start then renders as "∞" instead of a wall-clock time (which, clamped
-            // to the 168h derive floor, would read the same hour:minute as `now`).
-            val earliestEvidenceMillis =
-                listOfNotNull(
-                    activeSessions.minOfOrNull { it.startMillis },
-                    displayState.panels.filterNot(SchedulerDomain::isRegeneratedPanel)
-                        .minOfOrNull { it.startEpochMillis },
-                    displayState.tasks.values.flatMap { it.record }.minOfOrNull { it.startEpochMillis },
-                ).minOrNull()
-            // This device's own lock history, once it was read, as the devices' layers show it. The rules read it through
-            // the account's activity rows instead (`SchedulerEngine.recordOsUnlocksNow`, the pauses derived from them).
-            val ownScannedLocked = lockedIntervals?.takeIf { lockHistoryScanned }
-            val ownIsComputer = ownLayer == SchedulerDomain.ActivityLayer.NoComputerUnlocked
-            // Where this device's OS log KNOWS it was unlocked — known only once the history was read; a peer's
-            // layer is never known unlocked. Display only: the layers of the devices.
-            val ownKnownUnlocked =
-                SchedulerDomain.knownUnlockedRegions(ownScannedLocked, displayFloorMillis, nowMillis)
             val tasksInPeriods = TreeConstraints.tasksInPeriods(displayState)
             val placedStanding =
                 SchedulerDomain.placedTasksOutsideBreaks(shownPlanPanels, displaySidePanels, tasksInPeriods, displayState.periodKindConfig)
@@ -4437,226 +4383,41 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 )
                 )
                 }
-            // PRD §8: **the whole timeline is accounted for** — every stretch is either a TASK PANEL or a
-            // restrictive period — so whatever the panels leave uncovered is drawn as a derived INACTIVITY
-            // period (the user's rule: "the only stretches with no task panel and no inactivity period are the
-            // ones the scheduler has no definitive schedule for yet").
-            //
-            // The far end is therefore the **definitive-schedule front**, not the now-line: the past's empty
-            // stretches and the future's are the same statement, derived from what happened and from the plan
-            // respectively, and the one place the rule may fail to hold is `[front, +∞)` where there is no answer
-            // yet to give. (Bounded by the visible window like every other display derivation, ADR 0009: the
-            // front is already capped at the 168 h ceiling of what is on screen.)
-            //
-            // "Sleep" is subtracted rather than relabelled — the §17 bands draw and label themselves — as are the
-            // user's own periods, which are real panels. A screen break and a no-screen period are deliberately
-            // NOT subtracted: neither is a task panel, so idle time inside one is still idle (and the break's own
-            // band draws over whatever is underneath it). See [derivedInactivityBands], which also drops the
-            // sub-minute seams between adjacent panels.
-            //
-            // Display-only: no `entryId`, so the period is neither removable nor separately draggable — until the
-            // user EDITS it, which is what lays the real panel (the period editor's Save). ADR 0002: an
-            // observation stays derived, a statement is stored.
-            // The Inactivity the hole rule laid where a dragged block stood is drawn as part of the derived band, not as a
-            // box beside it ([SchedulerDomain.isDerivedInactivityFill], anomaly 2026-10-10).
+            // Where nothing is there is nothing to draw: `docs/scheduler/` has no "inactivity" element since 2026-12-27 (*"Minimize periods with
+            // no "task""*). So neither is what the hole rule laid where a dragged block stood ([SchedulerDomain.isDerivedInactivityFill]),
+            // which the plan alone reads.
             val inactivityFillIds =
                 displayState.panels.filter(SchedulerDomain::isDerivedInactivityFill).mapTo(HashSet()) { it.id }
             val drawnBaseRecords =
                 if (inactivityFillIds.isEmpty()) baseCalendarRecords
                 else baseCalendarRecords.filterNot { it.entryId != null && it.entryId in inactivityFillIds }
-            // A task with sub-tasks has no block to draw, but where it is on the timeline a task is: `Inactivity` *"is where
-            // there is no task"* (`default constraints and optimization goals.md`).
-            val pastCoveredRegions =
-                drawnBaseRecords
-                    .filterNot { it.reminder || it.alarm || it.screenBreak || it.noScreen }
-                    .map { it.range } +
-                    SchedulerDomain.undrawnWork(displayState, displayFloorMillis, visibleSpanEndMillis, shownPlanPanels)
-            val inactivityUntilMillis =
-                maxOf(nowMillis, definitiveFrontMillis)
-            val pastInactivityRecords =
-                Perf.measure("display.inactivityBands") {
-                SchedulerDomain.derivedInactivityBands(pastCoveredRegions, displayFloorMillis, inactivityUntilMillis)
-                    .let { gaps ->
-                        // PRD §12 "∞ start": the earliest band is open-ended into the past when nothing precedes it.
-                        val open = SchedulerDomain.derivedBandsOpenStart(gaps, earliestEvidenceMillis)
-                        gaps.map { gap ->
-                            CalendarRecord(
-                                title = "Inactivity",
-                                range = gap,
-                                inactivity = true,
-                                restrictiveKind = PeriodKinds.INACTIVITY,
-                                openStart = open != null && gap.startEpochMillis == open,
-                            )
-                        }
-                    }
-                }
-            // PRD §8 calendar LAYERS: two decorative oblique-line layers over the timeline — one for "no computer
-            // was unlocked", one (opposite slope) for "no phone was unlocked". Where BOTH fall, the stretch is a
-            // NO-SCREEN period (the user's own definition), which is the same set §9 places the off-screen tasks
-            // in and §15 counts as a pause.
-            //
-            // Each layer has two sources, answering different halves of the timeline:
-            //   • the PAST is evidence — that device kind's own OS lock/standby history, or, when no device of the
-            //     kind can be asked at all, the whole asked past (a device nobody can vouch for was locked).
-            //   • the FUTURE is assertion — nothing has been observed yet, so only what the rules PROMISE will be
-            //     unlocked-by-nobody counts: the §17 sleep windows and the §15 screen breaks, **each only when
-            //     its kind carries the layer** (the period edit window's companions,
-            //     [org.example.project.scheduler.domain.PeriodKindConfig.assertedLayers]). By default neither does:
-            //     a sleep window carries a "no screen" period, which is its own statement with its own drawing,
-            //     and a break is an inactivity period, which carries nothing.
-            // The user's own periods assert a layer by their KIND and its companions (PRD §8,
-            // [SchedulerDomain.assertedLayerRanges]) — a "no computer unlocked" / "no phone unlocked" period is the
-            // user saying ONE of them. The derivation never overwrites either.
+            // PRD §8 calendar LAYERS: "screen on", "computer" and "phone", where a device of the account had its screen on
+            // ([ScreenElements]). Never where none had: "no computer unlocked", "no phone unlocked" and "no screen" are no elements of
+            // `docs/scheduler/`. Behind the line only: nothing is known of a device ahead of it.
             val periodKindConfig = displayState.periodKindConfig
-            val sleepAssertedLayers = periodKindConfig.assertedLayers(PeriodKinds.SLEEP)
-            val futureSleepRegions =
-                if (sleepAssertedLayers.isEmpty()) {
-                    emptyList()
-                } else {
-                    displaySleepRegions.filter { it.endEpochMillis > nowMillis }
-                        .map { TaskTimeRange(maxOf(it.startEpochMillis, nowMillis), it.endEpochMillis) }
-                }
             val layerRecords =
                 Perf.measure("display.layerRecords") {
-                // Every kind the periods the user drew state, through the account's rules — the away spells counted
-                // as this device's fake layer, so a drawn "no screen" does not lay "no computer unlocked" over an
-                // away spell ("except when the 'or' condition is already verified"). And where this device's OS log
-                // KNOWS it was unlocked in the past, the "or" lays "not on a computer" instead (user rule,
-                // 2026-10-01).
-                val stated =
-                    SchedulerDomain.statedKindRegions(
-                        // The layers a period lays stop where the period does: less what an older build's line crossed of it.
-                        SchedulerDomain.afterCrossings(
-                            shownPlanPanels, displayState.periodCrossings, periodKindConfig,
-                        ),
-                        periodKindConfig,
-                        away = mapOf(PeriodKinds.fakeLayerKind(ownLayer) to declaredAwayRegions),
-                        knownAbsent = mapOf(PeriodKinds.layerKind(ownLayer) to ownKnownUnlocked),
-                        // What the Sleep window gives way to is the placed panels where they STAND — as for its band.
-                        placedTasks = placedStanding,
-                        // The breaks drawn: each carries a "no screen" period, which lays the layers like a drawn one.
-                        breaks =
-                            if (displayState.showScreenBreaks) {
-                                displaySidePanels.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-                            } else {
-                                emptyList()
-                            },
-                    )
-                SchedulerDomain.ActivityLayer.entries.flatMap { layer ->
-                    // Every device of the layer's kind associated with the account: this one by its OS record, the others by
-                    // the rows the account holds of them (their sessions and their OS records). Null only where nothing
-                    // can tell; this device's record not read yet, nothing known locked.
-                    val layerLocked =
-                        org.example.project.scheduler.domain.DeviceAssociation.layerLocked(
-                            layer = layer,
-                            ownLayer = ownLayer,
-                            ownLocked = lockedIntervals,
-                            ownScanned = lockHistoryScanned,
-                            ownAssociated = ownAssociated,
-                            rows = activeSessions,
-                            ownDeviceId = engine.ownDeviceId,
-                            sinceMillis = displayFloorMillis,
-                            untilMillis = nowMillis,
-                        )
-                    // The "I'm away" stretches belong to THIS device's FAKE layer alone — a press on the computer says
-                    // nothing about the phone, and a device declared away is unlocked (`docs/scheduler/scheduler requirements.md`
-                    // § *$now line$ 3 modes*: "not on a computer", drawn as its own band below).
-                    val layerAway = if (layer == ownLayer) declaredAwayRegions else emptyList()
-                    // What the RULES promise for this layer: the breaks and the future sleep windows whose kind
-                    // carries it.
-                    val layerAssertedAll =
-                        SchedulerDomain.mergeOccupied(
-                            displaySidePanels
-                                .filter {
-                                    it.restrictiveKind.isNotEmpty() &&
-                                        layer in periodKindConfig.assertedLayers(it.restrictiveKind)
-                                }
-                                .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) } +
-                                (if (layer in sleepAssertedLayers) futureSleepRegions else emptyList()),
-                        )
-                    // The periods the user DREW asserting this layer (PRD §8, by their kind). Hoisted because
-                    // it is the second half of what the dots below are asked about: a hand-drawn period and an
-                    // away spell are the same thing said two ways — the user's own word about who was at a
-                    // screen — while everything in [layerAssertedAll] is the APP promising something.
-                    val layerStated = stated[PeriodKinds.layerKind(layer)].orEmpty()
-                    val regions =
-                        SchedulerDomain.layerRegions(
-                            lockedIntervals = layerLocked,
-                            assertedRegions = layerAssertedAll + layerStated,
-                            sinceMillis = displayFloorMillis,
-                            untilMillis = nowMillis,
-                        )
-                    // The FAKE layer: the away spells and the periods drawn of the fake kind, wherever the real layer
-                    // is not ("'not on a computer' can't be with 'no computer unlocked'").
-                    val fakeRegions =
-                        SchedulerDomain.fakeLayerRegions(
-                            layerAway + stated[PeriodKinds.fakeLayerKind(layer)].orEmpty(),
-                            regions,
-                        )
-                    // PRD §8: the sub-stretches of
-                    // this hatch that a device of the layer's kind really was UNLOCKED for, the user having said
-                    // otherwise — a period they drew over hours already
-                    // elapsed. They are drawn DOTTED, so the band is emitted as one record per stretch of each
-                    // kind rather than one per merged region. Nothing else about them differs: same title, same
-                    // layer, so the hover bubble names the layer once whichever piece the cursor is over (the
-                    // time it reads beside it is that piece's, which is the stretch the dots are true of).
-                    //
-                    // The dots are NOT the blue outline again ("an outline says who put this here", 2026-09-12,
-                    // which is why they were deleted that morning and restored that afternoon): an outline says
-                    // a hand placed this — the away button places no period at all, and a drawn period wears one
-                    // whether or not anything contradicts it — while the dots say the machine's own log
-                    // disagrees. Both marks, two questions.
-                    val declared =
-                        SchedulerDomain.declaredLayerRegions(
-                            regions = regions,
-                            declaredRegions = layerStated,
-                            lockedIntervals = layerLocked,
-                            sinceMillis = displayFloorMillis,
-                            untilMillis = nowMillis,
-                        )
-                    // PRD §12 "∞ start": the earliest layer region is open-ended into the past when nothing at all
-                    // precedes it (an emptied DB) — its drawn start is only the display floor, so it reads "∞".
-                    // Asked of the MERGED regions, so splitting a band for the dots cannot move the ∞.
-                    val layerOpenStart = SchedulerDomain.derivedBandsOpenStart(regions, earliestEvidenceMillis)
-                    // "Not on a computer" IS the dotted oblique lines (user, 2026-10-01): a stretch the user said nobody
-                    // was at while the OS saw the device unlocked is that kind, drawn and named as its fake band — not a
-                    // dotted copy of the real layer under the real layer's name.
-                    val solid = SchedulerDomain.subtractRegions(regions, declared)
-                    solid.map { region ->
-                        CalendarRecord(
-                            title = layer.calendarLabel,
-                            range = region,
-                            layer = layer,
-                            openStart = layerOpenStart != null && region.startEpochMillis == layerOpenStart,
-                        )
-                    } +
-                        SchedulerDomain.mergeOccupied(fakeRegions + declared).map { region ->
-                            CalendarRecord(
-                                title = PeriodKinds.periodTitle(PeriodKinds.fakeLayerKind(layer)),
-                                range = region,
-                                layer = layer,
-                                layerFake = true,
-                            )
-                        }
-                }
+                    org.example.project.scheduler.domain.ScreenElements.regions(
+                        ownLayer = ownLayer,
+                        ownLocked = lockedIntervals,
+                        ownScanned = lockHistoryScanned,
+                        ownAssociated = ownAssociated,
+                        rows = activeSessions,
+                        ownDeviceId = engine.ownDeviceId,
+                        panels = shownPlanPanels,
+                        sinceMillis = displayFloorMillis,
+                        untilMillis = nowMillis,
+                    ).flatMap { (kind, regions) -> regions.map { CalendarRecord(title = PeriodKinds.periodTitle(kind), range = it, layer = kind) } }
                 }
             layersHolder.records = layerRecords
             layersHolder.config = periodKindConfig
-            // Where each stands: under a break that refuses it a placed panel is not there, and takes no layer.
-            layersHolder.placed =
-                SchedulerDomain.placedTasksOutsideBreaks(
-                    shownPlanPanels,
-                    if (displayState.showScreenBreaks) displaySidePanels else emptyList(),
-                    tasksInPeriods, displayState.periodKindConfig,
-                )
-            layersHolder.tasks = tasksInPeriods
             layersHolder.breaks =
                 if (displayState.showScreenBreaks) {
                     displaySidePanels.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) to it.restrictiveKind }
                 } else {
                     emptyList()
                 }
-            val calendarRecords = drawnBaseRecords + pastInactivityRecords + layerRecords +
+            val calendarRecords = drawnBaseRecords + layerRecords +
                 displayAlarmOccurrences.map { occurrence ->
                     // PRD §18: a zero-duration marker at the ring instant. Named by the alarm's label, falling
                     // back to its time of day so a nameless alarm still reads as something on the calendar.
@@ -4739,8 +4500,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         shownState.chores, shownState.sleep, shownState.sleepingSinceMillis,
                         shownState.showScreenBreaks, shownState.showReminders, shownState.userRules,
                         inactivityGaps, activeSince, inactiveSince, activeSessions,
-                        declaredAwaySpans,
-                        lockedIntervals, lockHistoryScanned,
+                        lockedIntervals, lockHistoryScanned, ownAssociated,
                         // Without where the line is in it: the engine re-publishes the record every 20 s to move
                         // that alone, and the calendar reads it only to know the record is not two days stale.
                         shownFrozenBreaks?.copy(untilMillis = 0L, lineMillis = 0L),
@@ -5465,7 +5225,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 // schedulable leaf task — a parent is a grouping and is never placed,
                                 // so its window is text only.
                                 isLeaf = SchedulerDomain.isLeafTask(popupState, taskId),
-                                periodKinds = popupState.allPeriodKinds,
+                                periodKinds = SearchDomain.resilienceKinds(popupState),
                                 onAddPeriodKind = { popupDispatch(SchedulerIntent.AddPeriodKind(it)) },
                                 onEditPeriodKind = { openElementSearch(SearchDomain.Kind.RestrictivePeriod, it) },
                                 onSave = { resilience, entries ->
@@ -7266,7 +7026,8 @@ private fun mergePanelsForDisplay(
         SchedulerDomain.groupSameTaskPanelsForDisplay(blocks, bridgeGaps = !showScreenBreaks, sleepRegions = sleepRanges).map { group ->
             val head = group.first()
             CalendarRecord(
-                title = head.title,
+                // (an older build titled it "Inactivity", which is no element any more)
+                title = if (head.taskId == null && head.restrictiveKind == PeriodKinds.INACTIVITY && head.title == "Inactivity") PeriodKinds.periodTitle(PeriodKinds.INACTIVITY) else head.title,
                 range = TaskTimeRange(head.startEpochMillis, group.maxOf { it.endEpochMillis }),
                 manual = true,
                 entryId = head.id,

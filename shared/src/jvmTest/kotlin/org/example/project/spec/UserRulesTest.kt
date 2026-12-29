@@ -343,6 +343,7 @@ class UserRulesTest {
         assertNotNull(UserRules.check(state, "goals: PresenceRatios"))
         assertNotNull(UserRules.check(state, "goals: PresenceRatios ≫ minimize \"inactivity\" ≫ MinimumTimes"))
         assertNull(UserRules.check(state, "goals: minimize \"inactivity\" ≫ PresenceRatios ≫ MinimumTimes"))
+        assertNull(UserRules.check(state, "goals: minimize periods with no \"task\" ≫ PresenceRatios ≫ MinimumTimes"))
     }
 
     /** What the goal form writes: one goals line, kept valid as goals are added and taken back. */

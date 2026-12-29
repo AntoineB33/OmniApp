@@ -330,21 +330,11 @@ data class CalendarRecord(
      */
     val inactivity: Boolean = false,
     /**
-     * PRD §8 calendar LAYERS: when set, this record is not a panel at all but one region of one decorative
-     * layer — the oblique-line hatch saying "no computer was unlocked" or (opposite slope) "no phone was
-     * unlocked". Layers are drawn ACROSS the day column over whatever else is there, displacing nothing; a
-     * region carrying both layers is a no-screen period. Display-only: no [entryId], never interactive.
+     * PRD §8 calendar LAYERS: when set, this record is not a panel but a stretch a device of the account had its screen on, and this the
+     * element it is ([PeriodKinds.DEVICE_KINDS]: "screen on", "computer", "phone"; `ScreenElements`). Drawn ACROSS the day column in its
+     * kind's drawing, displacing nothing. Display-only: no [entryId], never interactive.
      */
-    val layer: SchedulerDomain.ActivityLayer? = null,
-    /**
-     * this region is [layer]'s **fake** half — "not on a
-     * computer" / "not on a phone", a device of that kind unlocked and declared away. Drawn with the
-     * fake kind's own drawing ([PeriodKinds.fakeLayerKind], dotted obliques by default) and named by it in the bubble.
-     * It is also every stretch the user stated the real layer over while the OS saw the device unlocked
-     * (`SchedulerDomain.declaredLayerRegions`): "not on a computer" IS the dotted oblique lines (user, 2026-10-01), so
-     * there is no dotted copy of the real layer.
-     */
-    val layerFake: Boolean = false,
+    val layer: String? = null,
     /**
      * PRD §8/§9 no-screen period: a user-authored "No screen" panel, drawn as a decorative hatched block
      * (a pattern over the real panels). Off-screen tasks schedule inside it; on-screen tasks never do.
@@ -431,10 +421,8 @@ data class PlacedRecord(
     val sleep: Boolean = false,
     /** PRD §8: a grey period the scheduler places nothing in (hand-added, or a §17 sleep window). */
     val inactivity: Boolean = false,
-    /** PRD §8: one region of one decorative layer ("no computer/phone unlocked"). See [CalendarRecord.layer]. */
-    val layer: SchedulerDomain.ActivityLayer? = null,
-    /** The fake half of [layer]. See [CalendarRecord.layerFake]. */
-    val layerFake: Boolean = false,
+    /** PRD §8: what a device put on the line ("screen on", "computer", "phone"). See [CalendarRecord.layer]. */
+    val layer: String? = null,
     /** PRD §8/§9 no-screen period: a user-authored "No screen" panel, rendered as a hatched block. */
     val noScreen: Boolean = false,
     /** `side-dev/README.md`: which KIND of restrictive period this block is, blank if it is not one. */
@@ -584,7 +572,6 @@ fun recordsForDay(
             sleep = record.sleep,
             inactivity = record.inactivity,
             layer = record.layer,
-            layerFake = record.layerFake,
             noScreen = record.noScreen,
             restrictiveKind = record.restrictiveKind,
             breakKind = record.breakKind,
@@ -755,80 +742,22 @@ internal fun blocksForBlockDrag(
     }
 }
 
-/** PRD §8: a past or planned stretch nothing covers — the app's own DERIVED Inactivity band, no hand behind it. */
-internal fun isDerivedInactivityRecord(r: PlacedRecord): Boolean =
-    r.entryId == null && r.inactivity && r.restrictiveKind == PeriodKinds.INACTIVITY
-
 /**
- * PRD §8 (user rule 2026-10-02): **the periods as a drag of the task block [dragged] to [range] would leave
- * them** — both halves of what the release does, read for the preview:
- *  - the reducer's override rule: a task panel placed by hand takes the periods the USER drew that refuse its
- *    task ([refuses]), and nothing else;
- *  - the DERIVED Inactivity bands, which are whatever nothing covers: the stretch the block has left is idle
- *    (wherever none of the other [blocks], the [sleepBands] or the user's own periods still cover it), and the
- *    idle stretch it is carried into gives way ([SchedulerDomain.inactivityBandsAfterMove]).
+ * PRD §8 (user rule 2026-10-02): **the periods as a drag of the task block [dragged] to [range] would leave them**, for the preview: the
+ * reducer's override rule — a task panel placed by hand takes the periods the USER drew that refuse its task ([refuses]), and nothing else.
  */
 internal fun periodsForBlockDrag(
     periods: List<PlacedRecord>,
-    blocks: List<PlacedRecord>,
-    sleepBands: List<PlacedRecord>,
     dragged: PlacedRecord,
     range: TaskTimeRange,
     midnightMillis: Long,
     refuses: (TaskId?, String) -> Boolean,
-): List<PlacedRecord> {
-    if (!isTaskPanelRecord(dragged) || dragged.inactivity) return periods
-    val (derived, stated) = periods.partition(::isDerivedInactivityRecord)
-    val statedLive = stated.flatMap { period ->
-        if (period.outline == SchedulerDomain.PanelOutline.User && refuses(dragged.taskId, period.restrictiveKind)) {
-            retractedForPreview(period, range, midnightMillis)
-        } else {
-            listOf(period)
-        }
+): List<PlacedRecord> =
+    if (!isTaskPanelRecord(dragged) || dragged.inactivity) periods
+    else periods.flatMap { period ->
+        if (period.outline == SchedulerDomain.PanelOutline.User && refuses(dragged.taskId, period.restrictiveKind)) retractedForPreview(period, range, midnightMillis)
+        else listOf(period)
     }
-    fun full(r: PlacedRecord) = TaskTimeRange(r.fullStartMillis, r.fullEndMillis)
-    val draggedKey = calendarBlockKey(dragged)
-    val bands =
-        SchedulerDomain.inactivityBandsAfterMove(
-            bands = derived.map(::full),
-            // A block past the definitive-schedule front lies where no band is derived at all.
-            vacated = full(dragged).takeUnless { dragged.provisional },
-            placed = range,
-            // What `App` counts as covering the timeline, the dragged block aside: every other block, the
-            // sleep windows, and the periods that are not a no-screen statement.
-            stillCovered =
-                blocks.filter { calendarBlockKey(it) != draggedKey }.map(::full) +
-                    sleepBands.map(::full) +
-                    statedLive.filterNot { it.noScreen }.map(::full),
-        )
-    val dayEndMillis = midnightMillis + 24L * 3_600_000L
-    val derivedLive = bands.mapNotNull { band ->
-        // A band the drag has not touched is the record it already was — line-following edges and all.
-        derived.firstOrNull { full(it) == band }?.let { return@mapNotNull it }
-        val startHour = ((band.startEpochMillis - midnightMillis) / 3_600_000f).coerceIn(0f, 24f)
-        val endHour = ((band.endEpochMillis - midnightMillis) / 3_600_000f).coerceIn(0f, 24f)
-        if (endHour <= startHour || band.endEpochMillis <= midnightMillis || band.startEpochMillis >= dayEndMillis) {
-            null
-        } else {
-            val head = derived.firstOrNull { it.fullStartMillis == band.startEpochMillis }
-            val tail = derived.firstOrNull { it.fullEndMillis == band.endEpochMillis }
-            PlacedRecord(
-                title = (head ?: tail ?: derived.firstOrNull())?.title ?: "Inactivity",
-                startHour = startHour,
-                endHour = endHour,
-                scheduled = false,
-                inactivity = true,
-                restrictiveKind = PeriodKinds.INACTIVITY,
-                openStart = head?.openStart == true,
-                fullStartMillis = band.startEpochMillis,
-                fullEndMillis = band.endEpochMillis,
-                startFollowsLine = head?.startFollowsLine == true,
-                endFollowsLine = tail?.endFollowsLine == true,
-            )
-        }
-    }
-    return statedLive + derivedLive
-}
 
 /**
  * PRD §15 (user rule 2026-10-02): **[layout] with a hole cut in every task block wherever a screen break its
@@ -1571,7 +1500,7 @@ fun calendarElementDrafts(hits: List<PlacedRecord>): List<CalendarElements.Draft
 /**
  * PRD §8 (user rule 2026-10-01): **the distinct THINGS at the cursor** — what the Search window the calendar's "edit…"
  * opens lists there, so the menu says "edit…" exactly when that is more than one: a task (however many of its boxes),
- * a kind of period — a drawn one or a LAYER band ([layerHits], the hatch read off the lock history, which is in no
+ * a kind of period — a drawn one or a LAYER band ([layerHits], read off the devices' records, which are in no
  * other hit list), a reminder, an alarm, a timer. Keyed as `SearchDomain.keyOf` keys them.
  */
 fun calendarThingsAt(hits: List<PlacedRecord>, layerHits: List<PlacedRecord>): Set<String> =
@@ -1585,14 +1514,8 @@ fun calendarThingsAt(hits: List<PlacedRecord>, layerHits: List<PlacedRecord>): S
                 hit.alarm -> add("Alarm/" + hit.entryId)
             }
         }
-        for (band in layerHits) add("RestrictivePeriod/" + layerKindOf(band))
+        for (band in layerHits) band.layer?.let { add("RestrictivePeriod/" + it) }
     }
-
-/** The kind of period a layer band is: its layer's own, or its FAKE one ("not on a …"). */
-private fun layerKindOf(band: PlacedRecord): String {
-    val layer = band.layer ?: return ""
-    return if (band.layerFake) PeriodKinds.fakeLayerKind(layer) else PeriodKinds.layerKind(layer)
-}
 
 private fun fullRange(r: PlacedRecord) = TaskTimeRange(r.fullStartMillis, r.fullEndMillis)
 
@@ -1611,109 +1534,6 @@ private fun pieceOf(record: PlacedRecord, piece: TaskTimeRange, midnightMillis: 
         startFollowsLine = record.startFollowsLine && piece.startEpochMillis == record.fullStartMillis,
         endFollowsLine = record.endFollowsLine && piece.endEpochMillis == record.fullEndMillis,
     )
-}
-
-/** Each layer kind's stretches, off the bands ([SchedulerDomain.kindsDerivedFromLayers]'s input). */
-internal fun layerKindRegions(layerBands: List<PlacedRecord>): Map<String, List<TaskTimeRange>> =
-    layerBands.groupBy(::layerKindOf).mapValues { (_, bands) -> SchedulerDomain.mergeOccupied(bands.map(::fullRange)) }
-
-/**
- * PRD §8 (user rule 2026-10-02): **the task panels the user placed among [blocks]**, as
- * [SchedulerDomain.layerRetractionCuts] asks for them — each with its task and its span. [dragged] is the block a
- * drag holds and where the drag has it: it counts whoever placed it (the release makes it the user's), at the
- * bounds of the preview.
- *
- * **Each panel where it STANDS** (anomaly 2026-10-08: *"the held task panel retracts to $now line$, but strangely
- * both "no computer unlocked" and "no phone unlocked" are retracted in the 15min break right after"*): a screen
- * break among [breaks] that [refuses] the panel's task cuts a hole in its drawing ([layoutWithBreakHoles], the same
- * question asked of the same kind), and where the panel does not stand it takes nothing from the layers — a panel a
- * break covers end to end takes nothing at all.
- */
-internal fun placedPanelSpans(
-    blocks: List<PlacedRecord>,
-    dragged: Pair<String, TaskTimeRange>? = null,
-    breaks: List<PlacedRecord> = emptyList(),
-    refuses: (TaskId?, String) -> Boolean = { _, _ -> true },
-): List<Pair<TaskId?, TaskTimeRange>> =
-    blocks.flatMap { block ->
-        if (!isTaskPanelRecord(block) || block.inactivity) return@flatMap emptyList()
-        val held = dragged?.takeIf { calendarBlockKey(block) == it.first }
-        val span =
-            when {
-                held != null -> held.second
-                block.entryId != null && block.outline == SchedulerDomain.PanelOutline.User -> fullRange(block)
-                else -> return@flatMap emptyList()
-            }
-        val holes =
-            breaks.filter {
-                it.fullEndMillis > span.startEpochMillis && it.fullStartMillis < span.endEpochMillis &&
-                    refuses(block.taskId, it.breakKind.ifBlank { PeriodKinds.INACTIVITY })
-            }.map(::fullRange)
-        val standing = if (holes.isEmpty()) listOf(span) else SchedulerDomain.subtractRegions(listOf(span), holes)
-        standing.map { block.taskId to it }
-    }
-
-/**
- * PRD §8 (user rule 2026-10-02): **the layer bands as the task panels placed by hand leave them** — cut wherever
- * such a panel lies in a period the bands derive that refuses its task ([SchedulerDomain.layerRetractionCuts]): by
- * default an on-screen task where both layers fall, which is a "no screen" period. Always from the bands AT REST,
- * so what a drag retracts grows back as it recedes.
- */
-internal fun layerBandsAroundPlaced(
-    layerBands: List<PlacedRecord>,
-    placed: List<Pair<TaskId?, TaskTimeRange>>,
-    config: PeriodKindConfig,
-    refuses: (TaskId?, String) -> Boolean,
-    midnightMillis: Long,
-): List<PlacedRecord> {
-    if (layerBands.isEmpty() || placed.isEmpty()) return layerBands
-    val cuts = SchedulerDomain.layerRetractionCuts(layerKindRegions(layerBands), placed, config, refuses)
-    if (cuts.isEmpty()) return layerBands
-    return layerBands.flatMap { band ->
-        SchedulerDomain.subtractRegions(listOf(fullRange(band)), cuts).mapNotNull { pieceOf(band, it, midnightMillis) }
-    }
-}
-
-/**
- * PRD §8 (anomaly 2026-10-02): **the periods the account's rules derive from the layer bands, for the hover
- * bubble** — "No screen" where "no computer unlocked" and "no phone unlocked" both fall. Nothing draws them (the
- * two hatches are the drawing), so the bubble is where they are named; a stretch a [stated] period or sleep band
- * already names that kind over (itself or as a companion) is left to it.
- */
-internal fun derivedLayerPeriods(
-    layerBands: List<PlacedRecord>,
-    stated: List<PlacedRecord>,
-    config: PeriodKindConfig,
-    midnightMillis: Long,
-): List<PlacedRecord> {
-    val derived = SchedulerDomain.kindsDerivedFromLayers(layerKindRegions(layerBands), config)
-    if (derived.isEmpty()) return emptyList()
-    val dayEndMillis = midnightMillis + 24L * 3_600_000L
-    return derived.flatMap { (kind, spans) ->
-        val named =
-            stated.filter {
-                // A break band names its own "No screen" in the bubble.
-                (it.screenBreak && kind == PeriodKinds.NO_SCREEN) ||
-                    kind in config.kindsOf(if (it.sleep) PeriodKinds.SLEEP else it.restrictiveKind)
-            }.map(::fullRange)
-        SchedulerDomain.subtractRegions(spans, named).mapNotNull { span ->
-            val startHour = ((span.startEpochMillis - midnightMillis) / 3_600_000f).coerceIn(0f, 24f)
-            val endHour = ((span.endEpochMillis - midnightMillis) / 3_600_000f).coerceIn(0f, 24f)
-            if (endHour <= startHour || span.endEpochMillis <= midnightMillis || span.startEpochMillis >= dayEndMillis) {
-                null
-            } else {
-                PlacedRecord(
-                    title = PeriodKinds.periodTitle(kind),
-                    startHour = startHour,
-                    endHour = endHour,
-                    scheduled = false,
-                    restrictiveKind = kind,
-                    fullStartMillis = span.startEpochMillis,
-                    fullEndMillis = span.endEpochMillis,
-                )
-            }
-        }
-    }
 }
 
 /**
@@ -4854,7 +4674,7 @@ private fun UserRulesField(rules: String, onApply: (String) -> Unit, label: Stri
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "One rule per line, as in docs/scheduler: - \"Gym\" → \"no screen\" on [l, l + 1h]",
+                "One rule per line, as in docs/scheduler: - \"Gym\" → no \"high eye-strain\" on [l, l + 1h]",
                 style = MaterialTheme.typography.labelSmall,
                 color = CalColors.muted,
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
@@ -6814,11 +6634,9 @@ private fun DayColumn(
     val screenBreakMarkers = records.filter { it.screenBreak }
     val alarmMarkers = records.filter { it.alarm }
     val sleepBands = records.filter { it.sleep }
-    // PRD §8 calendar LAYERS: the two decorative "nobody unlocked" hatches. They are not panels — they are
-    // drawn ACROSS the column over everything else and displace nothing, so they are kept out of every
-    // pipeline that lays panels out or hit-tests them. An idle stretch that carries no panel now draws no
-    // band at all (the derived "Inactivity"/"No screen" bands are gone); it simply shows the layers.
-    val restLayerBands = records.filter { it.layer != null }
+    // PRD §8 calendar LAYERS: where the devices had their screen on. They are not panels — they are drawn ACROSS the column and
+    // displace nothing, so they are kept out of every pipeline that lays panels out. A stretch nothing is on draws nothing.
+    val layerBands = records.filter { it.layer != null }
     // The period edit window's companions and drawings, for the layers, the sleep bands and the period boxes.
     val periodKindConfig = LocalPeriodKindConfig.current
     // PRD §8: **EVERY restrictive period leaves the block pipeline.** A period is not an object owning a
@@ -6840,9 +6658,6 @@ private fun DayColumn(
             it.reminder || it.screenBreak || it.alarm || it.sleep || it.layer != null ||
                 isRestrictivePeriodRecord(it)
         }
-    // User rule 2026-10-02: **the layers give way to the task panels the user placed** wherever such a panel
-    // lies in a period the layers derive that refuses its task — by default an on-screen task where both layers
-    // fall, a "no screen" period ([layerBandsAroundPlaced]). The bubble, the menu and the drawing all read these.
     val refuses = LocalPeriodRefusal.current
     val periodAtLine = LocalPeriodAtLine.current
     val dayMidnightMillis = LocalDateTime(day.year, day.month, day.day, 0, 0)
@@ -6850,22 +6665,6 @@ private fun DayColumn(
     // The instant this column's hour 0 stands for: its midnight, or its slice's origin ([DaySlice]). Every instant
     // below is turned into an hour from it, so it lands where the (moved) records do.
     val midnightMillis = dayMidnightMillis + (slice.originHour * 3_600_000.0).roundToLong()
-    val layerBands =
-        remember(restLayerBands, blockRecords, screenBreakMarkers, periodKindConfig, refuses, midnightMillis) {
-            layerBandsAroundPlaced(
-                restLayerBands, placedPanelSpans(blockRecords, breaks = screenBreakMarkers, refuses = refuses),
-                periodKindConfig, refuses, midnightMillis,
-            )
-        }
-    // What the account's rules derive from them ("No screen" under both): named in the hover bubble.
-    val derivedLayerPeriods =
-        remember(layerBands, periodHits, sleepBands, screenBreakMarkers, periodKindConfig, midnightMillis) {
-            derivedLayerPeriods(layerBands, periodHits + sleepBands + screenBreakMarkers, periodKindConfig, midnightMillis)
-                .let { periods ->
-                    // Read from the slice's origin like the rest, and cut to it ([DaySlice]).
-                    if (slice.isWholeDay) periods else periods.map { it.inSlice(DaySlice(0f, slice.lengthHours)) }
-                }
-        }
     // PRD §8: the drawn period boxes — one per period ([periodSegments]).
     // Cached on the record list like [overlapLayout], for the same reason: this column recomposes for every
     // state change App's body sees, and the partition is a pure function of the periods.
@@ -6960,51 +6759,18 @@ private fun DayColumn(
                 }
             }
             layerBands.forEach { band ->
-                val layer = band.layer ?: return@forEach
+                val kind = band.layer ?: return@forEach
                 add(
                     BubbleOverlay(
                         band.startHour,
                         band.endHour,
-                        CalendarBubbleSection(
-                            bubbleKind(layer),
-                            if (band.layerFake) PeriodKinds.periodTitle(PeriodKinds.fakeLayerKind(layer)) else layer.calendarLabel,
-                            placedTimeRange(band, tz),
-                        ),
+                        CalendarBubbleSection(CalendarBubbleSection.Kind.Device, PeriodKinds.periodTitle(kind), placedTimeRange(band, tz)),
                     ),
                 )
             }
-            // every break is *"always accompanied by the 'no
-            // screen' period"* — named over the break's own span, with whatever else its kind carries (anomaly
-            // 2026-10-02: a 15-min break ahead of the line read as the break alone).
+            // What a break's kind carries, over the break's own span.
             screenBreakMarkers.forEach { band ->
-                val times = placedTimeRange(band, tz)
-                val companions = companionBubbleSections(band.breakKind, periodKindConfig, times)
-                val sections =
-                    if (companions.any { it.kind == CalendarBubbleSection.Kind.NoScreen }) {
-                        companions
-                    } else {
-                        companions +
-                            CalendarBubbleSection(CalendarBubbleSection.Kind.NoScreen, PeriodKinds.periodTitle(PeriodKinds.NO_SCREEN), times)
-                    }
-                sections.forEach { add(BubbleOverlay(band.startHour, band.endHour, it)) }
-            }
-            // What the rules derive from the layers — "No screen" where both fall — has no drawing of its own.
-            derivedLayerPeriods.forEach { period ->
-                add(
-                    BubbleOverlay(
-                        period.startHour,
-                        period.endHour,
-                        CalendarBubbleSection(
-                            if (period.restrictiveKind == PeriodKinds.NO_SCREEN) {
-                                CalendarBubbleSection.Kind.NoScreen
-                            } else {
-                                CalendarBubbleSection.Kind.Inactivity
-                            },
-                            period.title,
-                            placedTimeRange(period, tz),
-                        ),
-                    ),
-                )
+                companionBubbleSections(band.breakKind, periodKindConfig, placedTimeRange(band, tz)).forEach { add(BubbleOverlay(band.startHour, band.endHour, it)) }
             }
         }
     // PRD §8: what an element drawn OVER the panels owes the ones it hides — every task / period panel by
@@ -7275,22 +7041,13 @@ private fun DayColumn(
             effRecords.firstOrNull { calendarBlockKey(it) == preview.key }?.let { dragged ->
                 periodSegments(
                     periodsForBlockDrag(
-                        periodRecords, effRecords, sleepBands, dragged, preview.range, midnightMillis, refuses,
+                        periodRecords, dragged, preview.range, midnightMillis, refuses,
                     ).map { it.inSliceLength() },
                 )
             }
         } ?: drawnPeriods
     // The layer bands as DRAWN: at rest but while a task block is dragged — the layers give way under it live, as
     // the release will leave them, and grow back where it was (the cut is taken from the bands at rest).
-    val shownLayerBands =
-        dragPreview?.let { preview ->
-            layerBandsAroundPlaced(
-                restLayerBands,
-                placedPanelSpans(effRecords, preview.key to preview.range, screenBreakMarkers, refuses),
-                periodKindConfig, refuses, midnightMillis,
-            ).map { it.inSliceLength() }
-        } ?: layerBands
-
     // Epoch millis at a vertical pixel offset within this 24-hour column. [currentHourHeightPx], never
     // `hourHeight`: this is called from the gesture closure, which outlives a zoom (above) — and it is what
     // anchors "add…", so a stale scale would lay the new thing at an hour nobody pointed at.
@@ -8068,7 +7825,7 @@ private fun DayColumn(
         // User rule 2026-10-01: what of this column crosses a task panel, which the panel redraws over itself in the
         // colour of highest contrast with its task's ([PanelDecor]) — the same markings, outlines and lines the
         // column draws under the panels below. Held on what it reads, so a keystroke elsewhere costs nothing.
-        val panelDecor = remember(sleepBands, shownPeriods, shownLayerBands, periodKindConfig, tickSeconds, slice.originHour) {
+        val panelDecor = remember(sleepBands, shownPeriods, layerBands, periodKindConfig, tickSeconds, slice.originHour) {
             val sleepDrawingsForPanels = periodKindConfig.boxDrawings(PeriodKinds.SLEEP)
             PanelDecor(
                 bands =
@@ -8085,9 +7842,8 @@ private fun DayColumn(
                                 outlined = periodSegmentOutline(segment).let { outlineColor(it) != null && !outlineOnTop(it) },
                             )
                         } +
-                        shownLayerBands.map { band ->
-                            val kind = if (band.layerFake) PeriodKinds.fakeLayerKind(band.layer!!) else PeriodKinds.layerKind(band.layer!!)
-                            PanelDecorBand(band.startHour, band.endHour, listOf(periodKindConfig.drawing(kind)), outlined = false)
+                        layerBands.map { band ->
+                            PanelDecorBand(band.startHour, band.endHour, listOf(periodKindConfig.drawing(band.layer!!)), outlined = false)
                         },
                 tickSeconds = tickSeconds,
                 originHour = slice.originHour,
@@ -8473,7 +8229,7 @@ private fun DayColumn(
         // have to stay crisp — the tags top everything, being the one marker that is clicked. A stretch carrying BOTH slopes is a no-screen period — the user's definition, and the same
         // set §9 places the off-screen tasks in. Non-interactive: a plain drawing Box registers no pointer
         // input, so every block underneath keeps its own hover, drag and right-click.
-        shownLayerBands.forEach { band ->
+        layerBands.forEach { band ->
             if (!onScreen(band.startHour, band.endHour)) return@forEach
             Box(
                 modifier = Modifier
@@ -8486,9 +8242,7 @@ private fun DayColumn(
                     .zIndex(-1f)
                     .clipToBounds()
                     .periodDrawing(
-                        periodKindConfig.drawing(
-                            if (band.layerFake) PeriodKinds.fakeLayerKind(band.layer!!) else PeriodKinds.layerKind(band.layer!!),
-                        ),
+                        periodKindConfig.drawing(band.layer!!),
                         CalColors.muted,
                     ),
             )
@@ -9407,8 +9161,8 @@ data class CalendarBubbleSection(
         Inactivity(org.example.project.scheduler.domain.CalendarBubbleRank.PERIOD),
         Sleep(org.example.project.scheduler.domain.CalendarBubbleRank.PERIOD),
         NoScreen(org.example.project.scheduler.domain.CalendarBubbleRank.PERIOD),
-        NoComputerUnlocked(org.example.project.scheduler.domain.CalendarBubbleRank.LAYER),
-        NoPhoneUnlocked(org.example.project.scheduler.domain.CalendarBubbleRank.LAYER),
+        /** "screen on", "computer", "phone". */
+        Device(org.example.project.scheduler.domain.CalendarBubbleRank.LAYER),
     }
 }
 
@@ -9594,13 +9348,6 @@ private fun blockBubbleOverlays(
     return listOf(BubbleOverlay(top, bottom, panelBubbleSection(record, tz, timeRange)))
 }
 
-/** PRD §8: which bubble section one of the two decorative [SchedulerDomain.ActivityLayer]s contributes. */
-private fun bubbleKind(layer: SchedulerDomain.ActivityLayer): CalendarBubbleSection.Kind =
-    when (layer) {
-        SchedulerDomain.ActivityLayer.NoComputerUnlocked -> CalendarBubbleSection.Kind.NoComputerUnlocked
-        SchedulerDomain.ActivityLayer.NoPhoneUnlocked -> CalendarBubbleSection.Kind.NoPhoneUnlocked
-    }
-
 /**
  * PRD §8: the bubble section a placed panel / derived band contributes — a real task, a §15 screen break, or
  * one of the grey / no-screen periods. [times] overrides the default start–end line (the block path appends
@@ -9626,9 +9373,8 @@ private fun panelBubbleSection(r: PlacedRecord, tz: TimeZone, times: String? = n
  * window's "No screen", a wind-down hour's). The same config the box's drawings read
  * ([PeriodKindConfig.boxDrawings]), so the bubble names what the pattern paints.
  *
- * The two layer kinds are left out for the reason the box leaves out their drawing: the layer band unions a
- * period's assertion with the OS evidence and names itself ([bubbleKind]), so naming them here would say one
- * statement twice.
+ * Those that are no element of `docs/scheduler/` any more ([PeriodKinds.FORMER_KINDS]: "no screen", which the rules still bring for the
+ * plan's sake) are not named.
  */
 internal fun companionBubbleSections(
     kind: String,
@@ -9638,14 +9384,9 @@ internal fun companionBubbleSections(
     if (kind.isBlank()) {
         emptyList()
     } else {
-        config.impliedKinds(kind).filterNot { it in PeriodKinds.LAYER_KINDS }.map { companion ->
-            val sectionKind =
-                when (companion) {
-                    PeriodKinds.SLEEP -> CalendarBubbleSection.Kind.Sleep
-                    PeriodKinds.NO_SCREEN -> CalendarBubbleSection.Kind.NoScreen
-                    else -> CalendarBubbleSection.Kind.Inactivity
-                }
-            CalendarBubbleSection(sectionKind, companion.replaceFirstChar { it.uppercase() }, times)
+        config.impliedKinds(kind).filterNot { it in PeriodKinds.FORMER_KINDS }.map { companion ->
+            val sectionKind = if (companion == PeriodKinds.SLEEP) CalendarBubbleSection.Kind.Sleep else CalendarBubbleSection.Kind.Inactivity
+            CalendarBubbleSection(sectionKind, PeriodKinds.periodTitle(companion).replaceFirstChar { it.uppercase() }, times)
         }
     }
 
@@ -10556,7 +10297,7 @@ private fun CalendarBlock(
 private fun decorativeBandLabel(r: PlacedRecord): String = when {
     r.sleep -> "Sleep"
     r.noScreen -> "No screen"
-    else -> r.title.ifBlank { "Inactivity" }
+    else -> r.title.ifBlank { PeriodKinds.periodTitle(PeriodKinds.INACTIVITY) }
 }
 
 /**
@@ -11414,7 +11155,7 @@ internal fun PeriodKindField(
                                 row.contains(typed, ignoreCase = true) ||
                                 PeriodKinds.periodTitle(row).contains(typed, ignoreCase = true)
                         }
-                        .map { NamingRow(it, it) }
+                        .map { NamingRow(it, org.example.project.scheduler.domain.UserRules.shownName(it)) }
                 val normalized = PeriodKinds.normalize(draft)
                 val create =
                     if (PeriodKinds.isUserDefined(normalized) && periodKindNamed(normalized, periodKinds).isBlank()) {

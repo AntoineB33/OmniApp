@@ -280,6 +280,15 @@ object PeriodKinds {
      */
     const val SCREEN_ON: String = "screen on"
 
+    /** *"When a computer of the account has the screen on → "computer""*: shown on the calendar where one had ([ScreenElements]). */
+    const val COMPUTER: String = "computer"
+
+    /** *"When a phone of the account has the screen on → "phone" (can be useful information on the calendar)"*. */
+    const val PHONE: String = "phone"
+
+    /** What the devices put on the line. None of them says who may run. */
+    val DEVICE_KINDS: Set<String> = linkedSetOf(SCREEN_ON, COMPUTER, PHONE)
+
     /**
      * **the kind of the 5-minute screen break**, "looking 20 feet away" like the two others
      * (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-25). So nothing that needs the eyes is in it, and *"Minimize
@@ -314,8 +323,17 @@ object PeriodKinds {
     val BUILT_IN: List<String> =
         listOf(
             INACTIVITY, SLEEP, NO_SCREEN, BEFORE_BED, NO_COMPUTER_UNLOCKED, NO_PHONE_UNLOCKED,
-            NOT_ON_A_COMPUTER, NOT_ON_A_PHONE, LOOKING_AWAY, NO_BREAK, SCREEN_ON,
+            NOT_ON_A_COMPUTER, NOT_ON_A_PHONE, LOOKING_AWAY, NO_BREAK, SCREEN_ON, COMPUTER, PHONE,
         )
+
+    /**
+     * **The kinds that are no element of `docs/scheduler/` any more** (it dropped "no computer unlocked", "no phone unlocked", "not on a …"
+     * and "no screen" on 2026-12-12, "looking 20 feet away" and "no break" on 2026-12-26, "inactivity" on 2026-12-27, which is only a mode's
+     * name; and has one break). They stay readable — an older build stored periods of them, and the plan is written in [NO_SCREEN] and
+     * [INACTIVITY] — but the calendar derives none and nothing offers one
+     * ([org.example.project.scheduler.state.SchedulerState.offeredPeriodKinds]).
+     */
+    val FORMER_KINDS: Set<String> by lazy { LAYER_KINDS + setOf(INACTIVITY, NO_SCREEN, LOOKING_AWAY, NO_BREAK, BREAK_20S, BREAK_15MIN) }
 
     /** The kinds' default "always present with it" sets until 2026-10-01 — the rest had none. */
     val LEGACY_DEFAULT_COMPANIONS: Map<String, Set<String>> =
@@ -548,7 +566,7 @@ object PeriodKinds {
      * constraint of each task, which may be given more. [NO_BREAK] refuses breaks, not tasks.
      */
     fun defaultResilience(kind: String): Double =
-        if (isLayerKind(kind) || kind in LOOKS_AWAY || kind == NO_BREAK || kind == SCREEN_ON || refusedTaskOf(kind) != null || namesTasks(kind) || isBreakMark(kind)) 1.0 else 0.0
+        if (isLayerKind(kind) || kind in LOOKS_AWAY || kind == NO_BREAK || kind in DEVICE_KINDS || refusedTaskOf(kind) != null || namesTasks(kind) || isBreakMark(kind)) 1.0 else 0.0
 
     /** The kinds that turn away only who needs the eyes. */
     private val LOOKS_AWAY = setOf(LOOKING_AWAY, BREAK_20S, BREAK_5MIN, BREAK_15MIN)
@@ -578,12 +596,9 @@ object PeriodKinds {
             // 1min before."
             BEFORE_BED -> PeriodKindStyle(PeriodDrawing.None, notices = listOf(20 * 60_000L, 60_000L))
             INACTIVITY, SLEEP, NO_SCREEN, LOOKING_AWAY, NO_BREAK, SCREEN_ON -> PeriodKindStyle(PeriodDrawing.None)
-            NO_COMPUTER_UNLOCKED -> PeriodKindStyle(PeriodDrawing.RisingObliques)
-            NO_PHONE_UNLOCKED -> PeriodKindStyle(PeriodDrawing.FallingObliques)
-            // The real layer's slope, DOTTED: the look an "I'm away" stretch has always had on the calendar (the
-            // user's word against an unlocked machine).
-            NOT_ON_A_COMPUTER -> PeriodKindStyle(PeriodDrawing.DottedRisingObliques)
-            NOT_ON_A_PHONE -> PeriodKindStyle(PeriodDrawing.DottedFallingObliques)
+            COMPUTER -> PeriodKindStyle(PeriodDrawing.RisingObliques)
+            PHONE -> PeriodKindStyle(PeriodDrawing.FallingObliques)
+            NO_COMPUTER_UNLOCKED, NO_PHONE_UNLOCKED, NOT_ON_A_COMPUTER, NOT_ON_A_PHONE -> PeriodKindStyle(PeriodDrawing.None)
             // Drawn as the grey family the breaks belong to.
             BREAK_20S -> PeriodKindStyle(PeriodDrawing.VerticalLines)
             // User rule 2026-10-16: the notification at the start of a 5 and a 15 minute break tells the timeline.
@@ -630,6 +645,9 @@ object PeriodKinds {
      * included.
      */
     fun isResilienceEditable(kind: String): Boolean = kind != INACTIVITY && !namesTasks(kind) && !isRemovalKind(kind)
+
+    /** The kinds no list asks a resilience to: what the devices put on the line, and the former ones that turned nobody away. */
+    fun saysNothingOfTasks(kind: String): Boolean = kind in DEVICE_KINDS || kind in LAYER_KINDS || kind == LOOKING_AWAY || kind == NO_BREAK
 
     /** A resilience is a multiplier in `[0, 1]`; anything outside is healed to the nearest bound. */
     fun clamp(value: Double): Double = if (value.isNaN()) 1.0 else value.coerceIn(0.0, 1.0)
@@ -683,16 +701,19 @@ object PeriodKinds {
     fun periodTitle(kind: String): String =
         when (kind) {
             NO_SCREEN -> "No screen"
-            INACTIVITY -> "Inactivity"
+            // (*"mode "inactivity" → no "task""*)
+            INACTIVITY -> "No task"
             SLEEP -> "Sleep"
             BEFORE_BED -> "Relaxing without screen"
-            NO_COMPUTER_UNLOCKED -> SchedulerDomain.ActivityLayer.NoComputerUnlocked.calendarLabel
-            NO_PHONE_UNLOCKED -> SchedulerDomain.ActivityLayer.NoPhoneUnlocked.calendarLabel
+            NO_COMPUTER_UNLOCKED -> "No computer unlocked"
+            NO_PHONE_UNLOCKED -> "No phone unlocked"
             NOT_ON_A_COMPUTER -> "Not on a computer"
             NOT_ON_A_PHONE -> "Not on a phone"
             LOOKING_AWAY -> "Looking 20 feet away"
             NO_BREAK -> "No break"
             SCREEN_ON -> "Screen on"
+            COMPUTER -> "Computer"
+            PHONE -> "Phone"
             BREAK_5MIN -> "Eye rest and moving"
             else -> kind
         }

@@ -67,8 +67,8 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 - **"minimum window discrepancy criterion"** (*"All those optimization goals are using"* it, 2026-12-27) is defined in none of the user's
   documents. The presence ratios are judged over every window, by the sum of the squared errors (`docs/scheduler_score.md`), where the
   user's `schedule.py` reports the largest one. The break goals and the time with no task are judged as their own sentences say.
-- **"computer" and "phone" elements** are drawn as the layers they always were; "screen on" is a device being unlocked,
-  drawn only where the user said it.
+- **"screen on", "computer" and "phone"** are drawn where a device recorded its screen on (`ScreenElements`), one element per kind of device
+  and not per device; nothing where the platform tells nothing of it.
 - **The generated script during a lock** says what comes at the return, tasks and breaks alike: it is not made again as the lock goes on, so
   a break that begins in a lock can differ from the one it puts there. The line has the right one (`BreakMachine`).
 - **A few accounts in a thousand** of `RandomAccountsTest`'s kind (tasks off the screen that refuse breaks, or a rule that asks for a task

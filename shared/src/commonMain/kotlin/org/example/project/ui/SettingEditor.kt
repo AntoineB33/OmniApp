@@ -231,6 +231,9 @@ private fun SettingControl(
                 "Empty: the app's order, with as few category rows as possible.",
             ) { onChange(config.copy(categoryOrder = it)) }
         }
+        // Of the pop-up window a row's arrow opened: on since then, and off for good (the row it is under is not chosen here).
+        SearchDomain.Setting.ChildrenInDag ->
+            CompactSwitch(checked = config.treeRoot != null, onCheckedChange = { if (!it) onChange(config.copy(treeRoot = null)) })
         // User 2026-12-27: a row's sub-list in a pop-up window ([SearchDomain.Config.expandInPopup]).
         SearchDomain.Setting.ExpandInPopup ->
             CompactSwitch(checked = config.expandInPopup, onCheckedChange = { onChange(config.copy(expandInPopup = it)) })

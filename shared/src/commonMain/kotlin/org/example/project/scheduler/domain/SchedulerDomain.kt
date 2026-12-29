@@ -1429,24 +1429,6 @@ object SchedulerDomain {
     }
 
     /**
-     * Where a task with sub-tasks is on the timeline by itself over `[fromMillis, toMillis]` — its blocks among [panels], and what
-     * it did before it had them: what [panelsWithABlock] leaves undrawn, and is no "Inactivity" for that.
-     */
-    fun undrawnWork(state: SchedulerState, fromMillis: Long, toMillis: Long, panels: List<TaskPanel> = state.panels): List<TaskTimeRange> {
-        val leaf = HashMap<TaskId, Boolean>()
-        fun isParent(taskId: TaskId): Boolean = !leaf.getOrPut(taskId) { isLeafTask(state, taskId) }
-        val blocks =
-            panels.filter { p ->
-                p.endEpochMillis > fromMillis && p.startEpochMillis < toMillis && !p.chore && !p.isRestrictivePeriod &&
-                    p.taskId?.let(::isParent) == true
-            }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-        val done =
-            state.tasks.values.filter { it.record.isNotEmpty() && isParent(it.id) }
-                .flatMap { t -> t.record.filter { it.endEpochMillis > fromMillis && it.startEpochMillis < toMillis } }
-        return if (blocks.isEmpty() && done.isEmpty()) emptyList() else mergeOccupied(blocks + done)
-    }
-
-    /**
      * PRD §9: the *schedulable leaf* tasks — leaves of the tree ([isLeafTask]) that are real, titled
      * tasks still in the tree. Empty placeholders, the root task, tasks no longer pointed at by any
      * cell (kept only for their record, PRD §4/§8), and **blank-titled tasks** (a cell emptied to "delete"
@@ -1720,53 +1702,6 @@ object SchedulerDomain {
         val tailEnd = activeSinceMillis ?: nowMillis
         if (tailStart >= tailEnd) return derived
         return mergeOccupied(derived + TaskTimeRange(tailStart, tailEnd))
-    }
-
-    /**
-     * PRD §8: **the stretches the user DECLARED this
-     * device away from** — the closed episodes plus the open one growing with the now-line, the same shape
-     * [displayInactivityGaps] gives the live pause.
-     *
-     * "I'm away" is the user saying *this device's screen is not in use*, which is the sentence a LOCK says.
-     * The OS cannot see it — the machine stays unlocked — so it has to reach that device's layer some other
-     * way, and this is that way: it is unioned into the layer's ASSERTED regions ([layerRegions]) and into the
-     * no-screen reading built out of them ([observedNoScreenRegions]), never into its evidence. Both halves of
-     * that matter: a declared-away stretch on an otherwise locked account carries both layers — a no-screen
-     * period — and as evidence the seam filter ([MIN_INACTIVITY_BAND_MILLIS]) would silently drop a declaration
-     * shorter than a minute.
-     *
-     * Written by no build since 2026-12-12 (the button is "Ping this time" now): what an older one kept is still drawn.
-     * A PEER's declaration needs no equivalent — no channel carries a peer's lock history
-     * either, so that device's layer is already hatched across the whole window ("a device that cannot be
-     * asked was locked").
-     */
-    fun declaredAwayRegions(
-        closedSpans: List<TaskTimeRange>,
-        awaySinceMillis: Long?,
-        nowMillis: Long,
-    ): List<TaskTimeRange> {
-        val open =
-            awaySinceMillis?.takeIf { it < nowMillis }?.let { listOf(TaskTimeRange(it, nowMillis)) } ?: emptyList()
-        val all = (closedSpans + open).filter { it.endEpochMillis > it.startEpochMillis }
-        return if (all.isEmpty()) emptyList() else mergeOccupied(all)
-    }
-
-    /**
-     * The start instant that a derived Inactivity/No-screen band should render as `∞` (open-ended into the
-     * past), or null when none is. A derived band is open-started when **nothing precedes it** — no activity
-     * session, task record, or user-authored/materialized panel begins strictly before it — so the inactivity
-     * genuinely extends indefinitely back (the derive window's back edge is an arbitrary display floor, not a
-     * real boundary). Only the earliest band can be open-started; [earliestEvidenceMillis] is the minimum
-     * start instant across all such evidence (null when the account has none — a freshly-emptied DB, where the
-     * whole rendered past is one open-ended inactivity band).
-     */
-    fun derivedBandsOpenStart(gaps: List<TaskTimeRange>, earliestEvidenceMillis: Long?): Long? {
-        val earliest = gaps.minByOrNull { it.startEpochMillis } ?: return null
-        return if (earliestEvidenceMillis == null || earliestEvidenceMillis >= earliest.startEpochMillis) {
-            earliest.startEpochMillis
-        } else {
-            null
-        }
     }
 
     /**
@@ -2071,48 +2006,6 @@ object SchedulerDomain {
     /** [periodRefuses], of the task itself. */
     fun periodRefuses(task: Task?, kind: String, config: PeriodKindConfig = PeriodKindConfig.DEFAULT): Boolean =
         task == null || config.kindsOf(kind).any { task.resilienceFor(it) <= 0.0 }
-
-    /**
-     * PRD §8: **the periods the account's rules DERIVE from the calendar's layer bands** — by default "no screen"
-     * wherever "no computer unlocked" and "no phone unlocked" both lie ([PeriodKindConfig.closeRegions], the one
-     * reading of the rules). [layers] maps each layer kind to the stretches its band covers; the answer holds only
-     * the kinds that are not a band themselves. What the hover bubble names beside the two layers, and what a task
-     * panel placed by hand is asked against ([layerRetractionCuts]).
-     */
-    fun kindsDerivedFromLayers(
-        layers: Map<String, List<TaskTimeRange>>,
-        config: PeriodKindConfig,
-    ): Map<String, List<TaskTimeRange>> {
-        val present = layers.filterValues { it.isNotEmpty() }
-        if (present.isEmpty()) return emptyMap()
-        return config.closeRegions(present).filter { (kind, spans) -> kind !in present && spans.isNotEmpty() }
-    }
-
-    /**
-     * PRD §8 (user rule 2026-10-02): **where the layer bands give way to the task panels the user PLACED** — every
-     * stretch of a [placed] panel lying in a period the layers derive ([kindsDerivedFromLayers]) that [refuses] its
-     * task. The panel keeps its length; the derived period cannot stand there, so the bands it is derived from
-     * retract with it (*"the three periods should have retracted"*). A panel no derived period refuses — an
-     * off-screen task under both layers, any task under ONE layer — cuts nothing. Merged; read at rest and by the
-     * drag's live preview alike.
-     */
-    fun layerRetractionCuts(
-        layers: Map<String, List<TaskTimeRange>>,
-        placed: List<Pair<TaskId?, TaskTimeRange>>,
-        config: PeriodKindConfig,
-        refuses: (TaskId?, String) -> Boolean,
-    ): List<TaskTimeRange> {
-        if (placed.isEmpty()) return emptyList()
-        val derived = kindsDerivedFromLayers(layers, config)
-        if (derived.isEmpty()) return emptyList()
-        val cuts = ArrayList<TaskTimeRange>()
-        for ((taskId, range) in placed) {
-            for ((kind, spans) in derived) {
-                if (refuses(taskId, kind)) cuts += intersectRegions(listOf(range), spans)
-            }
-        }
-        return mergeOccupied(cuts)
-    }
 
     /** PRD §10: recorded sessions less than this many minutes apart count as one continuous effort. */
     const val SESSION_GAP_MINUTES: Int = 10
@@ -4034,13 +3927,7 @@ object SchedulerDomain {
      * where the platform exposes no other (see `deviceLockedIntervals`) — never from the app's own activity
      * heartbeats, which only say when the app happened to be running. See [layerRegions].
      */
-    enum class ActivityLayer(
-        /** What the layer says, shown on hover / in the phone's contextual menu. */
-        val calendarLabel: String,
-    ) {
-        NoComputerUnlocked("No computer unlocked"),
-        NoPhoneUnlocked("No phone unlocked"),
-    }
+    enum class ActivityLayer { NoComputerUnlocked, NoPhoneUnlocked }
 
     /** PRD §8: which layer a device of [kind] speaks for — everything that is not a phone is a computer. */
     fun layerForDeviceKind(kind: DeviceKind): ActivityLayer =
@@ -4111,8 +3998,7 @@ object SchedulerDomain {
     /**
      * The EVIDENCE half of one layer: that device kind'''s lock history clipped to the asked window, with the
      * sub-minute slivers dropped (the seam rule, [MIN_INACTIVITY_BAND_MILLIS]). Its own function because two
-     * readings must agree on it — the hatch [layerRegions] draws, the seam rule the bank applies, and which
-     * part of that hatch [declaredLayerRegions] dots.
+     * readings must agree on it — what [layerRegions] answers and the seam rule the bank applies.
      */
     private fun layerEvidence(
         lockedIntervals: List<TaskTimeRange>,
@@ -4127,81 +4013,6 @@ object SchedulerDomain {
                 )
             }
             .filter { it.endEpochMillis - it.startEpochMillis >= MIN_INACTIVITY_BAND_MILLIS }
-
-    /**
-     * PRD §8 + which sub-stretches of one layer's
-     * [regions] are the user's word against the machine's — and so are **"not on a computer" / "not on a phone"**,
-     * which IS the dotted oblique lines (user, 2026-10-01): `App.kt` draws them as the fake band, under the fake kind's
-     * name and drawing, never as a dotted copy of the real layer. The rules that made them dotted: *"the oblique lines must be dotted if at
-     * least one of the corresponding devices was unlocked but the I'm away button was clicked"*, and
-     * *"when the user adds a no-screen period on a past time period where some computers were unlocked, the
-     * oblique lines for the no computer unlocked restrictive period must be dotted there"* — for the
-     * computer's slope and the phone's alike.
-     *
-     * **A hatch says *no device of this kind was unlocked*, and the dots say that sentence is the USER'S
-     * WORD against the machine's.** Two things put a hatch somewhere the OS log contradicts, and they are
-     * one rule and not two:
-     *
-     * - the **"I'm away" button** ([declaredAwayRegions]): the machine **stays unlocked** while it is on —
-     *   that is the whole reason the button exists — so a device of this layer's kind really was sitting
-     *   there unlocked;
-     * - a **period the user DREW** asserting this layer ([assertedLayerRanges]) over a stretch already
-     *   elapsed: the user is stating what the past was, and where the lock history disagrees, the hatch over
-     *   it is that statement rather than a reading.
-     *
-     * Solid = nothing of the kind was unlocked. Dotted = one was, and the user said otherwise. The dots
-     * change nothing else: same slope, same span, same bubble section.
-     *
-     * **The blue outline is not this answer in another guise**, which is why both exist. An outline says WHO
-     * PUT THIS HERE and belongs to a PERIOD — the away button lays none at all, and a drawn no-screen period
-     * wears one whether or not a device was unlocked inside it. The dots say the statement is CONTRADICTED.
-     * So a declared-away stretch has dots and no outline; a no-screen period over a locked night has an
-     * outline and no dots; one over an evening at the keyboard has both, and each mark answers its own
-     * question. (The dots were deleted on 2026-09-12 for being the outline twice and restored the same day.)
-     *
-     * So the answer is [declaredRegions] MINUS this kind's lock evidence, intersected with the band actually
-     * drawn:
-     *
-     * - the lock evidence wins wherever it overlaps — the button was pressed and the machine then locked or
-     *   went to standby, or the drawn period covers hours the machine really was asleep for, and over that
-     *   slice nothing of the kind was unlocked, so the hatch is a reading again. It is the SAME evidence
-     *   [layerRegions] draws (same clipping, same sub-minute seam filter), or a standby flicker too short to
-     *   hatch would still break a dotted band into pieces;
-     * - **only the OBSERVED window can contradict anything**, so a declaration is clipped to
-     *   `[sinceMillis, untilMillis]` (the caller's now-line) before the evidence is taken out of it. Nothing
-     *   ahead of that line has been watched, so a period drawn over the future is not yet a claim about
-     *   anything and draws solid — one straddling the line dots only its elapsed half;
-     * - an ASSERTED region does NOT win. A sleep window or a screen break is a promise about every screen,
-     *   and a promise cannot un-unlock the machine. Only lock EVIDENCE takes a slice back;
-     * - and the app's own promises are not in [declaredRegions] either: a projected sleep window or a screen
-     *   break is nobody's statement about what happened, and it wears the orange or grey outline that says
-     *   so. The hand's statements are the away spells and the drawn periods;
-     * - [lockedIntervals] `null` — "no device of this kind could be asked", hence assumed locked throughout
-     *   ([layerRegions]) — dots nothing, for the same reason: nothing was read, so nothing is contradicted.
-     *   That is every PEER layer's case.
-     */
-    fun declaredLayerRegions(
-        regions: List<TaskTimeRange>,
-        declaredRegions: List<TaskTimeRange>,
-        lockedIntervals: List<TaskTimeRange>?,
-        sinceMillis: Long,
-        untilMillis: Long,
-    ): List<TaskTimeRange> {
-        if (regions.isEmpty() || declaredRegions.isEmpty() || untilMillis <= sinceMillis) return emptyList()
-        // Assumed-locked leaves nothing unlocked to dot (see the docstring's last bullet).
-        val locked = lockedIntervals ?: return emptyList()
-        // Only what has been WATCHED can be contradicted: a period drawn ahead of the now-line makes no
-        // claim about an observation yet, so it is no more dotted than an ordinary locked stretch is.
-        val declaredAndObserved =
-            intersectRegions(
-                mergeOccupied(declaredRegions),
-                listOf(TaskTimeRange(sinceMillis, untilMillis)),
-            )
-        if (declaredAndObserved.isEmpty()) return emptyList()
-        val unlockedAndDeclared =
-            subtractRegions(declaredAndObserved, layerEvidence(locked, sinceMillis, untilMillis))
-        return intersectRegions(regions, unlockedAndDeclared)
-    }
 
     /**
      * PRD §8: **the stretches a PERIOD asserts [layer] over** — the hand-drawn half of a layer, as opposed to
@@ -4393,7 +4204,7 @@ object SchedulerDomain {
      * own route (the reducer unions them in).
      *
      * [computerAway] / [phoneAway] are the ONE exception, and they are not an assertion in that sense: they
-     * are the stretches the USER said they were away from a device of that kind for ([declaredAwayRegions]) —
+     * are the stretches the USER said they were away from a device of that kind for —
      * that kind's **"not on a …"** layer ([fakeLayerRegions]: minus where the device really was locked, since
      * the two cannot coexist). The rules' promises are left out because a break is not time the user was absent
      * for; a declaration IS. Each belongs to its own device kind: an away press on the computer says nothing about
@@ -4440,76 +4251,13 @@ object SchedulerDomain {
         if (away.isEmpty()) emptyList() else subtractRegions(mergeOccupied(away), realLayer)
 
     /**
-     * PRD §8: the stretches the calendar draws as an **inactivity period it derived** — the timeline minus
-     * everything already drawn over it ([coveredRegions]: the task panels, the §17 sleep bands, and the
-     * user's own hand-added periods).
-     *
-     * The rule it implements is the user's: **the timeline is fully accounted for** — every stretch is either
-     * a task panel or a restrictive period — and the ONE place that can fail to be true is past the instant
-     * the scheduler has a definitive schedule for, where there is no answer yet to give. So the window is
-     * `[sinceMillis, untilMillis]` with the far end at the **definitive-schedule front**, not at the now-line:
-     * the future's empty stretches are as much "nothing is placed here" as the past's, they are simply
-     * derived from the plan instead of from what happened.
-     *
-     * It stays DERIVED on both sides, and that is deliberate (ADR 0002): a band is recomputed every pass and
-     * nothing about it is persisted or synced. `materializePastInactivity` wrote exactly this into
-     * `state.panels` and was deleted for it — it grew without bound (218 panels on the release account) and
-     * it turned an observation into a statement refusing the off-screen tasks too. **Editing one is what
-     * materializes it** instead, in the period editor's Save, which is the only moment the user has actually
-     * said something about the stretch.
-     *
-     * A no-screen period is deliberately NOT part of [coveredRegions]: it is not a task panel and it is not
-     * grey — it is the period carrying both "nobody unlocked" layers — so a past no-screen stretch with no
-     * work in it is idle time and reads as one. Neither is a screen break: its band draws over whatever is
-     * underneath, and a break nothing was scheduled in is idle time too.
-     *
-     * Sub-minute remnants are dropped ([MIN_INACTIVITY_BAND_MILLIS]): the seam between two adjacent panels is
-     * not a pause, and drawing it would litter the day with slivers.
-     */
-    /**
-     * Anomaly 2026-10-10 (*"there is an Inactivity period stopping at 16:28:48 and another starting at this exact
-     * time"*): **whether [panel] is Inactivity the hole rule laid** ([TaskPanel.tmFill], [vacatedPastFill]) — which the
-     * calendar draws as the derived Inactivity it is part of, never as a box of its own. Where a dragged block left a
-     * hole next to an idle stretch, the stored fill and the derived band beside it are ONE statement ("nothing here"),
-     * and two boxes said it twice. So such a panel is left out of what covers the timeline
-     * ([derivedInactivityBands]' `coveredRegions`) and out of the drawn records: the band runs through it. It stays
-     * stored — the plan still reads it — and a hand that edits it makes it a period of the user's, drawn as one.
+     * Whether [panel] is an "Inactivity" period nobody put on the calendar: what the hole rule laid where a dragged block stood
+     * ([TaskPanel.tmFill], [vacatedPastFill]), or one a build of before 2026-08-30 banked behind the line (the flag alone, no kind and no
+     * date). "inactivity" is no element of `docs/scheduler/`: the plan may read these, nothing draws or lists them.
      */
     fun isDerivedInactivityFill(panel: TaskPanel): Boolean =
-        panel.tmFill && panel.restrictiveKind == PeriodKinds.INACTIVITY
-
-    fun derivedInactivityBands(
-        coveredRegions: List<TaskTimeRange>,
-        sinceMillis: Long,
-        untilMillis: Long,
-    ): List<TaskTimeRange> {
-        if (untilMillis <= sinceMillis) return emptyList()
-        return subtractRegions(listOf(TaskTimeRange(sinceMillis, untilMillis)), mergeOccupied(coveredRegions))
-            .filter { it.endEpochMillis - it.startEpochMillis >= MIN_INACTIVITY_BAND_MILLIS }
-    }
-
-    /**
-     * PRD §8 (user rule 2026-10-02): **the derived Inactivity [bands] as they would stand once a task block has
-     * been moved** from [vacated] to [placed] — what the calendar draws while the block is being dragged, so
-     * that the stretch it left reads as idle and the idle stretch it is carried into gives way, exactly as
-     * [derivedInactivityBands] will answer after the release.
-     *
-     * It is that same rule, asked incrementally: what was uncovered stays uncovered except under [placed], and
-     * what the block uncovers by leaving is idle wherever nothing else still covers it ([stillCovered] — the
-     * other task panels and records, the sleep windows and the user's own non-screen periods). [vacated] is
-     * null where the block lay outside the window the bands are derived over (past the definitive-schedule
-     * front), since no band is ever drawn there. The sub-minute seam rule applies as it does at rest.
-     */
-    fun inactivityBandsAfterMove(
-        bands: List<TaskTimeRange>,
-        vacated: TaskTimeRange?,
-        placed: TaskTimeRange,
-        stillCovered: List<TaskTimeRange>,
-    ): List<TaskTimeRange> {
-        val freed = if (vacated == null) emptyList() else subtractRegions(listOf(vacated), stillCovered)
-        return subtractRegions(mergeOccupied(bands + freed), listOf(placed))
-            .filter { it.endEpochMillis - it.startEpochMillis >= MIN_INACTIVITY_BAND_MILLIS }
-    }
+        panel.restrictiveKind == PeriodKinds.INACTIVITY &&
+            (panel.tmFill || panel.inactivity && panel.periodKind.isBlank() && panel.statedAtMillis == null && panel.taskId == null && !panel.screenBreak)
 
     /** The title the §17 sleep windows carry, so a caller can build the same period the fill builds. */
     const val SLEEP_PANEL_TITLE: String = "Sleep"
@@ -6184,9 +5932,8 @@ object SchedulerDomain {
      * families to keep in step with [isRegeneratedPanel]: add a fill-laid period family tomorrow and it is
      * orange for the same reason these are.
      *
-     * A derived band ([derivedInactivityBands], a layer region) has no panel behind it to ask about, and that
-     * is the same answer by the same route: nobody placed it, so it carries no outline — an "Inactivity"
-     * stretch the past left uncovered is drawn as its title and nothing else.
+     * What the devices put on the line ([ScreenElements]) has no panel behind it to ask about, and that is the same answer by the same
+     * route: nobody placed it, so it carries no outline.
      *
      * The two families that are neither a panel nor derived have their own answers beside this one, and for
      * the same reason a derived band has none — there is no [TaskPanel] to read: [ringOutline] for a §18
