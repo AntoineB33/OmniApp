@@ -55,6 +55,20 @@ cycle in closed form, and the past beyond the cap. line_manager's score (`tests/
 
 ## The target share (priority percentage, resilience and compensation)
 
+* **A pre-placed task decides who runs, not what the targets are** *(2026-12-29)*. Everywhere in this section, $\mu_i(t)$
+  inside a pre-placed task is what the restrictive periods there say, as if the block were not there (where they refuse
+  everybody, the block's owner alone). So the hour a user places counts towards its task's share like any other, and it deprives
+  nobody: criterion 1 already carries what the others missed. Until then the owner's target was 100 % inside its own block:
+  the hour counted for nothing, its task got its share again beside it, and with two equal tasks an hour of A at 1:00 made a
+  90-minute panel where 60 is best (`HeldBlockBestScheduleTest`). **A block never pays for long ahead**: counted
+  whole, a length $\ell$ keeps its task away for $a = \ell\,(1 - q_i)/q_i$. It is counted whole while $a \le \lambda$, then
+  for the part that keeps the task away $\lambda\,(2 - e^{-(a - \lambda)/\lambda})$, never over $2\lambda$ (`ScoreModel.countedOfBlock`).
+  Without it a day of a 25 % task kept it away for 32 hours, and the long simulations failed. With $\max(\lambda, \tau_i)$ for $\lambda$ they
+  failed too: a task of a small share stayed away up to two days. Measured on five simulated accounts of 30 tasks over two weeks, the mean weekly
+  shortfall and the least served task: 1.55 % and 0.57× before 2026-12-29, 1.75 % and 0.45× with $\max(\lambda, \tau_i)$, 1.03 % and
+  0.73× with $\lambda$. So a long block of a task of a small share counts only in part. What is said below of a pre-placed task's compensation holds for
+  a stretch of the same length refused by a period.
+
 * Local share: $q_i(t) = P_i \mu_i(t) / \sum_j P_j \mu_j(t)$. If that sum is 0 while $t$ is schedulable,
   $q_i(t)$ is uniform over the tasks with $\mu_i(t) > 0$.
 * **Compensation.** A task is deprived at $s$ by as much as its multiplier there is below its multiplier now.

@@ -11,7 +11,7 @@ import kotlin.math.exp
  * definition says is minimized — so it can only ever move the plan closer to the best score, never away from it.
  *
  * ### The moves
- * Over the free runs (a pre-placed run is never touched), in a fixed order:
+ * Over the free runs (a pre-placed run is never touched, but its task may run on into it, or out of it), in a fixed order:
  * 1. **shift** the boundary between two neighbouring runs — to where one of them reaches its minimum, or by a few
  *    set amounts, or all the way (which removes one of them);
  * 2. **swap** two neighbouring runs;
@@ -97,12 +97,16 @@ internal class ScheduleImprover(
             while (k < segs.size - 1 && scored < budget) {
                 val a = segs[k]
                 val b = segs[k + 1]
-                if (a.fixed || b.fixed || a.task == b.task) {
+                if ((a.fixed && b.fixed) || a.task == b.task) {
                     k++
                     continue
                 }
                 val firstLocked = pinFirstTask && k == 0
                 val affected = affectedBy(a.task, b.task)
+                if (a.fixed || b.fixed) {
+                    if (besideFixed(segs, k, firstLocked).any { tryMove(it, affected) }) changed = true else k++
+                    continue
+                }
                 val moved = shiftMoves(segs, k, firstLocked).any { tryMove(it, affected) } ||
                     (!firstLocked && swap(segs, k)?.let { tryMove(it, affected) } == true)
                 if (moved) changed = true else k++
@@ -150,6 +154,39 @@ internal class ScheduleImprover(
             val out = segs.toMutableList()
             out[k] = a.copy(to = p)
             out[k + 1] = b.copy(from = p)
+            yield(out)
+        }
+    }
+
+    /**
+     * One of the runs [k] and `k+1` is pre-placed: its task takes the end of the free one beside it, so the block's own
+     * panel starts before the block, or goes on after it, wherever the score wants it (`HeldBlockBestScheduleTest`).
+     */
+    private fun besideFixed(segs: List<Seg>, k: Int, firstLocked: Boolean): Sequence<List<Seg>> = sequence {
+        val a = segs[k]
+        val b = segs[k + 1]
+        val block = if (a.fixed) a else b
+        val free = if (a.fixed) b else a
+        if (block.task < 0 || free.task < 0) return@sequence
+        val before = b.fixed
+        val taken = LinkedHashSet<Double>()
+        taken += free.length - model.minimumOf(free.task)
+        for (step in SHIFT_STEPS_MILLIS) taken += step
+        if (!(before && firstLocked)) taken += free.length
+        for (d in taken) {
+            if (d <= ScoreModel.EPS || d > free.length + ScoreModel.EPS || (before && firstLocked && d >= free.length - ScoreModel.EPS)) continue
+            val from = if (before) free.to - d else free.from
+            val to = from + d
+            if (!model.permitted(block.task, from) || model.runLimit(block.task, from) < to - ScoreModel.EPS) continue
+            val out = segs.toMutableList()
+            val given = Seg(block.task, from, to, false)
+            if (before) {
+                out[k] = free.copy(to = from)
+                out.add(k + 1, given)
+            } else {
+                out[k + 1] = free.copy(from = to)
+                out.add(k + 1, given)
+            }
             yield(out)
         }
     }

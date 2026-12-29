@@ -8,6 +8,20 @@ Newest first within each section.
 
 ---
 
+### An hour placed by hand counts towards its task's share; a drag shows the best schedule — 2026-12-30
+
+User: two tasks at 50 % and 1 h each, the user dragging a 1 h block of A, *"the calendar has the absolute best schedule as the user drags the
+block, right?"*. It had not: the best schedule is known in closed form there, and the app's was worse at all 25 positions tried.
+- **The score**: inside a pre-placed task the targets are what they are elsewhere. They were 100 % for its owner, so the block's time
+  counted for nothing and the task got its share again beside it. A block never keeps its task away for more than
+  8 h: counted whole, a long one did for days (the saturation the user asked for on 2026-09-19).
+- **The search** lets a task run on into its own placed block, or out of it (`ScheduleImprover.besideFixed`).
+- **The first ten seconds** of a run compare the tasks that may open when a placed block is in sight (`InstantSchedule.bestOpening`).
+- **A held block that moves** is planned at its new position with the press's rules as a seed, instead of having them laid as they were.
+- `HeldBlockBestScheduleTest`: cost over the best schedule, worst position. Plan from scratch 0.62 → 0.008, drag 0.97 → 0.008, a run started
+  over at each position 2.65 → 0.035.
+- Plans change around every block placed by hand, on every account. Client rebuild; no Supabase deploy.
+
 ### Any element's priority, timers, rows and windows are set from its own actions — 2026-12-29
 
 User: *"Is docs\general\window_row.md satisfied."*, then *"Fix the gaps"*.

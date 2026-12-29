@@ -141,10 +141,11 @@ class ScheduleScoreTest {
     }
 
     @Test
-    fun time_is_left_to_nobody_where_that_scores_lower_than_any_task() {
+    fun a_sliver_before_a_pre_placed_task_goes_to_the_task_that_scores_lowest_and_never_to_nobody() {
         // Twelve minutes free, then an hour pre-placed for A. B there is a panel 18 minutes short of its minimum,
-        // and A there only runs A's pre-placed hour longer — while leaving the twelve minutes to nobody costs every
-        // lag twelve minutes of its share. The score is the judge; this pins that it is ASKED.
+        // and A there only runs A's pre-placed hour longer. Left to nobody they would score lower than either since the
+        // block counts towards A's share (2026-12-29), and that is no answer: where a task may run, one does (user rule
+        // 2026-11-18, `docs/scheduler_score.md` § *Notation*).
         val tasks = listOf(task("A", 0.5, 30), task("B", 0.5, 30))
         val m = model(tasks, 6, blocks = listOf(PlanBlock(TaskId("A"), 12 * MIN, 72 * MIN)))
         val optimizer = ScheduleOptimizer(m)
@@ -155,9 +156,11 @@ class ScheduleScoreTest {
         fun withHead(task: Int) = listOf(ScheduleOptimizer.Run(task, 0.0, 12.0 * MIN, -1), ScheduleOptimizer.Run(a, 12.0 * MIN, 72.0 * MIN, -1)) + rest
         val head = plan.runs.first()
         val chosen = optimizer.score(m.cursor(), plan.runs)
-        // Whatever the first twelve minutes hold, it is the cheapest of the three heads over the same continuation.
-        for (t in listOf(a, b, ScoreModel.IDLE)) {
-            assertTrue(chosen <= optimizer.score(m.cursor(), withHead(t)) * (1 + 1e-9), "head ${head.task} beats head $t")
+        assertTrue(!m.permitted(ScoreModel.IDLE, 0.0) && head.task != ScoreModel.IDLE, "nobody, where a task may run: $head")
+        // Whichever has the first twelve minutes, it is the cheaper of the two over the same continuation.
+        for (t in listOf(a, b)) {
+            val other = optimizer.score(m.cursor(), withHead(t))
+            assertTrue(chosen <= other * (1 + 1e-9), "head ${head.task} beats head $t")
         }
     }
 
@@ -223,23 +226,22 @@ class ScheduleScoreTest {
         // increases a deprived task's presence in the adjacent schedule, but not twice as much as a 24-hour one —
         // before the block as well as after it.
         val tasks = listOf(task("A", 0.5, 30), task("B", 0.5, 30))
-        val start = 10 * HOUR
-        val window = 4 * HOUR
-        /** B's minutes in the [window] after (or before) a block of A lasting [blockHours] (0: no block). */
+        val start = 12 * HOUR
+        val window = 12 * HOUR
+        /** B's minutes in the [window] after (or before) a block of A lasting [blockHours] (0: no block), planned from before it. */
         fun presenceOfB(blockHours: Long, after: Boolean): Double {
             val end = start + blockHours * HOUR
             val blocks = if (blockHours > 0) listOf(PlanBlock(TaskId("A"), start, end)) else emptyList()
             val m = model(tasks, (end + window) / HOUR + 12, blocks = blocks)
             val from = m.uAt(if (after) end else start - window)
-            val plan = ScheduleOptimizer(m).plan(m.cursor(from), from + window, alternatives = false)
-            return plan.runs.filter { it.task == 1 }.sumOf { it.toU - it.fromU } / MIN
+            val plan = ScheduleOptimizer(m).plan(m.cursor(), m.uEnd, alternatives = false)
+            return plan.runs.filter { it.task == 1 }.sumOf { (minOf(it.toU, from + window) - maxOf(it.fromU, from)).coerceAtLeast(0.0) } / MIN
         }
         for (after in listOf(true, false)) {
             val side = if (after) "after" else "before"
             val none = presenceOfB(0, after)
             val day = presenceOfB(24, after)
             val twoDays = presenceOfB(48, after)
-            // The target's excess in the first 4h after a saturated block is π(1−π)·λ·(1 − e^(−4h/λ)) ≈ 38 min.
             assertTrue(day > none + 25, "B is compensated $side a 24h block: $day vs $none min")
             assertTrue(twoDays - none < 2 * (day - none), "48h ($twoDays) buys less than twice 24h ($day) $side")
         }

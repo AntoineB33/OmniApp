@@ -149,6 +149,11 @@ kept head on an extension) and **restrictive periods**. Nothing else, by any oth
   never synced, never in the signature — the pattern is, on its panel. What an edit of one says, and how a pattern stands among the
   other blocks: `calendar.md` § *The timeline levels*. `RepeatingPanelsTest`, `spec/RepeatingBlocksTest`.
 
+- **A pre-placed block counts towards its task's share, ahead of the line as behind it** (2026-12-29, `docs/scheduler_score.md`
+  § *The target share*): it decides who runs, never the targets. It never keeps its task away
+  for more than 8 h (`ScoreModel.countedOfBlock`; `longTest` is red without it, and with a bound that grows with the task's period). The task may run on into its block or out of it
+  (`ScheduleImprover.besideFixed`), and where a block is in sight of a bare line the instantaneous scheduler compares the
+  tasks that may open (`InstantSchedule.bestOpening`): its ten seconds are definitive, so a wrong one costs the whole plan.
 - **A pre-placed block is a block OWNED BY A TASK, and a period reaches the walk by its KIND** — the two
   slots are not interchangeable, and a panel must never take both. `isSchedulerFixed` (= `TaskPanel.pinned`)
   is what fills the first; `fillSchedule` keeps every `isRestrictivePeriod` panel whatever its pins, which is
@@ -793,9 +798,12 @@ mode switched on last holds. A plan is made as if the mode lasted.
     remembers what the held block removed. Local: no election, nothing published, no run recorded.
   - **A press that ANTICIPATES keeps its run and lays it at every new position** (requirements § *anticipating
     changes*, 2026-12-20; `SchedulerEngine.Anticipation`, `anticipatesHeldMoves`). The generated script parameterized
-    by the held block's position is: the rules the press's run has found, laid again on the state the hand now makes
-    (`AdoptScheduleRules` with a negative `generation`: no search, one fill, nothing recorded or published), up to the
-    run's reach and no further than the calendar draws. The press's run is not abandoned by a move; its later stages
+    by the held block's position is: one fill of the state the hand now makes, the rules the press's run has found competing in it
+    as a seed (`RefreshSchedule` with a negative `generation`: no granted search, nothing recorded or published), up to the
+    run's reach and no further than the calendar draws. Until 2026-12-29 those rules were laid as they were wherever they stayed
+    legal, which is not the best schedule: a panel stretched for a block stayed so once the block had moved inside it. They still
+    are after a fill that proved too costly on this device (`Anticipation.replans`). `HeldBlockBestScheduleTest` holds the
+    requirements' example of two tasks to the best schedule at every position. The press's run is not abandoned by a move; its later stages
     are laid at the hand's position as they come. Re-lays are latest-wins, one fill at a time. **It is only an option**
     (*"it must not be an excuse to increase the cpu usage for little gain"*): decided after the press's first stage
     and again after every re-lay — `q ≥ ANTICIPATION_MIN_Q` (0.5, above every automatic `q`) on a device whose

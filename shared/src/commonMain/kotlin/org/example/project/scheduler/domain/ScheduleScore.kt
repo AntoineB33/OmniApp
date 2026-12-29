@@ -261,6 +261,10 @@ class ScoreModel(
      * period that refuses `i` still asks for `i` where something that serves `i` may run, so that thing's credit there
      * fills a real need instead of being thrown away. Only the target share and its compensation read it; whether `i`
      * itself may run there is still [pieceMult].
+     *
+     * **Under a pre-placed task it is what the periods there say, as anywhere else**: the block decides who runs, not what the
+     * targets are, so its time counts towards its task's share like any other (`HeldBlockBestScheduleTest`). Read as wanted
+     * by its owner alone, an hour placed by hand counted for nothing, and the task was given its share again beside it.
      */
     private val pieceNeed: Array<DoubleArray>
     /** The pre-placed task a piece belongs to, or -1 when the scheduler decides it. */
@@ -314,6 +318,8 @@ class ScoreModel(
         val sortedWindows = windows.sortedBy { it.startMillis }
         val sortedBlocks = blocks.filter { it.endMillis > it.startMillis }.sortedBy { it.startMillis }
         val segMult = ArrayList<DoubleArray>(segCount)
+        // What each task is wanted there: the periods' multipliers, under a pre-placed task too ([pieceNeed]).
+        val segWanted = ArrayList<DoubleArray>(segCount)
         // The priorities each segment lies under ([evolution]); the same instance while they hold, so pieces merge.
         val segPriority = ArrayList<DoubleArray>(segCount)
         var lastPriority = priority
@@ -339,23 +345,16 @@ class ScoreModel(
             active.removeAll { it.endMillis != null && it.endMillis <= a }
             while (bi < sortedBlocks.size && sortedBlocks[bi].endMillis <= a) bi++
             val block = sortedBlocks.getOrNull(bi)?.takeIf { it.startMillis <= a && a < it.endMillis }
-            val mult = DoubleArray(n)
-            var fixed = -1
-            if (block != null) {
-                val owner = block.taskId?.let { indexOf[it] }
-                if (owner != null) {
-                    mult[owner] = 1.0
-                    fixed = owner
-                } else {
-                    fixed = NOBODY
-                }
-            } else {
+            val owner = block?.taskId?.let { indexOf[it] }
+            val fixed = if (block == null) -1 else owner ?: NOBODY
+            val wanted = DoubleArray(n)
+            if (fixed != NOBODY) {
                 // A function of the windows over the segment alone, and stretches of the same windows' multipliers recur
                 // (every 20s break of a week: [ScheduleFill.windowsFor] hands the same map to each): read once per set.
                 val key = MultKey(active)
                 val known = multByWindows[key]
                 if (known != null) {
-                    known.copyInto(mult)
+                    known.copyInto(wanted)
                 } else {
                     for (i in 0 until n) {
                         var m = 1.0
@@ -364,12 +363,15 @@ class ScoreModel(
                             m *= w.multiplierFor(id)
                             if (m <= 0.0) break
                         }
-                        mult[i] = m.coerceIn(0.0, 1.0)
+                        wanted[i] = m.coerceIn(0.0, 1.0)
                     }
-                    multByWindows[key] = mult.copyOf()
+                    multByWindows[key] = wanted.copyOf()
                 }
             }
+            val mult = if (fixed >= 0) DoubleArray(n).also { it[fixed] = 1.0 } else wanted
             segMult += mult
+            // (where nobody else may be, the block takes nothing from anyone: its owner's alone)
+            segWanted += if (fixed >= 0 && wanted.none { it > 0.0 }) mult else wanted
             if (evolution != null) {
                 val m = evolution.at(a)
                 if (m != lastPriorityMap) {
@@ -397,6 +399,7 @@ class ScoreModel(
         val pStart = ArrayList<Double>()
         val pLen = ArrayList<Double>()
         val pMult = ArrayList<DoubleArray>()
+        val pWanted = ArrayList<DoubleArray>()
         val pFixed = ArrayList<Int>()
         val pQ = ArrayList<Long>()
         val pPriority = ArrayList<DoubleArray>()
@@ -420,6 +423,7 @@ class ScoreModel(
             val len = (wallEnd[s] - wallStart[s]).toDouble()
             val last = pMult.size - 1
             if (last >= 0 && jump == null && pFixed[last] == segFixed[s] && pMult[last].contentEquals(segMult[s]) && pQ[last] == segQ[s] &&
+                (segFixed[s] < 0 || pWanted[last].contentEquals(segWanted[s])) &&
                 pPriority[last] === segPriority[s]
             ) {
                 pLen[last] = pLen[last] + len
@@ -429,6 +433,7 @@ class ScoreModel(
                 pStart += u
                 pLen += len
                 pMult += segMult[s]
+                pWanted += segWanted[s]
                 pPriority += segPriority[s]
                 pFixed += segFixed[s]
                 pQ += segQ[s]
@@ -442,8 +447,9 @@ class ScoreModel(
         pieceULen = pLen.toDoubleArray()
         pieceMult = pMult.toTypedArray()
         pieceFixed = pFixed.toIntArray()
-        pieceNeed = Array(pieceCount) { p -> needOf(pieceMult[p], pieceFixed[p]) }
-        pieceShare = Array(pieceCount) { p -> localShares(pieceNeed[p], pieceFixed[p], pPriority[p]) }
+        pieceNeed = Array(pieceCount) { p -> needOf(pWanted[p]) }
+        pieceShare = Array(pieceCount) { p -> localShares(pieceNeed[p], pPriority[p]) }
+        saturateLongBlocks()
         initQuantities()
 
         // --- compensation coefficients
@@ -503,9 +509,33 @@ class ScoreModel(
         if (p == pieceCount - 1 && wallEnd.isNotEmpty() && wallEnd.last() >= toMillis && wallSchedulable.last()) Double.POSITIVE_INFINITY
         else pieceULen[p]
 
-    /** [pieceNeed] of one piece from its multipliers: a pre-placed block is its owner's alone, as before. */
-    private fun needOf(mult: DoubleArray, fixed: Int): DoubleArray {
-        if (fixed != -1 || !hasCredits) return mult
+    /**
+     * A pre-placed task that pays for its task's share over a long time ahead counts for less than its length
+     * ([countedOfBlock]); the rest of it is its owner's alone, wanted as it is. Spread evenly over the block, whatever pieces
+     * the periods cut it into.
+     */
+    private fun saturateLongBlocks() {
+        var p = 0
+        while (p < pieceCount) {
+            val owner = pieceFixed[p]
+            var end = p + 1
+            if (owner >= 0) {
+                while (end < pieceCount && pieceFixed[end] == owner) end++
+                val length = (p until end).sumOf { pieceULen[it] }
+                val wanted = (p until end).sumOf { pieceShare[it][owner] * pieceULen[it] } / length
+                val counted = countedOfBlock(length, wanted)
+                if (counted < 1.0) for (k in p until end) {
+                    val q = pieceShare[k]
+                    for (i in 0 until n) q[i] = q[i] * counted + (if (i == owner) 1.0 - counted else 0.0)
+                }
+            }
+            p = end
+        }
+    }
+
+    /** [pieceNeed] of one piece from the periods' multipliers there. */
+    private fun needOf(mult: DoubleArray): DoubleArray {
+        if (!hasCredits) return mult
         val need = mult.copyOf()
         for (x in 0 until n) {
             val mx = mult[x]
@@ -526,12 +556,8 @@ class ScoreModel(
         for (i in 0 until n) jump[i] += had * ((if (i == owner) 1.0 else creditRate(owner, i)) - (if (total > 0.0) priority[i] / total else 1.0 / n))
     }
 
-    private fun localShares(mult: DoubleArray, fixed: Int, priority: DoubleArray = this.priority): DoubleArray {
+    private fun localShares(mult: DoubleArray, priority: DoubleArray = this.priority): DoubleArray {
         val q = DoubleArray(n)
-        if (fixed >= 0) {
-            q[fixed] = 1.0
-            return q
-        }
         var sum = 0.0
         for (i in 0 until n) sum += priority[i] * mult[i]
         if (sum > 0.0) {
@@ -1412,6 +1438,19 @@ class ScoreModel(
         fun thetaOf(windows: DoubleArray): Double {
             val known = windows.filter { !it.isNaN() }
             return known.filter { it <= RARE_AFTER_MILLIS }.maxOrNull() ?: known.maxOrNull() ?: MIN_WINDOW_MILLIS
+        }
+
+        /**
+         * Which part of a pre-placed task of [length] counts towards its task's [share], in [0, 1]. Counted whole, it keeps its
+         * task away for `length·(1 − share)/share`: whole while that is at most `λ`, then less and less,
+         * never keeping it away for more than `2λ`. So a block of 48 hours does not count twice as much as one of 24, and
+         * ninety minutes of a 0.6 % task do not take it off the calendar for ten days.
+         */
+        fun countedOfBlock(length: Double, share: Double): Double {
+            if (share <= 0.0) return 0.0
+            val away = length * (1.0 - share) / share
+            val whole = COMPENSATION_LENGTH_MILLIS
+            return if (away <= whole) 1.0 else whole * (2.0 - exp(-(away - whole) / whole)) / away
         }
 
         /** `λ_i = λ + 3(τ_i − λ)⁺` for a task of window [tau] (§ *The target share*, *(2026-11-07)*). */

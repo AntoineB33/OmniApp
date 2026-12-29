@@ -22,7 +22,8 @@ import kotlin.math.abs
  * score discounts what is ahead over `Θ`, so read once from the start of a long span it judges only its first hours.
  * On each part the policy is tried at [OFFSETS] (how early a task falls due: `(L + offset·M)/f`), and the one the
  * score puts lowest on the part and its look-ahead (closed by [ScoreModel.lowerBound]) is kept; the next part is
- * read on the cursor the kept one left. Nothing here depends on time: the same model and cursor give the same runs.
+ * read on the cursor the kept one left. Where a pre-placed task is in sight of the first part, which task opens is tried too
+ * ([openings]): what fits before the block decides it, and the policy, reading the lags alone, does not see the block. Nothing here depends on time: the same model and cursor give the same runs.
  */
 class InstantSchedule(val model: ScoreModel) {
 
@@ -51,9 +52,10 @@ class InstantSchedule(val model: ScoreModel) {
             // quadratic in the span (0.8 s for a week five days out on account 3, 2026-11-30). Cutting the integral
             // here never changes it ([ScoreModel.serve]).
             model.settle(main)
+            val opening = if (first && forcedFirst < 0) bestOpening(main, refusedFirst, among) else forcedFirst
             for (offset in OFFSETS) {
                 val trial = model.rebase(main)
-                val runs = ruled(trial, maxOf(lookEnd, partEnd), offset, first, forcedFirst, refusedFirst, among)
+                val runs = ruled(trial, maxOf(lookEnd, partEnd), offset, first, opening, refusedFirst, among)
                 model.settle(trial)
                 val cost = model.scoreWith(trial, model.lowerBound(trial, trial.u + TAIL_MILLIS))
                 if (best == null || Scores.ORDER.compare(cost, bestCost!!) < 0) {
@@ -77,6 +79,53 @@ class InstantSchedule(val model: ScoreModel) {
     }
 
     /**
+     * The tasks worth trying first at [start] when a pre-placed task lies before [untilU]: that task's own, and the
+     * [MAX_OPENINGS] most behind. None where no block is in sight, or the panel in progress has its minimum to finish.
+     */
+    private fun openings(start: ScoreCursor, untilU: Double, refusedFirst: Int, among: Set<Int>): List<Int> {
+        val u = start.u
+        if (model.fixedAt(u) >= 0) return emptyList()
+        val block = model.nextFixedStart(u)
+        if (block >= untilU - ScoreModel.EPS) return emptyList()
+        if (start.run >= 0 && start.runLen < model.minimum[start.run] - ScoreModel.EPS) return emptyList()
+        val allowed = ScheduleOptimizer.firstOptions(model.candidatesAt(start), -1, refusedFirst, among).filter { it >= 0 }
+        val owner = model.fixedAt(block + ScoreModel.EPS)
+        val target = model.targetAt(u)
+        val behind = allowed.sortedBy { (model.estimateLag(start, it, u) + REPAIR_OFFSET * model.minimum[it]) / maxOf(target[it], 1e-12) }
+        return (listOf(owner).filter { it in allowed } + behind.take(MAX_OPENINGS)).distinct()
+    }
+
+    /**
+     * Which of [openings] the score puts first; -1 (the policy's own choice) where none is to try. Each is judged by the
+     * best it leads to over the next hours: the policy's continuation, improved by a few moves ([ScheduleImprover]). Judged
+     * over those hours alone, with no closed tail: a tail counts the ratios' error far ahead and no shortfall, so an
+     * opening cut short against the block looked cheap.
+     */
+    private fun bestOpening(start: ScoreCursor, refusedFirst: Int, among: Set<Int>): Int {
+        val lookEnd = minOf(model.uEnd, start.u + PART_MILLIS + LOOK_MILLIS)
+        val tried = openings(start, lookEnd, refusedFirst, among)
+        if (tried.size < 2) return -1
+        val from = model.rebase(start)
+        fun scoreOf(runs: List<ScheduleOptimizer.Run>): DoubleArray {
+            val c = from.copy()
+            for (r in runs) model.serve(c, r.task, r.toU)
+            model.settle(c)
+            return model.scoreOf(c)
+        }
+        var best = -1
+        var bestCost: DoubleArray? = null
+        for (opening in tried) {
+            val runs = OFFSETS.map { ruled(from.copy(), lookEnd, it, true, opening, refusedFirst, among) }.minWithOrNull { a, b -> Scores.ORDER.compare(scoreOf(a), scoreOf(b)) } ?: continue
+            val cost = scoreOf(ScheduleImprover(model, from, lookEnd, pinFirstTask = true, OPENING_MOVES).improve(runs))
+            if (Scores.better(cost, bestCost)) {
+                best = opening
+                bestCost = cost
+            }
+        }
+        return best
+    }
+
+    /**
      * **The instantaneous scheduler: the script in force, repaired** (`docs/scheduler/scheduler requirements.md`, R86 as
      * the user wrote it 2026-12-11: *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't satisfy
      * docs\scheduler\, the instantaneous scheduler starts. When it runs, it almost instantly publishes a generated script
@@ -88,7 +137,7 @@ class InstantSchedule(val model: ScoreModel) {
      * script ([GeneratedScript.leftEmpty]): it stays empty ([ScoreModel.emptyLimit]).
      *
      * Cheap by construction: no past replayed (the caller hands a cursor at the repair's start, every lag at zero) and
-     * nothing scored — the offsets [plan] tries, each settled and scored per part, and the replay of every task's past
+     * nothing scored but which task opens a bare line with a pre-placed task in sight ([bestOpening]) — the offsets [plan] tries, each settled and scored per part, and the replay of every task's past
      * before them were most of an instant fill's cost (67–400 ms on a 336-task account, 2026-12-11). The big scheduler's
      * steps replace what it lays.
      */
@@ -133,7 +182,8 @@ class InstantSchedule(val model: ScoreModel) {
                     r.fromU > u + ScoreModel.EPS -> r.fromU
                     else -> minOf(r.toU, model.nextEdge(u))
                 }
-            out += ruled(cursor, minOf(untilU, maxOf(resume, u + ScoreModel.EPS)), REPAIR_OFFSET, !decided, forcedFirst, refusedFirst, among)
+            val opening = if (!decided && forcedFirst < 0) bestOpening(cursor, refusedFirst, among) else forcedFirst
+            out += ruled(cursor, minOf(untilU, maxOf(resume, u + ScoreModel.EPS)), REPAIR_OFFSET, !decided, opening, refusedFirst, among)
             decided = true
             if (cursor.u <= u + ScoreModel.EPS) break
         }
@@ -262,6 +312,12 @@ class InstantSchedule(val model: ScoreModel) {
 
         /** The phase [repair] fills with: the middle of [OFFSETS], nothing scored. */
         const val REPAIR_OFFSET: Double = 0.5
+
+        /** How many of the tasks most behind [openings] tries. */
+        private const val MAX_OPENINGS: Int = 3
+
+        /** The moves [bestOpening] polishes each opening's continuation with: a few hours hold a handful of runs. */
+        private const val OPENING_MOVES: Int = 200
 
         private const val MAX_PARTS: Int = 1_000_000
         private const val MAX_DECISIONS: Int = 100_000

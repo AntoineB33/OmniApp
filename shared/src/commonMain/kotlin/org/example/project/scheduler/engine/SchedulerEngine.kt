@@ -2918,10 +2918,12 @@ class SchedulerEngine(
      * schedule as the block moves"* — **the generated script parameterized by the position of the held block.**
      *
      * The run of the press goes on whatever the hand does: both schedulers on the state the press made. What it finds is
-     * the set of rules it returns ([found]); the answer at another position of the hand is that set laid again on the
-     * state the hand now makes ([SchedulerIntent.AdoptScheduleRules]): its placements stand where the block lets them,
-     * and only where it does not is the stretch planned again — no search, one fill. So a move costs a fill instead of a
-     * run from scratch, and the search is never thrown away and started over at every pixel.
+     * the set of rules it returns ([found]); the answer at another position of the hand is one fill of the state the hand
+     * now makes, those rules competing on the score ([SchedulerIntent.RefreshSchedule]'s seeds). Laid as they were wherever
+     * they stayed legal, they were not the best there: a panel stretched for a block stayed stretched once the block had moved
+     * inside it (`HeldBlockBestScheduleTest`). Where that fill is too costly they are laid so all the same
+     * ([SchedulerIntent.AdoptScheduleRules]). So a move costs a fill instead of a run from scratch, and the search is never
+     * thrown away and started over at every pixel.
      *
      * *"It must not be an excuse to increase the cpu usage for little gain. This is only an option when q is high and the
      * resources are high too, or when the parameterized schedule is actually easy to get"* — [anticipatesHeldMoves], asked
@@ -2944,6 +2946,13 @@ class SchedulerEngine(
         /** How far the run of the press has planned. */
         @Volatile
         var reached: Long = 0L
+
+        /**
+         * A re-lay plans at the hand's position, the press's rules competing; false once that proved too costly here: the
+         * rules are then laid as they are wherever they still may be, which is not the best schedule but a cheap one.
+         */
+        @Volatile
+        private var replans = true
 
         private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
         private var relays: Job? = null
@@ -2981,11 +2990,11 @@ class SchedulerEngine(
             val now = clock.nowMillis()
             // As far as the press's run has planned, and no further than the calendar draws: past it nothing is seen.
             val horizon = minOf(reached, _calendarHorizonEndMillis.value ?: reached)
+            val rules = SchedulerDomain.planInForce(press.planned, now)
+            val replanned = replans
             val intent =
-                SchedulerIntent.AdoptScheduleRules(
-                    now, SchedulerDomain.planInForce(press.planned, now), press.planned.scheduleCycle, horizon,
-                    keepHead = false, generation = generation,
-                )
+                if (replanned) SchedulerIntent.RefreshSchedule(now, horizon, 0L, listOf(rules).filter { it.isNotEmpty() }, generation)
+                else SchedulerIntent.AdoptScheduleRules(now, rules, press.planned.scheduleCycle, horizon, keepHead = false, generation = generation)
             val mark = TimeSource.Monotonic.markNow()
             val relaid =
                 runCatching {
@@ -2997,7 +3006,9 @@ class SchedulerEngine(
             _heldPlan.value = HeldPlan(held, relaid)
             heldRelaySink(mark.elapsedNow().inWholeMilliseconds)
             // A re-lay that turned out not to be easy, on a device that is not asked to spend more: the next move starts over.
-            if (!anticipates(vm.state.value.planQ(), heldResourcesHigh(), mark.elapsedNow().inWholeMilliseconds)) on = false
+            if (!anticipates(vm.state.value.planQ(), heldResourcesHigh(), mark.elapsedNow().inWholeMilliseconds)) {
+                if (replanned) replans = false else on = false
+            }
         }
     }
 
