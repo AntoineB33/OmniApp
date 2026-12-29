@@ -11,7 +11,7 @@ import org.example.project.scheduler.persistence.ActiveSessionRecord
  * the breaks behind the chip are walked again.
  *
  * - "screen on" ([PeriodKinds.SCREEN_ON]): one was on, whatever the devices say.
- * - "no screen": none was.
+ * - "x -> no screen on" (a removal of it), and an older build's "no screen": none was.
  * - "no computer unlocked", "not on a computer", and the same of the phone: none of that kind was; the other kind is as it was recorded.
  *
  * The one said last wins. Only what was behind the chip when it was said ([TaskPanel.statedAtMillis]) is "later": a period laid ahead
@@ -32,12 +32,13 @@ object ScreenOnEdits {
                 if (end <= p.startEpochMillis) null
                 else Said(
                     p.startEpochMillis, end, on = kind == PeriodKinds.SCREEN_ON,
-                    computer = kind == PeriodKinds.NO_SCREEN || kind == PeriodKinds.NO_COMPUTER_UNLOCKED || kind == PeriodKinds.NOT_ON_A_COMPUTER,
-                    phone = kind == PeriodKinds.NO_SCREEN || kind == PeriodKinds.NO_PHONE_UNLOCKED || kind == PeriodKinds.NOT_ON_A_PHONE,
+                    computer = kind in NONE_ON || kind == PeriodKinds.NO_COMPUTER_UNLOCKED || kind == PeriodKinds.NOT_ON_A_COMPUTER,
+                    phone = kind in NONE_ON || kind == PeriodKinds.NO_PHONE_UNLOCKED || kind == PeriodKinds.NOT_ON_A_PHONE,
                 )
             }
 
-    private val KINDS = PeriodKinds.LAYER_KINDS + PeriodKinds.NO_SCREEN + PeriodKinds.SCREEN_ON
+    private val NONE_ON = setOf(PeriodKinds.NO_SCREEN, PeriodKinds.noPeriodKind(PeriodKinds.SCREEN_ON))
+    private val KINDS = PeriodKinds.LAYER_KINDS + NONE_ON + PeriodKinds.SCREEN_ON
 
     /**
      * Where every screen of the account was off over `[sinceMillis, untilMillis)`: [recorded]

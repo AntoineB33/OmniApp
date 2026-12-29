@@ -88,6 +88,9 @@ object UserRules {
     /** The element type a period of [kind] is in the rules. */
     fun elementOfKind(kind: String): String = KIND_TO_SPEC[kind] ?: kind
 
+    /** What a list calls a period of [kind]: the element as `docs/scheduler/` names it. */
+    fun shownName(kind: String): String = if (kind == PeriodKinds.INACTIVITY) "no task" else elementOfKind(kind)
+
     /** The period kind the element [element] is, or null when it is none. */
     fun kindOfElement(state: SchedulerState, element: String): String? {
         val kind = SPEC_TO_KIND[element] ?: element
@@ -316,7 +319,7 @@ object UserRules {
         }
         fun unknown(name: String) = kindOfElement(state, name) == null && tasksOfElement(state, name).isEmpty()
         // R71 (*"Some possible sets of rules are refused too"*): which device it is, no rule of the user's is told.
-        val device = DEVICE_ELEMENTS.firstOrNull { it in namesIn(formal) && (unknown(it) || it == PeriodKinds.SCREEN_ON && tasksOfElement(state, it).isEmpty()) }
+        val device = DEVICE_ELEMENTS.firstOrNull { it in namesIn(formal) && tasksOfElement(state, it).isEmpty() }
         if (device != null) {
             return "These rules are refused${ruleThat(rules) { "\"$device\"" in it.text }}: ${showKind(device)} is where one of your devices is unlocked, which your own rules cannot read. " +
                 "mode $UNLOCKED is with a device unlocked, whichever it is, and mode ${showKind(LOCKED)} with none."

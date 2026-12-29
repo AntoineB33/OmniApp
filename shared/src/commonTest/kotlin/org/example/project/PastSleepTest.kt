@@ -42,19 +42,6 @@ class PastSleepTest {
         )
     }
 
-    @Test
-    fun open_start_is_the_earliest_gap_when_nothing_precedes_it() {
-        val gaps = listOf(TaskTimeRange(100, 200), TaskTimeRange(300, 400))
-        // Empty DB (no evidence) → the earliest band is open-ended into the past.
-        assertEquals(100L, SchedulerDomain.derivedBandsOpenStart(gaps, earliestEvidenceMillis = null))
-        // Evidence begins no earlier than the gap start → still open (nothing strictly before it).
-        assertEquals(100L, SchedulerDomain.derivedBandsOpenStart(gaps, earliestEvidenceMillis = 150L))
-        // Evidence precedes the earliest gap → it is bounded, not open.
-        assertNull(SchedulerDomain.derivedBandsOpenStart(gaps, earliestEvidenceMillis = 50L))
-        // No gaps → nothing to open.
-        assertNull(SchedulerDomain.derivedBandsOpenStart(emptyList(), earliestEvidenceMillis = null))
-    }
-
     // ---- MaterializePastSleep reducer --------------------------------------------------------------------
 
     @Test

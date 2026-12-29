@@ -1597,6 +1597,10 @@ data class SchedulerState(
     val allPeriodKinds: List<String>
         get() = PeriodKinds.BUILT_IN + PeriodKinds.BREAK_KINDS + periodKinds.filter { PeriodKinds.isUserDefined(it) }
 
+    /** Those a list offers: the elements of the user's documents and the account's own kinds, not [PeriodKinds.FORMER_KINDS]. */
+    val offeredPeriodKinds: List<String>
+        get() = allPeriodKinds.filterNot { it in PeriodKinds.FORMER_KINDS }
+
     /**
      * [periodKindStyles] resolved: every kind's companions (transitively) and drawing — the one reading of both
      * ([PeriodKindConfig]). Built once per state value; a copy builds its own.

@@ -253,7 +253,7 @@ class CalendarElementsTest {
         timer: Boolean = false,
         sleep: Boolean = false,
         screenBreak: Boolean = false,
-        layer: SchedulerDomain.ActivityLayer? = null,
+        layer: String? = null,
         restrictiveKind: String = "",
         start: Long = 0L,
         end: Long = 3_600_000L,
@@ -308,7 +308,7 @@ class CalendarElementsTest {
                 listOf(
                     hit(entryId = "timer-1", taskId = null, alarm = true, timer = true),
                     hit(entryId = null, taskId = null, screenBreak = true, restrictiveKind = PeriodKinds.NO_SCREEN),
-                    hit(entryId = null, taskId = null, layer = SchedulerDomain.ActivityLayer.NoComputerUnlocked),
+                    hit(entryId = null, taskId = null, layer = PeriodKinds.COMPUTER),
                 ),
             )
         assertEquals(emptyList(), drafts)

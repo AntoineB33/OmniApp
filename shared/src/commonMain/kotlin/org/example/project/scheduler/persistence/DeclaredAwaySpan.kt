@@ -7,7 +7,7 @@ package org.example.project.scheduler.persistence
  * It is a recorded FACT, not something re-derivable: "I'm away" says *this device's screen is not in use*
  * while the machine stays UNLOCKED, so no OS session log will ever show the stretch. That is the whole
  * reason it needs a row — the layer it feeds
- * ([org.example.project.scheduler.domain.SchedulerDomain.declaredAwayRegions]), the hatch drawn out of it
+ * (read by no display since 2026-12-29), the hatch drawn out of it
  * and the §9 record bank have no other source for it, and a restart that forgot it left the calendar with
  * no record of a stretch the `t_p` mode had been 3 for.
  *

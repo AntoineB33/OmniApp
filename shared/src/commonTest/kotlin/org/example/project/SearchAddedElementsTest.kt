@@ -197,30 +197,30 @@ class SearchAddedElementsTest {
      */
     @Test
     fun a_period_is_filtered_by_its_drawing_and_by_the_resilience_a_task_has_to_it() {
-        val s = account()
+        val s = withNoScreen(account())
         val apple = taskWithTitle(s, "Apple")
         fun rows(filters: SearchDomain.Filters) =
             SearchDomain.results(s, setOf(SearchDomain.Kind.RestrictivePeriod), "", filters = filters, timeZone = TimeZone.UTC)
                 .filterNot { it.kind == SearchDomain.Kind.Creation }.map { (it as SearchDomain.ItemResult).id }
         val all = rows(SearchDomain.Filters())
-        assertTrue(all.containsAll(listOf(PeriodKinds.NO_SCREEN, PeriodKinds.INACTIVITY, PeriodKinds.NO_COMPUTER_UNLOCKED)))
+        assertTrue(all.containsAll(listOf(PeriodKinds.NO_SCREEN, PeriodKinds.SLEEP, PeriodKinds.COMPUTER)))
 
         // By drawing: exactly the periods the account draws that way.
         val config = s.periodKindConfig
         for (drawing in org.example.project.scheduler.domain.PeriodDrawing.entries) {
             assertEquals(all.filter { config.drawing(it) == drawing }, rows(SearchDomain.Filters(periodDrawing = drawing)), drawing.label)
         }
-        assertTrue(rows(SearchDomain.Filters(periodDrawing = config.drawing(PeriodKinds.NO_COMPUTER_UNLOCKED))).contains(PeriodKinds.NO_COMPUTER_UNLOCKED))
+        assertTrue(rows(SearchDomain.Filters(periodDrawing = config.drawing(PeriodKinds.COMPUTER))).contains(PeriodKinds.COMPUTER))
 
-        // By the resilience a task has to them: an on-screen task has none to "no screen" or "inactivity", and all of
-        // it to a layer period (which restricts nothing by itself).
+        // By the resilience a task has to them: an on-screen task has none to "no screen", and all of
+        // it to "computer" (which restricts nothing).
         val task = s.tasks.getValue(apple)
         fun level(level: SearchDomain.ResilienceLevel) = rows(SearchDomain.Filters(periodResilience = level, periodResilienceTask = apple))
         assertEquals(all.filter { task.resilienceFor(it) <= 0.0 }, level(SearchDomain.ResilienceLevel.None))
         assertEquals(all.filter { task.resilienceFor(it) > 0.0 }, level(SearchDomain.ResilienceLevel.Some))
         assertEquals(all.filter { task.resilienceFor(it) >= 1.0 }, level(SearchDomain.ResilienceLevel.Full))
         assertTrue(PeriodKinds.NO_SCREEN in level(SearchDomain.ResilienceLevel.None))
-        assertTrue(PeriodKinds.NO_COMPUTER_UNLOCKED in level(SearchDomain.ResilienceLevel.Full))
+        assertTrue(PeriodKinds.COMPUTER in level(SearchDomain.ResilienceLevel.Full))
         // A value given to the task moves the period from one side to the other.
         val half = s.copy(tasks = s.tasks + (apple to task.copy(resilience = task.resilience + (PeriodKinds.NO_SCREEN to 0.5))))
         fun halfRows(level: SearchDomain.ResilienceLevel) =
@@ -512,7 +512,7 @@ class SearchAddedElementsTest {
      */
     @Test
     fun the_actions_search_bar_sorts_the_actions_inside_each_group_and_moves_no_group() {
-        val s = account()
+        val s = withNoScreen(account())
         val apple = taskWithTitle(s, "Apple")
         val added = SearchDomain.resolve(s, listOf("Task/" + apple.value, "RestrictivePeriod/" + PeriodKinds.NO_SCREEN))
         val sections =
@@ -557,7 +557,7 @@ class SearchAddedElementsTest {
      */
     @Test
     fun a_lone_break_offers_its_own_length_and_cannot_be_laid_longer_into_the_future() {
-        val s = account()
+        val s = withNoScreen(account())
         val min = 60_000L
         fun only(key: String) = SearchDomain.resolve(s, listOf(key))
         val away = only("RestrictivePeriod/" + PeriodKinds.BREAK_5MIN)
@@ -1087,6 +1087,10 @@ class SearchAddedElementsTest {
 
     // ----- Reset of the default periods (user rule 2026-10-01) -------------------------------------
 
+    /** [state] with a "no screen" period of an older build on its calendar: what still lists that former kind. */
+    private fun withNoScreen(state: SchedulerState): SchedulerState =
+        state.copy(panels = state.panels + org.example.project.scheduler.model.TaskPanel(id = "panel/old", taskId = null, title = "No screen", startEpochMillis = 0L, endEpochMillis = 3_600_000L, periodKind = PeriodKinds.NO_SCREEN))
+
     private fun periodKeys(state: SchedulerState, vararg kinds: String): List<String> =
         SearchDomain.itemResults(state, SearchDomain.Kind.RestrictivePeriod, "")
             .filter { it.id in kinds }
@@ -1094,7 +1098,7 @@ class SearchAddedElementsTest {
 
     @Test
     fun reset_puts_an_added_default_period_back_as_the_app_ships_it_and_leaves_the_others() {
-        var s = r(account(), SchedulerIntent.AddPeriodKind("deep work"))
+        var s = r(withNoScreen(account()), SchedulerIntent.AddPeriodKind("deep work"))
         val shipped = s.periodCombinations
         s = r(s, SchedulerIntent.SetPeriodDrawing(PeriodKinds.NO_SCREEN, org.example.project.scheduler.domain.PeriodDrawing.Crosses))
         s = r(s, SchedulerIntent.SetPeriodDrawing(PeriodKinds.SLEEP, org.example.project.scheduler.domain.PeriodDrawing.Crosses))
@@ -1143,7 +1147,7 @@ class SearchAddedElementsTest {
             SearchDomain.results(s, setOf(SearchDomain.Kind.RestrictivePeriod), "", filters = SearchDomain.Filters(periodOrigin = origin))
                 .map { (it as SearchDomain.ItemResult).id }
         assertEquals(listOf("deep work"), ids(SearchDomain.PeriodOrigin.Yours))
-        assertTrue(PeriodKinds.NO_SCREEN in ids(SearchDomain.PeriodOrigin.BuiltIn) && "deep work" !in ids(SearchDomain.PeriodOrigin.BuiltIn))
+        assertTrue(PeriodKinds.SLEEP in ids(SearchDomain.PeriodOrigin.BuiltIn) && "deep work" !in ids(SearchDomain.PeriodOrigin.BuiltIn))
     }
 
     @Test

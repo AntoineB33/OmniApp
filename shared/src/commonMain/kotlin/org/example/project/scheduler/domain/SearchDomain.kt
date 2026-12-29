@@ -88,7 +88,7 @@ object CalendarBubbleRank {
     fun ofPeriodKind(kind: String): Int =
         when (kind) {
             in PeriodKinds.BREAK_KINDS -> BREAK
-            in PeriodKinds.LAYER_KINDS -> LAYER
+            in PeriodKinds.LAYER_KINDS, in PeriodKinds.DEVICE_KINDS -> LAYER
             else -> PERIOD
         }
 
@@ -3445,6 +3445,11 @@ object SearchDomain {
         CategoryOrder(null, "Order of the categories"),
         /** User 2026-12-27: where a row's arrow shows its sub-list ([Config.expandInPopup]). */
         ExpandInPopup(null, "Expand in a pop-up window"),
+        /**
+         * `docs/general/window_row.md` § *Caller*: *"the search configuration of the pop-up has in "Currently on" a row that says it is the
+         * children of the element according to the current DAG"* ([Config.treeRoot]).
+         */
+        ChildrenInDag(null, "Children in the current DAG"),
         /** User rule 2026-11-12: the search bar sorts and hides nothing ([Config.actionSearchSortsOnly]). */
         SearchSortsOnly(null, "Search sorts, hides nothing"),
         /**
@@ -3591,7 +3596,7 @@ object SearchDomain {
         when {
             setting.sorts || setting == Setting.SearchSortsOnly -> SettingRole.Sort
             setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.ShowExpandedChildren ||
-                setting == Setting.NavigationTree || setting == Setting.CategoryTree || setting == Setting.CategoryOrder || setting == Setting.ExpandInPopup -> SettingRole.Children
+                setting == Setting.NavigationTree || setting == Setting.CategoryTree || setting == Setting.CategoryOrder || setting == Setting.ExpandInPopup || setting == Setting.ChildrenInDag -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.UserDragOnCalendarOption || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
@@ -3644,6 +3649,7 @@ object SearchDomain {
             Setting.RowLayout -> config.rowLayout
             Setting.ShowExpandedChildren -> config.showExpandedChildren
             Setting.CategoryOrder -> config.categoryOrder
+            Setting.ChildrenInDag -> config.treeRoot
             Setting.RowText -> config.rowText
             Setting.PinnedRows -> config.pinned
             Setting.PinWhen -> config.pinWhen
@@ -3685,6 +3691,7 @@ object SearchDomain {
             Setting.CategoryTree.takeIf { config.categoryTree },
             Setting.CategoryOrder.takeIf { config.categoryOrder.isNotEmpty() },
             Setting.ExpandInPopup.takeIf { config.expandInPopup },
+            Setting.ChildrenInDag.takeIf { config.treeRoot != null },
             Setting.SearchSortsOnly.takeIf { !config.actionSearchSortsOnly },
             Setting.MenuCustomizing.takeIf { config.menuCustomizing },
             Setting.DropButtons.takeIf { config.dropButtons },
@@ -4118,7 +4125,7 @@ object SearchDomain {
                 Setting.GroupByAddedElements, Setting.PinWhen, Setting.BarInEditMode, Setting.CheckBoxes, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
-                    Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.UserDragOnCalendarOption, Setting.ButtonFollowsExpansion, Setting.ExpandInPopup, Setting.Entries, Setting.CompletionList,
+                    Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.UserDragOnCalendarOption, Setting.ButtonFollowsExpansion, Setting.ExpandInPopup, Setting.ChildrenInDag, Setting.Entries, Setting.CompletionList,
                 ),
             ),
             node(
@@ -4606,6 +4613,8 @@ object SearchDomain {
             Setting.CategoryOrder ->
                 "In \"Minimum-node category DAG\", the categories one under the other in this order: the shape, then the color, then the " +
                     "size. Those not in it, and every one while it is empty, are where the app puts them to have as few category rows as possible."
+            Setting.ChildrenInDag ->
+                "Only what is under the row whose arrow opened this window, in the DAG the rows are laid out as now. Off: every row of that DAG."
             Setting.ExpandInPopup -> "A row's arrow shows what is under it in a pop-up window. Off: under the row, shifted to the right."
             Setting.SearchSortsOnly -> "The actions section's bar sorts the actions and hides none."
             Setting.MenuCustomizing -> "A press selects a row and activates nothing; a held press drags the selected rows into the order kept."
@@ -5745,10 +5754,10 @@ object SearchDomain {
                         plural(carriers, "task") + " · " + plural(rules, "rule"),
                     )
                 }
-                Kind.RestrictivePeriod -> state.allPeriodKinds.map { periodKind ->
-                    val placed = state.panels.count { it.periodKind == periodKind }
+                Kind.RestrictivePeriod -> listedPeriodKinds(state).map { periodKind ->
+                    val placed = state.panels.count { it.restrictiveKind == periodKind }
                     val origin = if (PeriodKinds.isUserDefined(periodKind)) "your kind" else "default period"
-                    ItemResult(kind, periodKind, periodKind, origin + " · " + plural(placed, "period") + " placed")
+                    ItemResult(kind, periodKind, UserRules.shownName(periodKind), origin + " · " + plural(placed, "period") + " placed")
                 }
                 Kind.Alarm -> state.alarms.map { alarm ->
                     val detail = hhmm(alarm.timeOfDayMinutes) + if (alarm.enabled) "" else " · off"
@@ -11140,6 +11149,15 @@ object SearchDomain {
         data object ResetDefaultPeriods : AddedCommand
     }
 
+    /**
+     * The kinds of period a list shows: those offered ([SchedulerState.offeredPeriodKinds]), and one of the former kinds only as long as
+     * the calendar holds a period of it the user can edit or remove.
+     */
+    fun listedPeriodKinds(state: SchedulerState): List<String> {
+        val stored = state.panels.filter { SchedulerDomain.isUserPlaced(it) && !SchedulerDomain.isDerivedInactivityFill(it) }.mapTo(HashSet()) { it.restrictiveKind }
+        return state.allPeriodKinds.filter { it !in PeriodKinds.FORMER_KINDS || it in stored }
+    }
+
     /** The periods among [added] the account still holds, each once, in the list's order. */
     fun addedPeriodKinds(state: SchedulerState, added: List<Result>): List<String> =
         added.filterIsInstance<ItemResult>()
@@ -11462,12 +11480,11 @@ object SearchDomain {
             span.endEpochMillis > atMillis && span.startEpochMillis < atMillis + CALENDAR_BREAK_WINDOW_MILLIS
         }
 
-    /**
-     * The period kinds a break of [breakKind] is on the calendar: its own, what the account's rules make it carry,
-     * and "no screen" — *"always accompanied by the 'no screen' period"* whatever the rules say.
-     */
-    fun calendarBreakKinds(breakKind: String, config: PeriodKindConfig): Set<String> =
-        config.kindsOf(breakKind.ifBlank { PeriodKinds.INACTIVITY }) + PeriodKinds.NO_SCREEN
+    /** The period kinds a break of [breakKind] is on the calendar: its own, and the elements the account's rules make it carry. */
+    fun calendarBreakKinds(breakKind: String, config: PeriodKindConfig): Set<String> {
+        val own = breakKind.ifBlank { PeriodKinds.INACTIVITY }
+        return config.kindsOf(own).filterTo(HashSet()) { it == own || it !in PeriodKinds.FORMER_KINDS }
+    }
 
     /** The whole list in the calendar hover bubble's order ([SortKey.CalendarBubble]). */
     val CALENDAR_BUBBLE_SORT: SortMethod = SortMethod(null, SortKey.CalendarBubble)
@@ -11486,7 +11503,7 @@ object SearchDomain {
         state: SchedulerState,
         atMillis: Long,
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
-        /** The calendar's layer bands there ("no computer unlocked", "not on a phone"…): see [results]. */
+        /** What the devices put there ("screen on", "computer", "phone"), and the breaks: see [results]. */
         layerKindsAt: (Long) -> Set<String> = { emptySet() },
     ): Set<String> {
         val out = HashSet<String>()
@@ -11511,7 +11528,10 @@ object SearchDomain {
         for (task in state.tasks.values) {
             if (!underBreak(task.id) && task.record.any { covers(it.startEpochMillis, it.endEpochMillis) }) out += taskKey(task.id)
         }
-        (calendarKindsAt(state, atMillis) + layerKindsAt(atMillis)).forEach { out += Kind.RestrictivePeriod.name + "/" + it }
+        // (one of the former kinds only where a period of it stands: what the rules bring for the plan's sake is no element)
+        val standing = SchedulerDomain.statedPanels(state).filter { covers(it.startEpochMillis, it.endEpochMillis) }.mapTo(HashSet()) { it.restrictiveKind }
+        (calendarKindsAt(state, atMillis).filter { it !in PeriodKinds.FORMER_KINDS || it in standing } + layerKindsAt(atMillis))
+            .forEach { out += Kind.RestrictivePeriod.name + "/" + it }
         val local = Instant.fromEpochMilliseconds(atMillis).toLocalDateTime(timeZone)
         val minuteOfDay = local.hour * 60 + local.minute
         val toleranceMinutes = (CALENDAR_MARK_TOLERANCE_MILLIS / 60_000L).toInt()
@@ -12054,8 +12074,8 @@ object SearchDomain {
         /** The line and the engine's break record: the screen breaks drawn over that stretch ([breakBlocks]); null: none. */
         nowMillis: Long? = null,
         frozen: FrozenScreenBreaks? = null,
-        /** The Inactivity bands the calendar draws ([inactivityBlocks]). */
-        inactivityBands: List<TaskTimeRange> = emptyList(),
+        /** What the calendar draws of the devices, per kind ([deviceBlocks]). */
+        deviceBands: Map<String, List<TaskTimeRange>> = emptyMap(),
     ): List<CalendarBlock> {
         val owners = blockOwners(added).toSet()
         if (owners.isEmpty()) return emptyList()
@@ -12066,7 +12086,7 @@ object SearchDomain {
         val there = placed.mapTo(HashSet(), ::spot)
         return (placed + patternBlocks(state, owners, patternsFrom, patternsUntil, timeZone) + recordBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil) +
             (if (nowMillis == null) emptyList() else breakBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil, nowMillis, timeZone, frozen).filter { spot(it) !in there }) +
-            inactivityBlocks(owners, inactivityBands))
+            deviceBlocks(owners, deviceBands))
             .distinctBy { it.id }.sortedBy { it.startMillis }
     }
 
@@ -12078,7 +12098,7 @@ object SearchDomain {
      */
     fun pickedBlocks(
         state: SchedulerState, added: List<Result>, picked: Set<String>, fromMillis: Long, timeZone: TimeZone,
-        nowMillis: Long? = null, frozen: FrozenScreenBreaks? = null, inactivityBands: List<TaskTimeRange> = emptyList(),
+        nowMillis: Long? = null, frozen: FrozenScreenBreaks? = null, deviceBands: Map<String, List<TaskTimeRange>> = emptyMap(),
     ): List<CalendarBlock> {
         if (picked.isEmpty()) return emptyList()
         val placed = blocksOfAdded(state, added, timeZone).filter { it.id in picked }
@@ -12087,7 +12107,7 @@ object SearchDomain {
         val patterns =
             (patternBlocks(state, owners, fromMillis, fromMillis + PICKED_PATTERN_REACH_MILLIS, timeZone) + recordBlocks(state, owners, fromMillis - PICKED_PATTERN_REACH_MILLIS, fromMillis + PICKED_PATTERN_REACH_MILLIS) +
                 (if (nowMillis == null) emptyList() else breakBlocks(state, owners, fromMillis - RECORD_BLOCKS_BACK_MILLIS, fromMillis + PATTERN_BREAK_REACH_MILLIS, nowMillis, timeZone, frozen)) +
-                inactivityBlocks(owners, inactivityBands))
+                deviceBlocks(owners, deviceBands))
                 .filter { it.id in picked }
         return (placed + patterns).distinctBy { it.id }.sortedBy { it.startMillis }
     }
@@ -12144,34 +12164,31 @@ object SearchDomain {
     }
 
     /**
-     * `calendar requirements.md`: *"Any interval of element can be associated with a category"* — **the Inactivity bands
-     * the calendar draws** ([bands]: read off what it draws on the days it shows, the one place they are worked out),
-     * when [owners] holds the "inactivity" element. Taken as the user's where they stand ([blockAdoptIntent]: an
-     * Inactivity period the user placed over the band). Named by the span ([inactivityOf]).
+     * `calendar requirements.md`: *"Any interval of elements on the calendar is an element"* — **where the devices had their screen on**,
+     * of [owners]' kinds, as the calendar draws it ([bands], per kind of [PeriodKinds.DEVICE_KINDS]: worked out in the one place that knows
+     * the days shown, [ScreenElements]). *""screen on" (but can be edited later by the user)"*: edited, one is the user's period there
+     * ([blockAdoptIntent]); removed, a period "x -> no B" is ([blockRemoveIntents]). Named by the kind and the span ([deviceOf]).
      */
-    fun inactivityBlocks(owners: Set<String>, bands: List<TaskTimeRange>): List<CalendarBlock> {
-        val owner = Kind.RestrictivePeriod.name + "/" + PeriodKinds.INACTIVITY
-        if (owner !in owners) return emptyList()
-        return bands.filter { it.endEpochMillis > it.startEpochMillis }.distinct().map {
-            CalendarBlock("$INACTIVITY_BLOCK_PREFIX${it.startEpochMillis}/${it.endEpochMillis}", owner, PeriodKinds.periodTitle(PeriodKinds.INACTIVITY), it.startEpochMillis, it.endEpochMillis)
+    fun deviceBlocks(owners: Set<String>, bands: Map<String, List<TaskTimeRange>>): List<CalendarBlock> =
+        bands.flatMap { (kind, spans) ->
+            val owner = Kind.RestrictivePeriod.name + "/" + kind
+            if (owner !in owners) return@flatMap emptyList()
+            spans.filter { it.endEpochMillis > it.startEpochMillis }.distinct().map {
+                CalendarBlock("$DEVICE_BLOCK_PREFIX$kind/${it.startEpochMillis}/${it.endEpochMillis}", owner, PeriodKinds.periodTitle(kind), it.startEpochMillis, it.endEpochMillis)
+            }
         }
-    }
 
-    /** The span an [inactivityBlocks] block names; null for any other block. */
-    fun inactivityOf(block: CalendarBlock): TaskTimeRange? {
-        if (!block.id.startsWith(INACTIVITY_BLOCK_PREFIX)) return null
-        val rest = block.id.removePrefix(INACTIVITY_BLOCK_PREFIX)
-        val start = rest.substringBefore("/").toLongOrNull() ?: return null
-        val end = rest.substringAfter("/").toLongOrNull() ?: return null
-        return TaskTimeRange(start, end)
-    }
+    /** The kind and the span a [deviceBlocks] block names; null for any other block. */
+    fun deviceOf(block: CalendarBlock): Triple<String, Long, Long>? = kindAndSpan(block, DEVICE_BLOCK_PREFIX)
 
-    private const val INACTIVITY_BLOCK_PREFIX: String = "inactivity-block/"
+    private const val DEVICE_BLOCK_PREFIX: String = "device-block/"
 
     /** The kind and the span a [breakBlocks] block names; null for any other block. */
-    fun breakOf(block: CalendarBlock): Triple<String, Long, Long>? {
-        if (!block.id.startsWith(BREAK_BLOCK_PREFIX)) return null
-        val rest = block.id.removePrefix(BREAK_BLOCK_PREFIX)
+    fun breakOf(block: CalendarBlock): Triple<String, Long, Long>? = kindAndSpan(block, BREAK_BLOCK_PREFIX)
+
+    private fun kindAndSpan(block: CalendarBlock, prefix: String): Triple<String, Long, Long>? {
+        if (!block.id.startsWith(prefix)) return null
+        val rest = block.id.removePrefix(prefix)
         val end = rest.substringAfterLast("/").toLongOrNull() ?: return null
         val head = rest.substringBeforeLast("/")
         val start = head.substringAfterLast("/").toLongOrNull() ?: return null
@@ -12413,9 +12430,9 @@ object SearchDomain {
      */
     fun blockAdoptIntent(state: SchedulerState, block: CalendarBlock): SchedulerIntent? {
         if (state.panels.any { it.id == block.id }) return null
-        inactivityOf(block)?.let { span ->
-            // A band of Inactivity the calendar draws: an Inactivity period the user placed over it.
-            return SchedulerIntent.AddRestrictivePeriod(PeriodKinds.INACTIVITY, span.startEpochMillis, span.endEpochMillis)
+        deviceOf(block)?.let { (kind, start, end) ->
+            // Where a device had its screen on: the user's period of that element over it.
+            return SchedulerIntent.AddRestrictivePeriod(kind, start, end)
         }
         breakOf(block)?.let { (kind, start, end) ->
             // A screen break the line banked or its walk lays: a break of that kind the user placed there.
@@ -12489,7 +12506,7 @@ object SearchDomain {
      * **What takes [blocks] off the calendar**: `docs/scheduler/calendar requirements.md`: *"If the user wants to remove B at
      * [20, 70], under the hood it actually doesn't remove B but places a period x outlined in blue with 'x -> no B'"* — B a
      * panel, an occurrence of a repeating one, the work done, a night of the Sleep schedule or its period before bed, a screen
-     * break, an empty stretch ([SchedulerIntent.RemoveTaskPanels], one unit). An isolated ring's row is deleted (the rule it
+     * break, a stretch a device had its screen on ([SchedulerIntent.RemoveTaskPanels], one unit). An isolated ring's row is deleted (the rule it
      * left already skips that day, so nothing rings then); a timer put on the calendar is no longer a block of it (it goes on
      * running — stopping it is the timer's own action).
      */
@@ -12500,7 +12517,7 @@ object SearchDomain {
             blocks.mapNotNull { block ->
                 recordOf(block)?.let { (taskId, start, end) -> return@mapNotNull SchedulerIntent.LineInterval(taskId, "", start, end) }
                 breakOf(block)?.let { (kind, start, end) -> return@mapNotNull SchedulerIntent.LineInterval(null, kind, start, end) }
-                inactivityOf(block)?.let { return@mapNotNull SchedulerIntent.LineInterval(null, PeriodKinds.INACTIVITY, it.startEpochMillis, it.endEpochMillis) }
+                deviceOf(block)?.let { (kind, start, end) -> return@mapNotNull SchedulerIntent.LineInterval(null, kind, start, end) }
                 block.derivedKind?.let { SchedulerIntent.LineInterval(null, it, block.startMillis, block.endMillis, origin = block.id) }
             }
         val derived = others.mapTo(HashSet()) { it.origin }
@@ -12669,7 +12686,7 @@ object SearchDomain {
 
     /** The kinds the resilience action's period field offers: those a task may be given a value for. */
     fun resilienceKinds(state: SchedulerState): List<String> =
-        state.allPeriodKinds.filter(PeriodKinds::isResilienceEditable)
+        state.allPeriodKinds.filter { PeriodKinds.isResilienceEditable(it) && !PeriodKinds.saysNothingOfTasks(it) }
 
     /** The resilience action's period, as [Config.resiliencePeriod] names it, else the first kind it offers. */
     fun resiliencePeriodOf(state: SchedulerState, config: Config): String? {

@@ -258,6 +258,8 @@ class SearchTaskActionsTest {
         s = SearchDomain.duplicateIntents(s, homeRow, SearchDomain.Kind.Category, 0L).fold(s, ::r)
         assertEquals(listOf("Home", "Home copy", "Home copy 2"), s.categories.map { it.title })
 
+        // (a period of the former "no screen" on the calendar: what still lists it)
+        s = r(s, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, 0L, 3_600_000L))
         // "no screen": an on-screen task holds a 0 against it, an off-screen one 1 (its kind default) — the copy, a
         // kind of the account's own, defaults to 0, so every task is written to stand to it as it stands to the original.
         val banana = taskWithTitle(s, "Banana")

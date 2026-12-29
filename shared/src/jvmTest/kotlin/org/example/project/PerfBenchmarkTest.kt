@@ -135,8 +135,7 @@ class PerfBenchmarkTest {
             val rows = sessions(sessionDays)
             return medianNanos {
                 val gaps = SchedulerDomain.derivePauses(rows, floor, now)
-                val active = SchedulerDomain.subtractRegions(listOf(TaskTimeRange(floor, now)), gaps)
-                SchedulerDomain.derivedInactivityBands(active, floor, now)
+                SchedulerDomain.subtractRegions(listOf(TaskTimeRange(floor, now)), gaps)
                 SchedulerDomain.screenBreakPanels(
                     screenBreaks = state.screenBreaks,
                     nowMillis = now,

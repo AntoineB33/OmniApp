@@ -17,7 +17,7 @@ import org.example.project.ui.periodKindNamed
  * It is fixed by the RENAME rather than by a label table: the stored kinds are the user's words now
  * ([PeriodKinds.INACTIVITY] is `inactivity`, [PeriodKinds.NO_SCREEN] is `no screen`), so no surface can pick
  * its own spelling because there is no second spelling to pick. The one name still computed apart is the
- * title a period CARRIES on the grid ("Inactivity"), capitalized because it heads a box.
+ * title a period CARRIES on the grid ("Sleep"), capitalized because it heads a box.
  *
  * The way back matters as much: **any of a kind's names must RESOLVE to it** — the two spellings a payload
  * written before the rename still holds included — or typing the word an old account stores would offer to
@@ -35,7 +35,7 @@ class PeriodKindNamingTest {
                 "inactivity", "sleep", "no screen", "before bed", "no computer unlocked", "no phone unlocked",
                 "not on a computer", "not on a phone",
                 // The user's words of 2026-12-25 (`default constraints and optimization goals.md`).
-                "looking 20 feet away", "no break", "screen on",
+                "looking 20 feet away", "no break", "screen on", "computer", "phone",
                 "20s screen break", "5min screen break", "15min screen break",
             ),
             kinds,

@@ -44,14 +44,14 @@ class CalendarBubbleSectionTest {
 
     // ----- a period's companions ------------------------------------------------------------------------
 
-    /** The companion is a period in force wherever the break is, and the bubble names it with the break's own times. */
+    /** What the account makes a kind carry is named with the period's own times; "no screen", which is no element any more, is not. */
     @Test
-    fun a_break_names_its_no_screen_companion_over_its_own_span_and_a_night_has_none() {
+    fun a_companion_is_named_over_the_periods_own_span_and_a_break_names_no_screen_no_more() {
         assertEquals(
-            listOf(CalendarBubbleSection(Kind.NoScreen, "No screen", "14:00:00 – 14:05:00")),
-            companionBubbleSections(PeriodKinds.BREAK_5MIN, PeriodKindConfig.DEFAULT, "14:00:00 – 14:05:00"),
+            listOf(CalendarBubbleSection(Kind.Sleep, "Sleep", "14:00:00 – 14:05:00")),
+            companionBubbleSections(PeriodKinds.BEFORE_BED, configWithCompanions(PeriodKinds.BEFORE_BED to setOf(PeriodKinds.SLEEP)), "14:00:00 – 14:05:00"),
         )
-        for (kind in listOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED)) assertEquals(emptyList(), companionBubbleSections(kind, PeriodKindConfig.DEFAULT, "x"))
+        for (kind in listOf(PeriodKinds.BREAK_5MIN, PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED)) assertEquals(emptyList(), companionBubbleSections(kind, PeriodKindConfig.DEFAULT, "x"))
     }
 
     @Test
@@ -59,11 +59,11 @@ class CalendarBubbleSectionTest {
         assertEquals(emptyList(), companionBubbleSections(PeriodKinds.INACTIVITY, PeriodKindConfig.DEFAULT, "x"))
         val noCompanion = configWithCompanions(PeriodKinds.SLEEP to emptySet())
         assertEquals(emptyList(), companionBubbleSections(PeriodKinds.SLEEP, noCompanion, "x"))
-        // A layer companion is named by the layer band (which unions it with the OS evidence), not twice.
+        // "no screen" and "no phone unlocked" are no elements of the user's documents any more: never named.
         val layers =
             configWithCompanions(PeriodKinds.SLEEP to setOf(PeriodKinds.NO_SCREEN, PeriodKinds.NO_PHONE_UNLOCKED))
         assertEquals(
-            listOf(Kind.NoScreen),
+            emptyList(),
             companionBubbleSections(PeriodKinds.SLEEP, layers, "x").map { it.kind },
         )
     }
@@ -73,11 +73,10 @@ class CalendarBubbleSectionTest {
     @Test
     fun a_layer_is_a_section_of_the_bubble() {
         // The point of the whole stack: hovering a layer must NAME it. A layer is a non-interactive overlay,
-        // so its section rides whatever the cursor is over — here a task in a sleep window with both
-        // "nobody unlocked" hatches across it.
+        // so its section rides whatever the cursor is over — here a task in a sleep window with "computer" across it.
         assertEquals(
-            listOf(Kind.Task, Kind.Sleep, Kind.NoComputerUnlocked, Kind.NoPhoneUnlocked),
-            kindsOf(Kind.NoComputerUnlocked, Kind.NoPhoneUnlocked, Kind.Sleep, Kind.Task),
+            listOf(Kind.Task, Kind.Sleep, Kind.Device),
+            kindsOf(Kind.Device, Kind.Sleep, Kind.Task),
         )
     }
 
@@ -86,8 +85,8 @@ class CalendarBubbleSectionTest {
         // Hovering a reminder tag: the reminder first, then the panel it is drawn over and the layers
         // hatched across that panel. The tag hides all of them, so it owes the bubble all of them.
         assertEquals(
-            listOf(Kind.Reminder, Kind.Task, Kind.Sleep, Kind.NoComputerUnlocked),
-            kindsOf(Kind.NoComputerUnlocked, Kind.Task, Kind.Sleep, Kind.Reminder),
+            listOf(Kind.Reminder, Kind.Task, Kind.Sleep, Kind.Device),
+            kindsOf(Kind.Device, Kind.Task, Kind.Sleep, Kind.Reminder),
         )
     }
 
@@ -110,26 +109,24 @@ class CalendarBubbleSectionTest {
     @Test
     fun sections_are_ordered_task_then_grey_period_then_layers() {
         assertEquals(
-            listOf(Kind.Task, Kind.Inactivity, Kind.NoComputerUnlocked),
-            kindsOf(Kind.NoComputerUnlocked, Kind.Inactivity, Kind.Task),
+            listOf(Kind.Task, Kind.Inactivity, Kind.Device),
+            kindsOf(Kind.Device, Kind.Inactivity, Kind.Task),
         )
     }
 
     @Test
     fun equal_ranks_keep_the_order_they_were_collected_in() {
-        // "inactivity = sleep" and "no computer unlocked = no phone unlocked" are ties, not a second
-        // ordering: whichever the calendar collected first stays first (a sleep band's own "No screen" line
-        // still follows the band, and the two layers keep the column's order).
+        // "inactivity = sleep" is a tie, not a second ordering: whichever the calendar collected first stays first.
         assertEquals(
-            listOf(Kind.Sleep, Kind.NoScreen, Kind.NoPhoneUnlocked, Kind.NoComputerUnlocked),
-            kindsOf(Kind.NoPhoneUnlocked, Kind.Sleep, Kind.NoComputerUnlocked, Kind.NoScreen),
+            listOf(Kind.Sleep, Kind.NoScreen, Kind.Device),
+            kindsOf(Kind.Device, Kind.Sleep, Kind.NoScreen),
         )
     }
 
     @Test
     fun a_repeated_section_is_shown_once() {
         // Two overlapping layer regions of the same kind cover one instant; the bubble is not a tally.
-        assertEquals(listOf(Kind.NoPhoneUnlocked), kindsOf(Kind.NoPhoneUnlocked, Kind.NoPhoneUnlocked))
+        assertEquals(listOf(Kind.Device), kindsOf(Kind.Device, Kind.Device))
     }
 
     // ----- a break excludes the task -------------------------------------------------------------------
@@ -139,8 +136,8 @@ class CalendarBubbleSectionTest {
         // A §15 screen break SUSPENDS the chunk it lands in rather than cutting it, so the task's panel
         // really does span the break — but the user is not on that task during it.
         assertEquals(
-            listOf(Kind.Break, Kind.Sleep, Kind.NoComputerUnlocked),
-            kindsOf(Kind.Task, Kind.Break, Kind.Sleep, Kind.NoComputerUnlocked),
+            listOf(Kind.Break, Kind.Sleep, Kind.Device),
+            kindsOf(Kind.Task, Kind.Break, Kind.Sleep, Kind.Device),
         )
     }
 
@@ -149,8 +146,8 @@ class CalendarBubbleSectionTest {
         // Everything below the break still stacks under it — including the OTHER kinds of its own rank a
         // break can legitimately coincide with (a user-authored "No screen" period is not a task).
         assertEquals(
-            listOf(Kind.Break, Kind.NoScreen, Kind.Inactivity, Kind.NoPhoneUnlocked),
-            kindsOf(Kind.NoPhoneUnlocked, Kind.NoScreen, Kind.Break, Kind.Task, Kind.Inactivity),
+            listOf(Kind.Break, Kind.NoScreen, Kind.Inactivity, Kind.Device),
+            kindsOf(Kind.Device, Kind.NoScreen, Kind.Break, Kind.Task, Kind.Inactivity),
         )
     }
 
@@ -192,8 +189,8 @@ class CalendarBubbleSectionTest {
         // Reported as: hovering a timer's end named the task panel under it and never the timer. A ring is
         // INERT — it registers no click — so nothing about drawing it forced the omission to show.
         assertEquals(
-            listOf(Kind.Alarm, Kind.Task, Kind.Sleep, Kind.NoPhoneUnlocked),
-            kindsOf(Kind.NoPhoneUnlocked, Kind.Task, Kind.Sleep, Kind.Alarm),
+            listOf(Kind.Alarm, Kind.Task, Kind.Sleep, Kind.Device),
+            kindsOf(Kind.Device, Kind.Task, Kind.Sleep, Kind.Alarm),
         )
     }
 
@@ -276,14 +273,14 @@ class CalendarBubbleSectionTest {
             orderedBubbleSections(
                 listOf(
                     CalendarBubbleSection(
-                        Kind.NoComputerUnlocked,
-                        "No computer unlocked",
+                        Kind.Device,
+                        "Computer",
                         "08:00:00 – 09:00:00",
                     ),
                     CalendarBubbleSection(Kind.Task, "Write the report", "08:30:00 – 08:45:00"),
                 ),
             )
-        assertEquals(listOf("Write the report", "No computer unlocked"), ordered.map { it.title })
+        assertEquals(listOf("Write the report", "Computer"), ordered.map { it.title })
         assertEquals(listOf("08:30:00 – 08:45:00", "08:00:00 – 09:00:00"), ordered.map { it.times })
     }
 }

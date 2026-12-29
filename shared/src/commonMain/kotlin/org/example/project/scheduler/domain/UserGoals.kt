@@ -8,9 +8,9 @@ import org.example.project.scheduler.state.SchedulerState
  * User 2026-12-09 (*"The user can customize as much as they want the optimization goals and the constraints of the
  * scheduler"*): **the goals of the user's rules** — a `goals:` line in the spec's own syntax
  * (`docs/scheduler/scheduler requirements.md`: *"goals: G₁ ≫ G₂"*, *"(G₁, G₂)"*, *"minimize E"*), which replaces the
- * default set's `goals: minimize "inactivity" ≫ (PresenceRatios, MinimumTimes)`:
+ * default set's `goals: minimize periods with no "task" ≫ (PresenceRatios, MinimumTimes)`:
  *
- *     goals: minimize "inactivity" ≫ minimize "Gym" ≫ (PresenceRatios, MinimumTimes)
+ *     goals: minimize periods with no "task" ≫ minimize "Gym" ≫ (PresenceRatios, MinimumTimes)
  *     goals: (PresenceRatios, MinimumTimes, minimize no "Read")
  *     goals: PresenceRatios ≫ MinimumTimes
  *
@@ -21,14 +21,17 @@ import org.example.project.scheduler.state.SchedulerState
  *  - **The score is a list of tiers compared in order** ([Scores]): `≫` puts a goal in its own tier, decided before
  *    or after the one `PresenceRatios` stands in — a later tier only breaks the ties of the earlier ones, as the
  *    requirements say. `MinimumTimes` in another tier than `PresenceRatios` is criterion 2 in that tier.
- *  - `minimize "inactivity"` is the plan's hard rule already (nobody only where no task may run): it may stand first,
+ *  - `minimize periods with no "task"` (`minimize "inactivity"` until 2026-12-27) is the plan's hard rule already (nobody only where no task may run): it may stand first,
  *    nowhere else.
  */
 object UserGoals {
 
     const val PRESENCE: String = "PresenceRatios"
     const val MINIMUM: String = "MinimumTimes"
-    const val INACTIVITY_GOAL: String = "minimize \"inactivity\""
+    const val INACTIVITY_GOAL: String = "minimize periods with no \"task\""
+
+    /** What the documents called it until 2026-12-27: a goals line written then still says the same. */
+    private const val FORMER_INACTIVITY_GOAL: String = "minimize \"inactivity\""
 
     /** One goal on a set of elements: [maximize] is `minimize no "E"`. */
     /** [tier]: counted from the tier of `PresenceRatios` — 1 the tier before it, 0 its own, -1 the one after. */
@@ -73,7 +76,7 @@ object UserGoals {
     }
 
     fun parse(line: String): Goals {
-        val body = org.example.project.scheduler.ruleline.straightQuotes(line.substringBefore("//").trim()).removePrefix("goals:").replace(">>", "≫").trim()
+        val body = org.example.project.scheduler.ruleline.straightQuotes(line.substringBefore("//").trim()).removePrefix("goals:").replace(">>", "≫").replace(FORMER_INACTIVITY_GOAL, INACTIVITY_GOAL).trim()
         require(body.isNotEmpty()) { "the goals line is empty" }
         val tiers = splitTop(body, '≫').map { tier ->
             val inner = if (tier.startsWith("(") && tier.endsWith(")")) tier.substring(1, tier.length - 1) else tier

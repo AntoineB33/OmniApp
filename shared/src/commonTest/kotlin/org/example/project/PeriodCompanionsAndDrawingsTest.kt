@@ -78,13 +78,13 @@ class PeriodCompanionsAndDrawingsTest {
     fun inactivity_sleep_no_screen_and_before_bed_wear_no_drawing_and_the_others_are_pairwise_distinct() {
         // User rule 2026-10-02: the four are left to their label (and outline) until the account picks a pattern — and so are the
         // two kinds of 2026-12-25.
-        val bare = listOf(PeriodKinds.INACTIVITY, PeriodKinds.SLEEP, PeriodKinds.NO_SCREEN, PeriodKinds.BEFORE_BED, PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_BREAK, PeriodKinds.SCREEN_ON)
+        val bare = listOf(PeriodKinds.INACTIVITY, PeriodKinds.SLEEP, PeriodKinds.NO_SCREEN, PeriodKinds.BEFORE_BED, PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_BREAK, PeriodKinds.SCREEN_ON) + PeriodKinds.LAYER_KINDS
         assertEquals(List(bare.size) { PeriodDrawing.None }, bare.map(DEFAULT::drawing))
         val drawings = (PeriodKinds.BUILT_IN - bare.toSet()).map(DEFAULT::drawing)
         assertTrue(PeriodDrawing.None !in drawings)
         assertEquals(drawings.size, drawings.toSet().size, "every other built-in kind can be told apart: $drawings")
-        assertEquals(PeriodDrawing.RisingObliques, DEFAULT.drawing(PeriodKinds.NO_COMPUTER_UNLOCKED), "keeps /")
-        assertEquals(PeriodDrawing.FallingObliques, DEFAULT.drawing(PeriodKinds.NO_PHONE_UNLOCKED), "keeps \\")
+        assertEquals(PeriodDrawing.RisingObliques, DEFAULT.drawing(PeriodKinds.COMPUTER), "/")
+        assertEquals(PeriodDrawing.FallingObliques, DEFAULT.drawing(PeriodKinds.PHONE), "\\")
     }
 
     @Test

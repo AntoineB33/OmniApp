@@ -131,7 +131,7 @@ class RemovalPeriodTest {
 
     /**
      * The same of every interval the calendar draws, removed the way the app removes one ("Blocks on the calendar", "Remove"):
-     * the work done, a night however far, the hour before it, a break taken or to come, an empty stretch. Each leaves the
+     * the work done, a night however far, the hour before it, a break taken or to come, a stretch a screen was on. Each leaves the
      * calendar for its "x -> no B", over its very span and in one unit, and is back where it was once x goes.
      */
     @Test
@@ -140,7 +140,7 @@ class RemovalPeriodTest {
         val work = state.tasks.entries.first { it.value.title == "Work" }.key
         state = state.copy(tasks = state.tasks + (work to state.tasks.getValue(work).copy(record = listOf(TaskTimeRange(now - 3 * h, now - 2 * h), TaskTimeRange(now - 90 * 60_000L, now - h)))))
         val taken = FrozenScreenBreaks(breaks = listOf(BankedBreak(DynamicPeriods.LABEL_5MIN, now - 5 * h, now - 5 * h + 300_000L)), untilMillis = now)
-        val kinds = listOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED, PeriodKinds.BREAK_5MIN, PeriodKinds.INACTIVITY)
+        val kinds = listOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED, PeriodKinds.BREAK_5MIN, PeriodKinds.SCREEN_ON)
         val owners = SearchDomain.resolve(state, listOf("Task/" + work.value) + kinds.map { "RestrictivePeriod/$it" })
         assertEquals(5, owners.size)
         val empty = TaskTimeRange(now - 7 * h, now - 6 * h)
@@ -148,7 +148,7 @@ class RemovalPeriodTest {
             val zone = java.util.TimeZone.getDefault()
             java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
             return try {
-                SearchDomain.blocksOfAdded(s, owners, TimeZone.UTC, t0, now + 20 * day, now, taken, inactivityBands = listOf(empty))
+                SearchDomain.blocksOfAdded(s, owners, TimeZone.UTC, t0, now + 20 * day, now, taken, deviceBands = mapOf(PeriodKinds.SCREEN_ON to listOf(empty)))
             } finally {
                 java.util.TimeZone.setDefault(zone)
             }
@@ -159,7 +159,7 @@ class RemovalPeriodTest {
             listOf(
                 before.single { it.startMillis == now - 3 * h }, // the work done
                 first(PeriodKinds.SLEEP, now), first(PeriodKinds.SLEEP, now + 12 * day), first(PeriodKinds.BEFORE_BED, now + 12 * day),
-                first(PeriodKinds.BREAK_5MIN, t0), first(PeriodKinds.BREAK_5MIN, now), first(PeriodKinds.INACTIVITY, t0),
+                first(PeriodKinds.BREAK_5MIN, t0), first(PeriodKinds.BREAK_5MIN, now), first(PeriodKinds.SCREEN_ON, t0),
             )
         assertEquals(now - 5 * h, chosen[4].startMillis, "the break taken")
         for (block in chosen) {
@@ -171,10 +171,10 @@ class RemovalPeriodTest {
             assertEquals(block.startMillis to block.endMillis, x.startEpochMillis to x.endEpochMillis, "$block")
             assertTrue(PeriodKinds.isRemovalKind(x.restrictiveKind) && x.title.startsWith("no "), "$block: $x")
             assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(x), "$block")
-            val inactivity = block.owner.endsWith(PeriodKinds.INACTIVITY)
-            if (!inactivity) assertTrue(listed(removed).none { it.id == block.id }, "$block is still there")
+            val device = block.owner.endsWith(PeriodKinds.SCREEN_ON)
+            if (!device) assertTrue(listed(removed).none { it.id == block.id }, "$block is still there")
             // The hour before a night goes with it; every other block of the past is where it was.
-            assertEquals(before.filter { it.endMillis <= now && (it.id != block.id || inactivity) }, listed(removed).filter { it.endMillis <= now }, "$block")
+            assertEquals(before.filter { it.endMillis <= now && (it.id != block.id || device) }, listed(removed).filter { it.endMillis <= now }, "$block")
             val back = SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanel(x.id))
             assertEquals(before, listed(back), "$block is not back")
             assertEquals(state.tasks, back.tasks)

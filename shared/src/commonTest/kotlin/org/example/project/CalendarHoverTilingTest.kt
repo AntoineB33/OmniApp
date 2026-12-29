@@ -41,7 +41,7 @@ class CalendarHoverTilingTest {
 
     @Test
     fun a_cut_keeps_the_stack_the_element_is_drawn_inside() {
-        // The grab strip of a task inside a sleep window, under the "no computer unlocked" layer: the stack
+        // The grab strip of a task inside a sleep window, under the "computer" layer: the stack
         // the bubble draws is the whole stack there, edge or no edge.
         val zones = bubbleHoverZones(
             top = 0f,
@@ -49,13 +49,13 @@ class CalendarHoverTilingTest {
             overlays = listOf(
                 BubbleOverlay(0f, 1f, section(Kind.Task)),
                 BubbleOverlay(0f, 1f, section(Kind.Sleep)),
-                BubbleOverlay(0f, 1f, section(Kind.NoComputerUnlocked)),
+                BubbleOverlay(0f, 1f, section(Kind.Device)),
             ),
             extraCuts = listOf(0.05f),
         )
         assertEquals(2, zones.size)
         assertTrue(
-            zones.all { kindsOf(it) == listOf(Kind.Task, Kind.Sleep, Kind.NoComputerUnlocked) },
+            zones.all { kindsOf(it) == listOf(Kind.Task, Kind.Sleep, Kind.Device) },
         )
     }
 
@@ -83,16 +83,16 @@ class CalendarHoverTilingTest {
             overlays = listOf(
                 BubbleOverlay(13f, 13.5f, section(Kind.Reminder)),
                 BubbleOverlay(12f, 13.25f, section(Kind.Task)),
-                BubbleOverlay(0f, 24f, section(Kind.NoComputerUnlocked)),
+                BubbleOverlay(0f, 24f, section(Kind.Device)),
             ),
         )
         assertEquals(listOf(13f to 13.25f, 13.25f to 13.5f), zones.map { it.top to it.bottom })
         assertTrue(zones.all { Kind.Reminder in kindsOf(it) })
         assertEquals(
-            listOf(Kind.Reminder, Kind.Task, Kind.NoComputerUnlocked),
+            listOf(Kind.Reminder, Kind.Task, Kind.Device),
             kindsOf(zones.first()),
         )
-        assertEquals(listOf(Kind.Reminder, Kind.NoComputerUnlocked), kindsOf(zones.last()))
+        assertEquals(listOf(Kind.Reminder, Kind.Device), kindsOf(zones.last()))
     }
 
     @Test

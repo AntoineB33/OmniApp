@@ -306,7 +306,8 @@ class CalendarEditChoicesTest {
             assertEquals(listOf(kind), calendarEditChoices(listOf(period("p", kind))).map { it.label }, kind)
             // The schedule's period before bed is TITLED for what it is since 2026-10-09 ("No screen before bed"); its
             // kind — what resilience values and drawings are stored under — kept its name, so the two differ there.
-            if (kind != PeriodKinds.BEFORE_BED) assertTrue(PeriodKinds.periodTitle(kind).equals(kind, ignoreCase = true), kind)
+            // (and "inactivity", a mode's name alone, is titled "No task")
+            if (kind != PeriodKinds.BEFORE_BED && kind != PeriodKinds.INACTIVITY) assertTrue(PeriodKinds.periodTitle(kind).equals(kind, ignoreCase = true), kind)
         }
         // The one row that is not a period one-for-one names the kind it stands for, by the same rule.
         assertEquals(
@@ -433,24 +434,24 @@ class CalendarEditChoicesTest {
 
     @Test
     fun a_task_over_a_layer_band_is_two_things_so_the_menu_says_edit_with_dots() {
-        // Anomaly 2026-10-01: a right-click on a task inside a "no phone unlocked" band offered "edit task panel" — the
+        // Anomaly 2026-10-01: a right-click on a task inside a layer band offered "edit task panel" — the
         // layer band is in no hit list, so the count saw one thing.
         val panel = PlacedRecord("Read", 9f, 10f, scheduled = true, entryId = "panel/1", taskId = TaskId("task/1"))
         val band = PlacedRecord(
-            "No phone unlocked", 8f, 12f, scheduled = false,
-            layer = SchedulerDomain.ActivityLayer.NoPhoneUnlocked,
+            "Phone", 8f, 12f, scheduled = false,
+            layer = PeriodKinds.PHONE,
         )
         assertEquals(setOf("Task/task/1"), org.example.project.ui.calendarThingsAt(listOf(panel), emptyList()))
         assertEquals(
-            setOf("Task/task/1", "RestrictivePeriod/" + PeriodKinds.NO_PHONE_UNLOCKED),
+            setOf("Task/task/1", "RestrictivePeriod/" + PeriodKinds.PHONE),
             org.example.project.ui.calendarThingsAt(listOf(panel), listOf(band)),
         )
-        // A fake band is its fake kind; two boxes of one task are one thing.
-        val fake = band.copy(layer = SchedulerDomain.ActivityLayer.NoComputerUnlocked, layerFake = true)
+        // Two boxes of one task are one thing.
+        val other = band.copy(layer = PeriodKinds.COMPUTER)
         val second = panel.copy(entryId = "panel/2")
         assertEquals(
-            setOf("Task/task/1", "RestrictivePeriod/" + PeriodKinds.NOT_ON_A_COMPUTER),
-            org.example.project.ui.calendarThingsAt(listOf(panel, second), listOf(fake)),
+            setOf("Task/task/1", "RestrictivePeriod/" + PeriodKinds.COMPUTER),
+            org.example.project.ui.calendarThingsAt(listOf(panel, second), listOf(other)),
         )
     }
 }

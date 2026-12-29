@@ -60,7 +60,7 @@ Two different questions, answered in two different places:
 | Presence / activity signal | Windows session lock/unlock (`WM_WTSSESSION_CHANGE`) | Unlock broadcasts + foreground lease | None (reported inactive) | None (reported inactive) |
 | Pause-end cue when every device is idle | — (speaks in-app only) | FCM push → OS alarm, with the app killed | APNs local notification (unverified, no Mac build) | — |
 | Background running | While the process runs (auto-start release) | Foreground service + boot receiver | Only while foregrounded | Only while the tab is open |
-| OS sleep / lock history ("no computer unlocked" layer) | Windows power log | Screen and keyguard events the phone keeps (`UsageStatsManager`, API 28+), once the user grants usage access (asked once) | None | None |
+| OS sleep / lock history ("screen on", "computer", "phone" on the calendar) | Windows power log | Screen and keyguard events the phone keeps (`UsageStatsManager`, API 28+), once the user grants usage access (asked once) | None | None |
 | System-wide shortcuts, task picker overlay | Yes (`Ctrl+Shift+Alt+…`) | Unsupported | Unsupported | Unsupported |
 | User actions, to the second (the breaks they cut, the calendar's little lines; synced) | Every input on the computer — the low-level keyboard and mouse hooks (`InputActivityRecorder`) | What reaches the app, and the phone's usage history (an app opened or used, the keyguard put away) with usage access | What reaches the app | What reaches the tab; not kept, not synced |
 | Scheduler solver | Built-in search **+ OR-Tools MIP** | Built-in search | Built-in search | Built-in search |

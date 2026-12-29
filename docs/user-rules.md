@@ -132,7 +132,7 @@ order `(PresenceRatios, MinimumTimes)` (`UserGoals`):
 
     goals: minimize "Read" ≫ (PresenceRatios, MinimumTimes, minimize no "Gym" or "Swim") ≫ minimize "TV"
 
-- `PresenceRatios` (criterion 1) and `MinimumTimes` (criterion 2) are named once each. `minimize "inactivity"` is the
+- `PresenceRatios` (criterion 1) and `MinimumTimes` (criterion 2) are named once each. `minimize periods with no "task"` is the
   plan's own rule (nobody only where no task may run): it may stand alone first, nowhere else.
 - `minimize "E"`, E a task's title or a category (and every task under them): each of its tasks' presence is scored
   against a target of 0, with criterion 1's closed form, unit, memory and discount (`ScoreModel.advanceGoal`).
