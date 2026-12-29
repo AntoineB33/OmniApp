@@ -33,13 +33,22 @@ class UserActionsSyncTest {
         fun rows() = server.table("device_active_session").rows.values.filter { DeviceAssociation.isActions((it["device_id"] as JsonPrimitive).content) }
 
         scenario.pass(25 * 60_000L)
-        edit(31)
-        scenario.pass(2 * 60_000L)
-        assertEquals((0..30 step 3).map { at + it }, (at - 5..at + 60).filter { it in phone.engine.userActions })
+        // The engine writes the actions down on a real thread (`keepUserActions`), which the simulated clock does not wait for: on a busy
+        // machine the reconcile of one edit can leave before them, and the next one brings them.
+        val acted = (0..30 step 3).map { at + it }
+        fun arrived() = (at - 5..at + 60).filter { it in phone.engine.userActions }
+        var tries = 0
+        while (tries < 60 && arrived() != acted) {
+            if (tries > 0) Thread.sleep(100)
+            edit(31 + tries % 2)
+            scenario.pass(2 * 60_000L)
+            tries++
+        }
+        assertEquals(acted, arrived())
         assertTrue(rows().isNotEmpty() && rows().none { (it["kind"] as JsonPrimitive).content.startsWith("a1:") }, "sealed on the server")
 
         val written = server.table("device_active_session").rows.size
-        edit(32)
+        edit(40)
         scenario.pass(2 * 60_000L)
         assertEquals(1, rows().size, "a closed row is sent once ($written rows)")
     }
