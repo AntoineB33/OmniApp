@@ -1047,6 +1047,31 @@ object SchedulerReducer {
                     changed.filter { it !in objects }.fold(s) { acc, c -> categories.with(acc, intent.element, c, on = c in wanted) }
                 }
             }
+            is SchedulerIntent.SetCategoryMembers -> {
+                val categories = org.example.project.scheduler.domain.ElementCategories
+                val tree = org.example.project.scheduler.domain.ElementTree
+                val now = categories.membersOf(state, intent.category).toSet()
+                val wanted = intent.keys.filterTo(LinkedHashSet()) { categories.canBe(it, intent.category) }
+                val (added, taken) = (wanted - now) to (now - wanted)
+                fun carried(s: SchedulerState, keys: Collection<String>, on: Boolean) =
+                    if (keys.isEmpty()) s else tree.parentIntents(s, keys.toList(), intent.category, on = on).fold(s) { acc, i -> reduce(acc, i) }
+                if (state.categories.any { tree.categoryKey(it.id) == intent.category }) carried(carried(state, added, true), taken, false)
+                else settingsUnit(carried(state, taken.filter { intent.category in categories.treeCategories(state, it) }, false), "Elements of a category") { s ->
+                    (added + taken).fold(s) { acc, key -> categories.with(acc, key, intent.category, on = key in added) }
+                }
+            }
+            is SchedulerIntent.SetElementPriority ->
+                settingsUnit(state, "Priority of an element", coalesceKey = "setting/element-priority/" + intent.elements.sorted().joinToString(",")) {
+                    org.example.project.scheduler.domain.ElementPriorities.with(it, intent.elements, intent.share)
+                }
+            is SchedulerIntent.AddTimerTo -> {
+                val keys = intent.elements.filterNot(org.example.project.scheduler.domain.ElementDefaults::isCreationKey)
+                if (keys.isEmpty()) state else {
+                    val id = org.example.project.scheduler.domain.TimerDomain.mintTimerId(state.timers.map { it.id })
+                    val made = reduce(state, SchedulerIntent.SetTimers(state.timers + org.example.project.scheduler.domain.NewElementDefaults.newTimer(state.newTimerDefaults, id)))
+                    keys.fold(made) { s, key -> org.example.project.scheduler.domain.Associations.associate(s, key, org.example.project.scheduler.domain.SearchDomain.Kind.Timer.name + "/" + id, on = true) }
+                }
+            }
             SchedulerIntent.AnotherDagRound ->
                 settingsUnit(state, "Category DAG calculation round") { org.example.project.scheduler.domain.TaskDag.oneMoreRound(it) }
             is SchedulerIntent.SetCategorySubList ->

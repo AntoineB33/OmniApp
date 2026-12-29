@@ -5172,7 +5172,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                         },
                                     )
                                 }
-                                else org.example.project.ui.rememberAccountWeightsPopups(popupState)
+                                else org.example.project.ui.rememberAccountWeightsPopups(popupState, popupDispatch)
                             ObjectWindowSearchConfiguration(
                                 frameId,
                                 popupState,

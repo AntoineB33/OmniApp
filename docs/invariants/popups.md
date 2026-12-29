@@ -60,6 +60,13 @@ a task row's percentage (`WeightsPopup`, below).
   which no Search window lists, drawn by `PriorityWeightWindow(popup = true)`: the table, its chart and Cancel, no
   frame.
 
+- **What a row's pop-ups are set to and show is their caller's, and the user's to change** (`docs/general/window_row.md` § *Caller*;
+  2026-12-29; `rememberCallerWindow`, `CallerWindows`, `ElementsCustomizedTest`): the arrow's, the percentage's, the blank row's
+  and the button's. Changed in the window or in the row's "Windows its row opens" action, it is the same binding, kept by row and
+  press and synced. What is typed, added or opened in the window lasts as long as it is shown; its sizes and scrolls stay the
+  device's. A new pop-up of a row goes through `rememberCallerWindow` with a `Press`, never a `remember` of its own. The default
+  sub-tree's trees, which are not the account's, keep nothing.
+
 ## There is ONE sort of window
 
 `ui/WindowFrame.kt`, `ui/PopupWindows.kt`. Every window of the app — a lateral-menu window, a task's edit

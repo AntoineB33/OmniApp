@@ -1578,7 +1578,7 @@ object SearchDomain {
          */
         val categoryTree: Boolean = false,
         /**
-         * `docs/general/window_row.md` § *Tree navigation* (*"If the user wants another order, they can change it in the search
+         * `docs/general/window_row.md` § *Tree navigation*, a section since removed (*"If the user wants another order, they can change it in the search
          * configuration"*, [Setting.CategoryOrder]): **the categories of [categoryTree] one under the other in this order**, by
          * [ElementTree.categoryKey], the highest first. Those not in it are where the app puts them.
          */
@@ -3035,6 +3035,9 @@ object SearchDomain {
          */
         CategoryGiven(null, "when given its category"),
 
+        /** `docs/general/window_row.md` § *Elements*: any element's priority ([ElementPriorities]), a task's its own. */
+        Priority(null, "priority"),
+
         /**
          * User request 2026-11-29 (walked: *"a row named hello! appearing as the second row … 'yo' as the 9th row"*): **the
          * order the rows were dragged into** ([Config.arranged]) — those dragged first, in that order, the others after. A
@@ -3050,7 +3053,7 @@ object SearchDomain {
      */
     fun sortKeysOf(kind: Kind?): List<SortKey> =
         if (kind == null) {
-            listOf(SortKey.Relevance, SortKey.Name, SortKey.Type, SortKey.CalendarBubble, SortKey.CreationFirst, SortKey.Date, SortKey.TreeOrder, SortKey.IdFromEnd, SortKey.AddedOrder, SortKey.CategoryGiven, SortKey.Arranged)
+            listOf(SortKey.Relevance, SortKey.Name, SortKey.Type, SortKey.CalendarBubble, SortKey.CreationFirst, SortKey.Date, SortKey.TreeOrder, SortKey.IdFromEnd, SortKey.AddedOrder, SortKey.CategoryGiven, SortKey.Priority, SortKey.Arranged)
         } else {
             listOf(SortKey.Relevance, SortKey.Name) + SortKey.entries.filter { it.kind == kind }
         }
@@ -6417,6 +6420,7 @@ object SearchDomain {
                 SortKey.CategoryGiven -> keyOf(row).let { key -> categoryGivenOrder(state, key, parents[key].orEmpty()) }
                 SortKey.IdFromEnd -> keyOf(row).substringAfter('/').reversed()
                 SortKey.TaskPriority -> (row as? TaskResult)?.let { priorities[it.taskId] }
+                SortKey.Priority -> keyOf(row).takeIf { ElementTree.isElement(row.kind) }?.let { ElementPriorities.of(state, it) }
                 SortKey.TaskPathLength -> (row as? TaskResult)?.takeIf { it.paths.isNotEmpty() }?.shownPath?.size
                 SortKey.TaskPathCount -> (row as? TaskResult)?.paths?.size
                 // Ascending: what a tree holds first, as the default order has it.
@@ -7450,7 +7454,7 @@ object SearchDomain {
         why("its rows' buttons act on the window's own list", AddedAction.OpenEach)
         why(
             "a list of its own, each row about its own element",
-            AddedAction.ElementPresses, AddedAction.CreationSearchAll, AddedAction.ConfigurationStates, AddedAction.ConfigurationContextStates,
+            AddedAction.ElementPresses, AddedAction.ElementCallers, AddedAction.CreationSearchAll, AddedAction.ConfigurationStates, AddedAction.ConfigurationContextStates,
             AddedAction.OptionPresences, AddedAction.ActionContexts, AddedAction.CategoryContextSettings, AddedAction.ContextSettings,
         )
         out
@@ -7842,6 +7846,14 @@ object SearchDomain {
         ElementAssociations(null, "Associated with"),
         /** `docs/general/window_row.md` § *Elements*: **the element's list of categories**, any elements — a task of a task included ([ElementCategories]). */
         ElementAllCategories(null, "In the categories"),
+        /** `docs/general/window_row.md` § *Elements*: **the elements that have this one as a category**, any elements ([ElementCategories.membersOf]). */
+        ElementInCategory(null, "Elements in this category"),
+        /** `docs/general/window_row.md` § *Elements*: **a priority value for any element** but a task, whose own rows give it ([ElementPriorities]). */
+        ElementPriority(null, "Priority"),
+        /** `docs/general/window_row.md` § *Elements*: **a row for timers**: the timers associated with the element, their runs on it ([Associations]). */
+        ElementTimers(null, "Timers"),
+        /** `docs/general/window_row.md` § *Caller*: **the pop-up windows the element's row opens**, each one's search configuration and parts ([CallerWindows]). */
+        ElementCallers(null, "Windows its row opens"),
         /** `docs/general/DAG.md`: **the category sub-list the element is in**: the others it stands with in the category tree, and only them. */
         ElementSubList(null, "Category sub-list"),
         /**
@@ -8379,6 +8391,9 @@ object SearchDomain {
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row))
             AddedAction.ElementAllCategories -> ElementCategories.of(state, keyOf(row)).toSet()
             AddedAction.ElementSubList -> ElementCategories.besides(state, keyOf(row)).toSet()
+            AddedAction.ElementInCategory -> ElementCategories.membersOf(state, keyOf(row)).toSet()
+            AddedAction.ElementPriority -> ElementPriorities.of(state, keyOf(row))
+            AddedAction.ElementTimers -> timersOf(state, keyOf(row)).toSet()
             // A command with nothing to read: the same for every element it is offered for.
             AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
             AddedAction.WorkplaceApply, AddedAction.MdAskClaude -> Unit
@@ -8500,7 +8515,10 @@ object SearchDomain {
      * notes. Their pairs gather every element of the account ([CONTEXT_KINDS]), never a kind's, and have no "no state" pair:
      * every element holds one.
      */
-    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList) }
+    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers) }
+
+    /** The timers associated with the element [key], by key: what its "Timers" row holds ([AddedAction.ElementTimers]). */
+    fun timersOf(state: SchedulerState, key: String): List<String> = Associations.of(state, key).filter { it.startsWith(Kind.Timer.name + "/") }
 
     /**
      * User rule 2026-11-27 (*"I want the app to easily get the user any info they want"*, the example *"for any row, the user
@@ -8525,6 +8543,9 @@ object SearchDomain {
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row)).label
             AddedAction.ElementAllCategories -> names(ElementCategories.of(state, keyOf(row)))
             AddedAction.ElementSubList -> names(ElementCategories.besides(state, keyOf(row)))
+            AddedAction.ElementInCategory -> names(ElementCategories.membersOf(state, keyOf(row)))
+            AddedAction.ElementPriority -> formatNumber(ElementPriorities.of(state, keyOf(row)) * 100.0) + " %"
+            AddedAction.ElementTimers -> names(timersOf(state, keyOf(row)))
             AddedAction.ElementAssociations -> names(keyOf(row).let { k -> if (ElementDefaults.isCreationKey(k)) ElementDefaults.associationsOf(state, k) else Associations.of(state, k) })
             AddedAction.ElementMd -> MdDomain.associatedWith(state, keyOf(row)).takeIf { it.isNotEmpty() }
                 ?.joinToString(", ") { md -> md.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: md.id }
@@ -8858,6 +8879,20 @@ object SearchDomain {
             }
             AddedAction.ElementSubList ->
                 one(AddedCommand.Raw(SchedulerIntent.SetCategorySubList(listOf(keyOf(from)), ElementCategories.besides(state, keyOf(from)) + keyOf(from) + to.map(::keyOf))))
+            // What is in it, put in each target; its priority; its timers, each target's other associations kept.
+            AddedAction.ElementInCategory -> {
+                val members = ElementCategories.membersOf(state, keyOf(from))
+                to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetCategoryMembers(keyOf(t), members - keyOf(t)))) }
+            }
+            AddedAction.ElementPriority ->
+                one(AddedCommand.Raw(SchedulerIntent.SetElementPriority(to.map(::keyOf), ElementPriorities.of(state, keyOf(from)))))
+            AddedAction.ElementTimers -> {
+                val timers = timersOf(state, keyOf(from))
+                to.map { t ->
+                    val key = keyOf(t)
+                    StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetAssociated(key, (Associations.of(state, key) - timersOf(state, key).toSet() + timers - key).toList())))
+                }
+            }
             // Its display mode, given to each target.
             AddedAction.ElementDisplayMode ->
                 one(AddedCommand.Raw(SchedulerIntent.SetDisplayModes(to.map(::keyOf), ElementDisplayModes.modeOf(state, keyOf(from)))))
@@ -9101,7 +9136,7 @@ object SearchDomain {
                 val anyTask = added.any { it.kind == Kind.Task }
                 actions.filter {
                     (onCalendar || it !in CALENDAR_ACTIONS) && !(onlyTimers && (it == AddedAction.CalendarBlocks || it in BLOCK_EDIT_ACTIONS)) &&
-                        (elements || it !in ELEMENT_ACTIONS || (it in ElementDefaults.ACTIONS && newRows)) && !(onlyTasks && it in ELEMENT_CATEGORY_ACTIONS) &&
+                        (elements || it !in ELEMENT_ACTIONS || (it in ElementDefaults.ACTIONS && newRows)) && !(onlyTasks && (it in ELEMENT_CATEGORY_ACTIONS || it == AddedAction.ElementPriority)) &&
                         (copied || it !in DEEP_COPY_ACTIONS) && (anyTask || it !in DEEP_COPY_TASK_ACTIONS)
                 }.takeIf { it.isNotEmpty() }?.let { kind to it }
             } else if (added.any { it.kind == kind } || !defaultConfigurationAdded(added, kind)) {
@@ -9133,7 +9168,7 @@ object SearchDomain {
 
     /** The added elements' parents and categories: nothing a list without an element offers ([actionsFor]). */
     val ELEMENT_CATEGORY_ACTIONS: Set<AddedAction> = setOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory)
-    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList)
+    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementCallers)
 
     /**
      * User rule 2026-11-12: **the Search window "Add a parent" opens**, *"with the search configuration of only tasks"*: the
@@ -9862,7 +9897,7 @@ object SearchDomain {
             ),
             ActionCategory(
                 "filed", "Categories, parents & notes",
-                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList),
+                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementCallers, AddedAction.ElementAssociations, AddedAction.ElementTimers, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority),
             ),
         )
     }
@@ -9879,7 +9914,7 @@ object SearchDomain {
     val TASK_ACTION_CATEGORIES: List<ActionCategory> = listOf(
         ActionCategory(
             "task-goto", "Open & go to",
-            listOf(AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.TaskEdit, AddedAction.ElementDisplayMode),
+            listOf(AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.TaskEdit, AddedAction.ElementDisplayMode, AddedAction.ElementCallers),
         ),
         ActionCategory(
             "task-calendar", "Calendar",
@@ -9888,7 +9923,7 @@ object SearchDomain {
         ),
         ActionCategory(
             "task-length", "How long it takes",
-            listOf(AddedAction.TaskMinimumTime, AddedAction.TaskMinimumFormula, AddedAction.TaskScheduleUnit, AddedAction.TaskTimeTotal),
+            listOf(AddedAction.TaskMinimumTime, AddedAction.TaskMinimumFormula, AddedAction.TaskScheduleUnit, AddedAction.TaskTimeTotal, AddedAction.ElementTimers),
         ),
         ActionCategory(
             "task-priority", "Priority & inputs",
@@ -9900,7 +9935,7 @@ object SearchDomain {
         ActionCategory(
             "task-tree", "Sub-tasks & place in the tree",
             listOf(
-                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.TaskAddUnder,
+                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.TaskAddUnder,
                 AddedAction.TaskTreeName, AddedAction.TaskCollapseSubtrees, AddedAction.TaskAddDefaultSubtree,
                 AddedAction.TaskDefaultSubtree,
             ),
@@ -10275,6 +10310,10 @@ object SearchDomain {
             AddedAction.ElementAssociations -> "associated with associate dissociate link linked related relation"
             AddedAction.ElementAllCategories -> "categories category add remove task element dag tree"
             AddedAction.ElementSubList -> "category sub-list siblings group dag tree"
+            AddedAction.ElementInCategory -> "members elements in category contains holds list add remove dag tree"
+            AddedAction.ElementPriority -> "priority value percentage share importance"
+            AddedAction.ElementTimers -> "timers timer countdown add new run start"
+            AddedAction.ElementCallers -> "windows pop-up window caller opens arrow percentage button blank row search configuration sections header"
             AddedAction.MdText -> "md markdown text notes edit"
             AddedAction.MdAssociated -> "associated with elements dissociate"
             AddedAction.MdAskClaude -> "claude code ask questions ai graph links children folder files terminal open obsidian"
@@ -10421,12 +10460,14 @@ object SearchDomain {
             claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
             /** User 2026-12-16: the account the groups of elements sharing a value are read in ([valueGroups]); null: none. */
             values: SchedulerState? = null,
+            /** The account's defaults, where the user laid out the elements' action rows ([ElementActionRows]). */
+            laidOut: List<ContextDefault> = emptyList(),
         ) : this(
             added,
             layout,
             lazy {
                 val offered = sections ?: actionsFor(addedActions(layout.actionQuery, Kind.entries.toSet(), actionKindsOf(added)), added)
-                val groups = shownActionGroups(offered, added, layout, claudeLogs, values)
+                val groups = shownActionGroups(offered, added, layout, claudeLogs, values, laidOut)
                 groups to actionListRows(groups, layout)
             },
             { it },
@@ -10577,8 +10618,11 @@ object SearchDomain {
         claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
         /** User 2026-12-16: the account the groups of shared values are read in ([valueGroups]); null: none. */
         values: SchedulerState? = null,
+        /** How the user laid the elements' rows out ([ElementActionRows]); [kept] is never hidden. */
+        laidOut: List<ContextDefault> = emptyList(),
+        kept: AddedAction? = null,
     ): List<ActionGroup> {
-        val groups = actionGroups(sections, added, values)
+        val groups = ElementActionRows.laidOut(actionGroups(sections, added, values), laidOut, kept)
         if (search.isBlank()) return groups
         fun sorted(group: ActionGroup): ActionGroup =
             group.copy(actions = sortedByActionSearch(group.actions, search), inner = group.inner.map(::sorted))
@@ -10604,9 +10648,12 @@ object SearchDomain {
         config: Config,
         claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
         values: SchedulerState? = null,
+        laidOut: List<ContextDefault> = emptyList(),
     ): List<ActionGroup> {
         val search = config.actionSearch
-        val groups = actionGroups(sections, added, search, claudeLogs, values)
+        // A window pinned on an action (a percentage's pop-up) is about it: hidden elsewhere, it is listed there.
+        val kept = AddedAction.entries.firstOrNull { config.pinnedActionRow == actionPin(it) }
+        val groups = actionGroups(sections, added, search, claudeLogs, values, laidOut, kept)
         if (config.actionSearchSortsOnly || search.isBlank()) return groups
         fun filtered(group: ActionGroup): ActionGroup? {
             if (group.contents || actionSearchRank(group.title, search) != null) return group
@@ -11415,13 +11462,46 @@ object SearchDomain {
      * What the pop-up window a row's arrow opens in a window of [config] lists ([Config.expandInPopup]): the rows under it in the tree
      * the window is laid out as, where [inTree] ([node] is the row's there), else the children of [key]. Its own rows open so too.
      */
-    fun expandedPopupConfig(state: SchedulerState, config: Config, key: String, node: String, inTree: Boolean, claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY): Config =
-        if (inTree) config.copy(query = "", treeRoot = node)
-        else config.copy(
-            query = "", extraQueries = emptyList(), treeRoot = null, navigationTree = false, categoryTree = false, pinned = emptyList(), added = emptyList(),
+    fun expandedPopupConfig(state: SchedulerState, config: Config, key: String, node: String, inTree: Boolean, claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY): Config {
+        if (inTree) return config.copy(query = "", treeRoot = node)
+        val plain = config.copy(query = "", extraQueries = emptyList(), navigationTree = false, pinned = emptyList(), added = emptyList())
+        // docs/general/window_row.md § Caller: "the caller uses the current DAG to know what row to show" — in a window laid out
+        // as no DAG too. An element that is nobody's category has no place in it: its own children.
+        val categories = ElementTree.categoriesAbove(state)
+        val below = ElementCategories.directIndex(state).keys.filter { it != key && key in categories(it) }
+        return if (below.isNotEmpty()) plain.copy(
+            treeRoot = key, categoryTree = true, kinds = below.mapNotNullTo(LinkedHashSet()) { ElementTree.kindOf(it) }, filters = Filters(),
+        )
+        else plain.copy(
+            treeRoot = null, categoryTree = false,
             kinds = ElementTree.childrenOf(state, key, claudeLogs).mapNotNullTo(LinkedHashSet()) { ElementTree.kindOf(it) },
             filters = Filters(childrenOf = setOf(key)),
         )
+    }
+
+    /**
+     * What a pop-up window lists of [listed] under [root] ([Config.treeRoot]): the rows of that node of [tree], or, [root] an element's
+     * key, those under it wherever the category DAG has it — those it is a direct category of, where the DAG gives it no row
+     * of its own. [typed]: a name typed finds any row below it, at any depth.
+     */
+    fun underTreeRoot(state: SchedulerState, tree: NavigationTree?, listed: List<Result>, root: String, typed: Boolean): List<Result> {
+        if (tree == null) return emptyList()
+        if (typed) {
+            val of = if (root.startsWith(CATEGORY_NODE)) root.removePrefix(CATEGORY_NODE).substringBefore('|').split(',').filter { it.isNotEmpty() } else listOf(root)
+            val above = ElementTree.categoriesAbove(state)
+            return listed.filter { row -> above(keyOf(row)).containsAll(of) }
+        }
+        tree.rowsOf[root]?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (root.startsWith(CATEGORY_NODE)) return emptyList()
+        val nodes = (tree.roots + tree.rowsOf.values.flatten()).filter { keyOf(it) == root }.map(::nodeKeyOf).filter { it != root }.distinct()
+        val under = nodes.flatMap { tree.rowsOf[it].orEmpty() }.distinctBy(::nodeKeyOf)
+        if (under.isNotEmpty()) return under
+        val direct = ElementCategories.directIndex(state)
+        return listed.filter { root in direct[keyOf(it)].orEmpty() }
+    }
+
+    /** What a node's id of the category DAG starts with ([CategoryLayout]). */
+    const val CATEGORY_NODE: String = "CategoryNode/"
 
     /** The kinds of what can be on the calendar at an instant — what the calendar's "edit…" lists. */
     val CALENDAR_AT_KINDS: Set<Kind> = setOf(Kind.Task, Kind.RestrictivePeriod, Kind.Reminder, Kind.Alarm, Kind.Timer)

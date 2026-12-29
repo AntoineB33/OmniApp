@@ -571,6 +571,40 @@ class RowSelectionTest {
         }
     }
 
+    /** § *Added elements list section*, of a "New …" row too: it names no exception; the row a window starts at is still none the user selected. */
+    @Test
+    fun a_selected_creation_row_is_shown_added_and_faint() = drawn(account, Frame(timed)) {
+        assertEquals(emptyList(), rows(Part.Added))
+        fun creations(part: Part) = area(frameOf(), part).let { a -> nodes().filter { a.contains(it.boundsInWindow.center) && textOf(it)?.startsWith("New ") == true } }
+        assertEquals(0, creations(Part.Added).size, "not selected yet")
+        click(creations(Part.Results).first().boundsInWindow.center)
+        val added = creations(Part.Added)
+        assertTrue(added.isNotEmpty(), "shown added: ${texts()}")
+        val faint = nodes().filter { it.config.getOrNull(TransparentRow) == true }.map { it.boundsInWindow }
+        assertTrue(added.any { row -> faint.any { row.boundsInWindow.center in it } })
+    }
+
+    /** docs/general/window_row.md § *Elements*: *"The action section of the element can be customized directly from it"*. */
+    @Test
+    fun an_action_row_is_hidden_moved_and_shown_again_by_its_own_menu() =
+        drawn(account, Frame(timed.copy(added = listOf("Chrono/clock"), actionsExpanded = true), splits = SearchSplits(topRight = 0.9f))) {
+            val rows = org.example.project.scheduler.domain.ElementActionRows
+            val hide = org.example.project.scheduler.domain.ContextDomain
+            val name = SearchDomain.AddedAction.OpenEach.label
+            click(at(name, Part.Actions), secondary = true)
+            choose(hide.HIDE_ROW_ENTRY)
+            assertEquals(listOf(SearchDomain.AddedAction.OpenEach), rows.hidden(state.contextDefaults, listOf("Chrono/clock")))
+            assertTrue(texts().none { it == name }, "still drawn: ${texts()}")
+            // From any other row of the element: every hidden one back.
+            click(at("Clock", Part.Actions), secondary = true)
+            assertTrue(popupNodes().mapNotNull(::textOf).any { it == hide.SHOW_ROWS_ENTRY }, "${popupNodes().mapNotNull(::textOf)}")
+            choose(hide.SHOW_ROWS_ENTRY)
+            settle(40)
+            choose("every hidden row")
+            assertEquals(emptyList(), rows.hidden(state.contextDefaults, listOf("Chrono/clock")))
+            assertTrue(texts().any { it == name }, "not back: ${texts()}")
+        }
+
     private fun Drawn.frameOf(): Frame = Frame(timed)
 
     private companion object {

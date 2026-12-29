@@ -691,6 +691,7 @@ object SchedulerStateCodec {
             // (those the siblings of the task tree make of themselves are read off it: [SiblingsAsSubLists])
             categorySubLists = org.example.project.scheduler.domain.SiblingsAsSubLists.stored(this).map { PersistedSubListMember(it.element, it.list) },
             categoryPriorities = categoryPriorities.map { PersistedCategoryPriority(it.task.value, it.relativeTo.value, it.share) },
+            elementPriorities = elementPriorities.map { PersistedElementPriority(it.element, it.share) },
             heldValues = heldValues.sorted(),
             defaultLevels = defaultLevels.map { d ->
                 PersistedDefaultLevel(
@@ -1499,6 +1500,10 @@ object SchedulerStateCodec {
             categorySubLists = org.example.project.scheduler.domain.ElementCategories.healedSubLists(
                 categorySubLists.map { org.example.project.scheduler.domain.CategorySubListMember(it.element, it.list) },
             ),
+            // New 2026-12-29: a payload written before has none.
+            elementPriorities = org.example.project.scheduler.domain.ElementPriorities.healed(
+                elementPriorities.map { org.example.project.scheduler.domain.ElementPriority(it.element, it.share) },
+            ),
             // New 2026-12-28: a payload written before has none.
             categoryPriorities = categoryPriorities.filter { it.task.isNotBlank() && it.relativeTo.isNotBlank() && it.share.isFinite() }
                 .map { org.example.project.scheduler.domain.CategoryPriority(TaskId(it.task), TaskId(it.relativeTo), it.share.coerceIn(0.0, 1.0)) }.distinctBy { it.id },
@@ -2057,6 +2062,8 @@ private data class PersistedState(
     val elementCategories: List<PersistedElementLink> = emptyList(),
     val categorySubLists: List<PersistedSubListMember> = emptyList(),
     val categoryPriorities: List<PersistedCategoryPriority> = emptyList(),
+    /** New 2026-12-29: absent from every older payload, which has none. */
+    val elementPriorities: List<PersistedElementPriority> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
     val defaultLevels: List<PersistedDefaultLevel> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
@@ -2677,6 +2684,10 @@ private data class PersistedSubListMember(val element: String = "", val list: St
 @Serializable
 private data class PersistedCategoryPriority(val task: String = "", val relativeTo: String = "", val share: Double = 0.0)
 
+/** `docs/general/window_row.md` § *Elements*: an element's stated priority ([org.example.project.scheduler.domain.ElementPriority]). */
+@Serializable
+private data class PersistedElementPriority(val element: String = "", val share: Double = 0.0)
+
 /** User 2026-12-16: a default configuration past the first ([org.example.project.scheduler.domain.DefaultLevel]). */
 @Serializable
 private data class PersistedDefaultLevel(
@@ -2720,12 +2731,12 @@ private fun PersistedDeviceWindow.toDeviceWindow(): org.example.project.schedule
 
 /** User rule 2026-11-29: what one press on an element's row does. */
 @Serializable
-private data class PersistedPressBinding(val id: String = "", val element: String = "", val press: String = "", val does: String = "", val config: String? = null)
+private data class PersistedPressBinding(val id: String = "", val element: String = "", val press: String = "", val does: String = "", val config: String? = null, /** New 2026-12-29: null in every older payload. */ val parts: String? = null)
 
-private fun org.example.project.scheduler.domain.PressBinding.toPersisted(): PersistedPressBinding = PersistedPressBinding(id, element, press, does, config)
+private fun org.example.project.scheduler.domain.PressBinding.toPersisted(): PersistedPressBinding = PersistedPressBinding(id, element, press, does, config, parts)
 
 private fun PersistedPressBinding.toPressBinding(): org.example.project.scheduler.domain.PressBinding =
-    org.example.project.scheduler.domain.PressBinding(id, element, press, does, config)
+    org.example.project.scheduler.domain.PressBinding(id, element, press, does, config, parts)
 
 @Serializable
 private data class PersistedElementLink(val id: String = "", val parent: String = "", val child: String = "", val rank: Double = 0.0)
@@ -3987,6 +3998,7 @@ internal object SettingEntries {
             for (link in s.taskLinks) put("link|" + link.taskId.value, link.linkedTo.value)
             for (c in s.elementCategories) put("elementCategory|" + c.id, c.parent + "\n" + c.child + "\n" + c.rank)
             for (m in s.categorySubLists) put("subList|" + m.element, m.list)
+            for (p in s.elementPriorities) put("elementPriority|" + p.element, p.share.toString())
             for (p in s.categoryPriorities) put(pair("categoryPriority", p.task.value, p.relativeTo.value), p.share.toString())
         }
 
@@ -4032,6 +4044,8 @@ internal object SettingEntries {
                 val others = s.categorySubLists.filterNot { it.element == element }
                 s.copy(categorySubLists = if (value == null) others else others + org.example.project.scheduler.domain.CategorySubListMember(element, value))
             }
+            "elementPriority" ->
+                org.example.project.scheduler.domain.ElementPriorities.with(s, listOf(key.substringAfter('|')), value?.toDoubleOrNull())
             "categoryPriority" ->
                 org.example.project.scheduler.domain.CategoryPriority(TaskId(parts[1]), TaskId(parts[2]), value?.toDoubleOrNull() ?: 0.0).let { row ->
                     val others = s.categoryPriorities.filterNot { it.id == row.id }

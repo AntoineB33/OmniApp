@@ -8,6 +8,19 @@ Newest first within each section.
 
 ---
 
+### Any element's priority, timers, rows and windows are set from its own actions — 2026-12-29
+
+User: *"Is docs\general\window_row.md satisfied."*, then *"Fix the gaps"*.
+- **"Priority" and "Timers" on any element.** The priority of an element that is no task is shown and sorted by; the scheduler reads tasks' alone.
+- **"Elements in this category"** on any element, where only category objects listed theirs.
+- **An action row is hidden, moved and shown again from its own right-click menu**, for that element.
+- **"Windows its row opens"**: the search configuration and the parts shown of the pop-ups of a row's arrow, percentage, blank row and button.
+  What is changed in such a pop-up is kept too; it was forgotten when it closed. The parts a button's window shows are synced instead of the device's.
+- **An arrow's pop-up follows the category DAG in every window**, and says so in "Currently on".
+- **A selected "New …" row is shown in the added elements**, faint.
+- Fixed on the way: "any" chosen in a filter's drop-down did nothing (`choiceOptions` passed over an option that is null).
+- One new synced list (`elementPriorities`) and one new field (`PressBinding.parts`): no migration, no Supabase deploy. The client apps need a rebuild.
+
 ### The calendar shows the elements of the documents, and no other — 2026-12-29
 
 User: *"There are still elements like "no phone unlocked" in the calendar"*. `docs/scheduler/` dropped them on 12-12, 12-26 and 12-27.

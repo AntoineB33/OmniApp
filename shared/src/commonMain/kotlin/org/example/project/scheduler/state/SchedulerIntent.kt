@@ -967,6 +967,15 @@ sealed interface SchedulerIntent {
     /** `docs/general/DAG.md`: the categories of [element] are exactly [keys], any elements ([org.example.project.scheduler.domain.ElementCategories]). */
     data class SetElementCategories(val element: String, val keys: List<String>) : SchedulerIntent
 
+    /** `docs/general/window_row.md` § *Elements*: the elements that have [category] as a direct category are exactly [keys] ([org.example.project.scheduler.domain.ElementCategories.membersOf]). */
+    data class SetCategoryMembers(val category: String, val keys: List<String>) : SchedulerIntent
+
+    /** § *Elements* too: the priority of [elements], no tasks, stated as [share]; null, back to the default ([org.example.project.scheduler.domain.ElementPriorities]). */
+    data class SetElementPriority(val elements: List<String>, val share: Double?) : SchedulerIntent
+
+    /** § *Elements* too: a new timer associated with [elements]. */
+    data class AddTimerTo(val elements: List<String>) : SchedulerIntent
+
     /** `docs/general/DAG.md`: *"The user can also launch a new calculation round"* of the minimum-node DAG ([org.example.project.scheduler.domain.TaskDag.oneMoreRound]). */
     data object AnotherDagRound : SchedulerIntent
 

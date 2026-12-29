@@ -149,7 +149,7 @@ object CategoryLayout {
         return Layout(
             nodes.map { n ->
                 val path = pathOf(n, emptySet())
-                Node("CategoryNode/" + path.sorted().joinToString(",") + n.subList?.let { "|$it" }.orEmpty(), n.category, n.parents.map(index::getValue), n.elements, path, n.subList)
+                Node(SearchDomain.CATEGORY_NODE + path.sorted().joinToString(",") + n.subList?.let { "|$it" }.orEmpty(), n.category, n.parents.map(index::getValue), n.elements, path, n.subList)
             },
             loose,
         )

@@ -65,6 +65,13 @@ object ContextDomain {
         "TreeRowMenu" to "a row of the configurations tree",
     )
 
+    /** The entries laying an element's action rows out, in their own menu ([ElementActionRows]). */
+    const val HIDE_ROW_ENTRY: String = "hide this row"
+    const val MOVE_UP_ENTRY: String = "move this row up"
+    const val MOVE_DOWN_ENTRY: String = "move this row down"
+    const val SHOW_ROWS_ENTRY: String = "show the hidden rows"
+    private val ACTION_ROW_ENTRIES: Set<String> get() = setOf(HIDE_ROW_ENTRY, MOVE_UP_ENTRY, MOVE_DOWN_ENTRY, SHOW_ROWS_ENTRY)
+
     /**
      * User rule 2026-11-25 (*"for the right-click menu of a task element, there would be a search configuration that is on
      * in this context and that says put 'add', then 'add and remove', then…"*): **the entries of a row's menu, by id, in
@@ -77,12 +84,15 @@ object ContextDomain {
         "every element's value", "on other elements",
         // User 2026-12-16: a value's default, this value made it, and back to it ([DefaultLevels]).
         "its default value", "make it its default value", "back to its default value",
+        // Laying the action rows out: after what is done with their values, which is asked for more often.
+        HIDE_ROW_ENTRY, MOVE_UP_ENTRY, MOVE_DOWN_ENTRY, SHOW_ROWS_ENTRY,
         DAG_ROUND_ENTRY, "check only this", "open in Task relations", "open in Keyboard shortcuts", "show window", "create", "apply",
         "rename (enter)", "add a sub-task", ONE_AT_A_TIME_ENTRY, "remove from this list (del)", "edit task", "copy id (ctrl c)", "copy path", "deep copy", "collapse",
     )
 
-    /** [ROW_MENU_ENTRIES] until 2026-12-29: [healedMenuEntries]. */
-    private val ROW_ENTRIES_BEFORE: List<String> get() = ROW_MENU_ENTRIES - setOf(ONE_AT_A_TIME_ENTRY, DAG_ROUND_ENTRY)
+    /** [ROW_MENU_ENTRIES] as each earlier build gave them, the three of 2026-12-29 apart: [healedMenuEntries]. */
+    private val ROW_ENTRIES_BEFORE: Set<List<String>> get() = (ROW_MENU_ENTRIES - ACTION_ROW_ENTRIES)
+        .let { setOf(it, it - DAG_ROUND_ENTRY, it - setOf(ONE_AT_A_TIME_ENTRY, DAG_ROUND_ENTRY)) }
 
     /** The right-click menus that are a row's: they list [ROW_MENU_ENTRIES] by default. */
     val ROW_MENUS: Set<String> = setOf(
@@ -231,13 +241,13 @@ object ContextDomain {
      * user: the code's of now — else the entries the menu gained since would be hidden.
      */
     fun healedMenuEntries(name: String, entries: List<String>): List<String> =
-        if (entries.isNotEmpty() && entries == ENTRIES_BEFORE[name]) MENU_ENTRIES.getValue(name) else entries
+        if (entries.isNotEmpty() && entries in ENTRIES_BEFORE[name].orEmpty()) MENU_ENTRIES.getValue(name) else entries
 
     /** The entries the code gave each of these menus before the ones it has gained ([healedMenuEntries]). */
-    private val ENTRIES_BEFORE: Map<String, List<String>> = ROW_MENUS.associateWith { ROW_ENTRIES_BEFORE } + mapOf(
-        WINDOW_MENU to HEAD_ENTRIES_BEFORE,
-        LEFT_MENU to listOf("Reset"),
-        "calendar grid menu" to listOf("element here", "choices", "edit…", "move", "add…", "day…", "display…", "lock…"),
+    private val ENTRIES_BEFORE: Map<String, Set<List<String>>> = ROW_MENUS.associateWith { ROW_ENTRIES_BEFORE } + mapOf(
+        WINDOW_MENU to setOf(HEAD_ENTRIES_BEFORE),
+        LEFT_MENU to setOf(listOf("Reset")),
+        "calendar grid menu" to setOf(listOf("element here", "choices", "edit…", "move", "add…", "day…", "display…", "lock…")),
     )
 
     /** Anomaly 2026-12-10: **a text field's own right-click menu** (cut, copy, paste, select all) — a Search window as every menu. */
@@ -694,6 +704,36 @@ object ContextDomain {
         val b = json.parseToJsonElement(before.encode()) as JsonObject
         val a = json.parseToJsonElement(after.encode()) as JsonObject
         return SearchDomain.Config.decode(merged(t, b, a).toString()) ?: target
+    }
+
+    /**
+     * What [withChanged] lays over a configuration to change it as [before] became [after], as text; null where nothing changed.
+     * [had]: the change [before] already holds — what it set stays set, though this configuration says the same by itself.
+     */
+    fun changeOf(before: SearchDomain.Config, after: SearchDomain.Config, had: String? = null): String? {
+        val old = had?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }?.get("before") as? JsonObject
+        val oldAfter = had?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }?.get("after") as? JsonObject
+        val b = json.parseToJsonElement(before.encode()) as JsonObject
+        val a = json.parseToJsonElement(after.encode()) as JsonObject
+        val known = old?.keys.orEmpty() + oldAfter?.keys.orEmpty()
+        val from = LinkedHashMap<String, JsonElement>()
+        val to = LinkedHashMap<String, JsonElement>()
+        for (key in b.keys + a.keys + known) {
+            val was = if (a[key] != b[key]) b[key] else if (key in known) old?.get(key) else continue
+            if (was == a[key]) continue
+            was?.let { from[key] = it }
+            a[key]?.let { to[key] = it }
+        }
+        if (from.isEmpty() && to.isEmpty()) return null
+        return JsonObject(mapOf("before" to JsonObject(from), "after" to JsonObject(to))).toString()
+    }
+
+    /** [target] with the change [text] says ([changeOf]); [target] where it says none. */
+    fun withChanged(target: SearchDomain.Config, text: String): SearchDomain.Config {
+        val change = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return target
+        val before = change["before"] as? JsonObject ?: return target
+        val after = change["after"] as? JsonObject ?: return target
+        return SearchDomain.Config.decode(merged(json.parseToJsonElement(target.encode()) as JsonObject, before, after).toString()) ?: target
     }
 
     private fun merged(target: JsonObject, before: JsonObject, after: JsonObject): JsonObject {

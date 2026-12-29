@@ -482,7 +482,7 @@ private fun AddedActionList(
     }
     @Suppress("UNUSED_EXPRESSION") second // read here: a new second recomposes the list, its groups read again
     val base = run {
-        SearchDomain.ActionsSource(added, config, sections, handlers.claudeLogs(), values = state)
+        SearchDomain.ActionsSource(added, config, sections, handlers.claudeLogs(), values = state, laidOut = accountState.contextDefaults)
     }
     val groups = base.groups
     val listed = SearchDomain.listedGroupIds(groups)
@@ -748,6 +748,7 @@ private fun AddedActionList(
                 SearchDomain.AddedAction.ConfigurationContextStates ->
                     configurationContextStateRows(state, members, rawIntent(row.id, members), handlers.onOpenSearch, handlers.claudeLogs())
                 SearchDomain.AddedAction.ElementPresses -> elementPressRows(state, members, handlers.onOpenSearch, onIntent)
+                SearchDomain.AddedAction.ElementCallers -> elementCallerRows(state, members, rawIntent(row.id, members), nowMillis)
                 SearchDomain.AddedAction.OptionPresences -> optionPresenceRows(state, members, rawIntent(row.id, members), handlers.onOpenSearch)
                 // User rule 2026-12-01 (*"when it can be rows it must be rows"*): the weight table of each sub-list, as rows.
                 SearchDomain.AddedAction.TaskPriorityWeights ->
@@ -1004,7 +1005,11 @@ private fun AddedActionList(
                 // that of the row holding its controls ([bodyRowOf]), whose input components they are about.
                 menuOf = { row ->
                     val actionRowId = if (row.sub?.body == true) row.id.removeSuffix("/body") else row.id
-                    othersRef[0]!!(actionRowId) + rowMenus[row.id].orEmpty() + subMenus[row.id].orEmpty()
+                    othersRef[0]!!(actionRowId) + rowMenus[row.id].orEmpty() + subMenus[row.id].orEmpty() +
+                        if (row.sub != null && row.sub.body != true) emptyList()
+                        else baseRows.firstOrNull { it.id == actionRowId }?.let { of ->
+                            actionRowLayoutMenu(of, accountState.contextDefaults, searching = config.actionSearch.isNotBlank()) { accountIntent(SchedulerIntent.SetContextDefaults(it)) }
+                        }.orEmpty()
                 },
                 leadingOf = { row -> if (row.sub != null) subLeadings[row.id] else null },
                 // User 2026-12-09: a row under an action draws its own (a pair's bin); a row listing pairs, their +.
@@ -1240,6 +1245,7 @@ internal val SUB_ROW_ACTIONS: Set<SearchDomain.AddedAction> = setOf(
     SearchDomain.AddedAction.ActionContexts,
     SearchDomain.AddedAction.ConfigurationContextStates,
     SearchDomain.AddedAction.ElementPresses,
+    SearchDomain.AddedAction.ElementCallers,
     SearchDomain.AddedAction.OptionPresences,
     SearchDomain.AddedAction.TaskPriorityWeights,
     // User 2026-12-09 (*"the row is on 3 lines when it could be 3 rows"*): a timer's run, its countdown, elapsed and end.
@@ -1896,6 +1902,9 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.ElementAssociations -> AssociationsField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementAllCategories -> CategoriesField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementSubList -> SubListField(state, added, run, rowId)
+        SearchDomain.AddedAction.ElementInCategory -> CategoryMembersField(state, added, run, rowId)
+        SearchDomain.AddedAction.ElementPriority -> ElementPriorityEditor(state, added, run)
+        SearchDomain.AddedAction.ElementTimers -> ElementTimersEditor(state, added, handlers, run, rowId)
         SearchDomain.AddedAction.MdText -> MdTextEditor(state, added, run)
         SearchDomain.AddedAction.MdAssociated -> MdAssociatedEditor(state, added, run)
         SearchDomain.AddedAction.MdAskClaude -> MdAskClaudeButton(state, added)
@@ -2199,7 +2208,7 @@ private fun AddedActionBlocks(
             CategoryPriorityRows(state, added, run)
             if (cells.isEmpty()) NoteText("No added task stands in the tree")
             // User 2026-12-01: a chain cell's percentage opens its sub-list's weights in a pop-up window ([WeightsPopup]).
-            androidx.compose.runtime.CompositionLocalProvider(LocalWeightsPopup provides rememberAccountWeightsPopups(state)) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalWeightsPopup provides rememberAccountWeightsPopups(state) { run(SearchDomain.AddedCommand.Raw(it)) }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (cellId in cells) androidx.compose.runtime.key(cellId) {
                     if (cells.size > 1) NoteText(SchedulerDomain.taskTitleLabel(state, state.cells[cellId]?.taskId))
@@ -2274,7 +2283,7 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.ConfigurationStates -> ConfigurationStatesAction(state, added, handlers.searchWindows(), handlers.claudeLogs())
         // User rule 2026-11-26 (*"when it can be rows it must be rows"*): these four list rows under their row
         // ([SUB_ROW_ACTIONS], [SubRowSpec]) — nothing drawn here.
-        SearchDomain.AddedAction.OptionPresences, SearchDomain.AddedAction.ElementPresses,
+        SearchDomain.AddedAction.OptionPresences, SearchDomain.AddedAction.ElementPresses, SearchDomain.AddedAction.ElementCallers,
         SearchDomain.AddedAction.ConfigurationContextStates -> Unit
         // User rule 2026-11-13: an action added to the actions section's own list — its contexts, and its state in each.
         SearchDomain.AddedAction.ActionContexts -> Unit
@@ -3911,6 +3920,133 @@ private fun configurationContextStateRows(
             )
         })
     }
+}
+
+/**
+ * `docs/general/window_row.md` § *Elements*: *"The action section of the element can be customized directly from it"* — **what the right-click
+ * menu of an action row adds to lay the rows out** ([org.example.project.scheduler.domain.ElementActionRows]): hide the row (a category's: all of its
+ * rows), move it among those beside it, and bring back the hidden ones, each or all, from any row of the element. [searching]:
+ * the bar orders the rows, none is moved.
+ */
+private fun actionRowLayoutMenu(
+    row: SearchDomain.ActionListRow,
+    defaults: List<org.example.project.scheduler.domain.ContextDefault>,
+    searching: Boolean,
+    write: (List<org.example.project.scheduler.domain.ContextDefault>) -> Unit,
+): List<MenuAction> {
+    val rows = org.example.project.scheduler.domain.ElementActionRows
+    val contexts = org.example.project.scheduler.domain.ContextDomain
+    val keys = row.group.members.map(SearchDomain::keyOf)
+    if (keys.isEmpty()) return emptyList()
+    val action = row.action
+    fun allOf(group: SearchDomain.ActionGroup): List<SearchDomain.AddedAction> = group.actions + group.inner.flatMap(::allOf)
+    val hides = action?.let(::listOf) ?: if (row.group.heading != null) allOf(row.group) else emptyList()
+    val beside = row.group.actions
+    val at = beside.indexOf(action)
+    fun move(step: Int) = action?.let { write(rows.withMoved(defaults, keys, beside, it, step)) }
+    val hidden = rows.hidden(defaults, keys)
+    return listOfNotNull(
+        MenuAction(contexts.HIDE_ROW_ENTRY) { write(rows.withHidden(defaults, keys, hides, on = true)) }.takeIf { hides.isNotEmpty() },
+        MenuAction(contexts.MOVE_UP_ENTRY, enabled = !searching && at > 0) { move(-1) }.takeIf { action != null },
+        MenuAction(contexts.MOVE_DOWN_ENTRY, enabled = !searching && at < beside.lastIndex) { move(1) }.takeIf { action != null },
+        if (hidden.isEmpty()) null else MenuAction(contexts.SHOW_ROWS_ENTRY, hoverPopup = {
+            OptionSearchList(
+                name = HIDDEN_ROWS_LIST,
+                contextId = contexts.menuContextId(HIDDEN_ROWS_LIST, false),
+                options = choiceOptions(listOf(null) + hidden, { it?.label ?: "every hidden row" }) { picked ->
+                    write(rows.withHidden(defaults, keys, picked?.let(::listOf) ?: hidden, on = false))
+                },
+                onDismiss = {},
+                modifier = Modifier.popupSize(OPTION_MENU_WIDTH, OPTION_MENU_MAX_HEIGHT),
+            )
+        }) {},
+    )
+}
+
+/** The list of an element's hidden action rows ([actionRowLayoutMenu]). */
+internal const val HIDDEN_ROWS_LIST: String = "hidden action rows"
+
+/**
+ * `docs/general/window_row.md` § *Caller*: *"The caller defines the search configuration of the window it summons and other attributes. The
+ * user can change it in the action section of the row that has the caller."* — **a row per pop-up window the added elements' rows
+ * open** ([org.example.project.scheduler.domain.CallerWindows]): its search configuration, the parts it shows, and, once changed, back to the app's.
+ */
+@Composable
+private fun elementCallerRows(
+    state: SchedulerState,
+    added: List<SearchDomain.Result>,
+    onIntent: (SchedulerIntent) -> Unit,
+    nowMillis: () -> Long,
+): List<SubRowSpec> {
+    val windows = org.example.project.scheduler.domain.CallerWindows
+    val keys = added.map(SearchDomain::keyOf)
+    val callers = keys.map { windows.of(state.pressBindings, it) }.reduceOrNull { a, b -> a.filter { it in b } }.orEmpty()
+    val bindings by rememberUpdatedState(state.pressBindings)
+    fun write(next: List<org.example.project.scheduler.domain.PressBinding>) { if (next != bindings) onIntent(SchedulerIntent.SetPressBindings(next)) }
+    val first = keys.firstOrNull() ?: return emptyList()
+    return callers.map { press ->
+        val opened = remember(press, keys, state.elementCategories, state.elementLinks) { keys.associateWith { openedCallerConfig(state, it, press) } }
+        val shown = windows.configOf(state.pressBindings, first, press, opened.getValue(first))
+        val openedParts = openedCallerParts(press)
+        val parts = openedParts.withFlags(windows.bindingOf(state.pressBindings, first, press)?.parts ?: openedParts.flagsText)
+        val changed = keys.any { key -> windows.bindingOf(state.pressBindings, key, press)?.let { it.config != null || it.parts != null } == true }
+        val on = SearchDomain.activeSettings(shown).joinToString(", ") { it.label }.ifEmpty { "nothing set" }
+        SubRowSpec(
+            "caller/" + press.name, press.label.replaceFirstChar { it.uppercase() }, callerWindowName(press),
+            children = listOfNotNull(
+                SubRowSpec("configuration", "search configuration", copyDetail = on, content = {
+                    ConfigurationTreeOf(state, shown, { next ->
+                        write(keys.fold(bindings) { acc, key ->
+                            val open = opened.getValue(key)
+                            val own = windows.configOf(acc, key, press, open)
+                            windows.with(acc, key, press, open, org.example.project.scheduler.domain.ContextDomain.withChange(own, shown, next))
+                        })
+                    }, nowMillis)
+                }),
+                SubRowSpec("parts", "shown", copyDetail = callerParts(parts).filter { it.second }.joinToString(", ") { it.first }, content = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        for ((name, isShown, toggled) in callerParts(parts)) {
+                            FrameButton(if (isShown) "✓ " + name else name) {
+                                val text = toggled.flagsText.takeIf { it != openedParts.flagsText }
+                                write(keys.fold(bindings) { acc, key -> windows.withParts(acc, key, press, text) })
+                            }
+                        }
+                    }
+                }),
+                if (!changed) null else SubRowSpec("reset", "as the app opens it", content = {
+                    FrameButton("back to it") { write(keys.fold(bindings) { acc, key -> windows.reset(acc, key, press) }) }
+                }),
+            ),
+        )
+    }
+}
+
+private fun callerWindowName(press: org.example.project.scheduler.domain.PressDomain.Press): String = when (press) {
+    org.example.project.scheduler.domain.PressDomain.Press.ArrowClick -> "what is under it, where rows open in a pop-up window"
+    org.example.project.scheduler.domain.PressDomain.Press.PercentClick -> "its priority weights"
+    org.example.project.scheduler.domain.PressDomain.Press.BlankRowClick -> "what can be put under it"
+    else -> "its button's window"
+}
+
+/** What the pop-up of [press] on [key]'s row opens with, before the user's changes: the very configuration the row gives it. */
+private fun openedCallerConfig(state: SchedulerState, key: String, press: org.example.project.scheduler.domain.PressDomain.Press): SearchDomain.Config = when (press) {
+    org.example.project.scheduler.domain.PressDomain.Press.ArrowClick ->
+        SearchDomain.expandedPopupConfig(state, SearchDomain.Config(expandInPopup = true), key, key, inTree = false)
+    org.example.project.scheduler.domain.PressDomain.Press.PercentClick -> weightsPopupConfig(key)
+    org.example.project.scheduler.domain.PressDomain.Press.BlankRowClick -> org.example.project.scheduler.domain.ElementTree.childSearchConfig(key, "")
+    else -> org.example.project.scheduler.domain.PressDomain.EMPTY_POPUP
+}
+
+/** The parts of a caller's window the user shows or hides: each one's name, whether it is shown, and the parts once it is switched. */
+private fun callerParts(parts: SearchSplits): List<Triple<String, Boolean, SearchSplits>> {
+    val heads = SearchSplits.sectionHeadsRemovedFor(parts, popup = true)
+    return listOf(
+        Triple("header", !parts.headerRemoved, parts.copy(headerRemoved = !parts.headerRemoved)),
+        Triple("search", !parts.searchRemoved, parts.copy(searchRemoved = !parts.searchRemoved)),
+        Triple("actions", !parts.actionsRemoved, parts.copy(actionsRemoved = !parts.actionsRemoved)),
+        Triple("added elements", !parts.addedRemoved, parts.copy(addedRemoved = !parts.addedRemoved)),
+        Triple("section headers", !heads, parts.copy(sectionHeadsRemoved = !heads)),
+    )
 }
 
 /**

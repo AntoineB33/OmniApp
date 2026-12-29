@@ -8,10 +8,10 @@ import org.example.project.scheduler.domain.SearchDomain.Kind
  * in the app."* **What one press on [element]'s row does, as the user set it** — [press] a [PressDomain.Press] by name,
  * [does] a [PressDomain.ButtonDoes] by name, [config] the configuration of the window it opens (a pop-up's), encoded
  * ([SearchDomain.Config.encode]), null for the one it opens with ([PressDomain.EMPTY_POPUP]). Its [id] is made of the two
- * ([PressDomain.bindingId]): two devices setting the same press write one row. Authoritative, persisted and synced, one
+ * ([PressDomain.bindingId]); [parts] which of that window's parts show, null as the app has them ([CallerWindows]): two devices setting the same press write one row. Authoritative, persisted and synced, one
  * row each; set and taken back in the element's "Clicks and keys" action.
  */
-data class PressBinding(val id: String, val element: String, val press: String, val does: String, val config: String? = null)
+data class PressBinding(val id: String, val element: String, val press: String, val does: String, val config: String? = null, val parts: String? = null)
 
 /**
  * User rule 2026-11-26: *"Make sure each element has in the action section the behavior of when [it] is clicked, when it
@@ -40,6 +40,10 @@ object PressDomain {
          * button only while it does something ([buttonOf]).
          */
         ButtonClick("click on its button"),
+
+        /** `docs/general/window_row.md` § *Caller*: the row's other callers of a pop-up window ([CallerWindows]). */
+        PercentClick("click on its priority percentage"),
+        BlankRowClick("click on the blank row under its children"),
     }
 
     /** User rule 2026-11-29: what a click on a row's own button does ([Press.ButtonClick]); [None] is no button. */

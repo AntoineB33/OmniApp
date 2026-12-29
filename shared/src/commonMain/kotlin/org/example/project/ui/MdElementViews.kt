@@ -644,3 +644,60 @@ internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result
         }
     }
 }
+
+/** `docs/general/window_row.md` § *Elements*: *"A list shows all the elements that have this element as a category."* — of any element, and edited there. */
+@androidx.compose.runtime.Composable
+internal fun CategoryMembersField(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val categories = org.example.project.scheduler.domain.ElementCategories
+    val keys = added.map(SearchDomain::keyOf)
+    val shared = androidx.compose.runtime.remember(keys, state.tasks, state.cells, state.lists, state.panels, state.categories, state.elementLinks, state.elementCategories) {
+        keys.map { categories.membersOf(state, it).toSet() }.distinct().singleOrNull()
+    }
+    ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
+        for (key in keys) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetCategoryMembers(key, chosen - key)))
+    }, "$rowId/in-category")
+}
+
+/** `docs/general/window_row.md` § *Elements*: *"any element can get a priority value"* ([org.example.project.scheduler.domain.ElementPriorities]): one value for the added elements that are no tasks. */
+@androidx.compose.runtime.Composable
+internal fun ElementPriorityEditor(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit) {
+    val priorities = org.example.project.scheduler.domain.ElementPriorities
+    val keys = added.map(SearchDomain::keyOf).filter(priorities::canState)
+    if (keys.isEmpty()) return
+    val shared = keys.map { priorities.of(state, it) }.distinct().singleOrNull()
+    val stated = keys.any { priorities.stated(state, it) != null }
+    fun set(share: Double?) = run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetElementPriority(keys, share)))
+    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+        org.example.project.scheduler.ui.PercentInputField(shared ?: 0.0) { set(it) }
+        NoteText(if (shared == null) " (they differ)" else if (!stated) " (by default)" else " ")
+        if (stated) FrameButton("back to the default") { set(null) }
+    }
+}
+
+/** `docs/general/window_row.md` § *Elements*: *"a row for timers"* — the timers associated with the added elements, each run from there, and the button making a new one theirs. */
+@androidx.compose.runtime.Composable
+internal fun ElementTimersEditor(state: SchedulerState, added: List<SearchDomain.Result>, handlers: AddedActionHandlers, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val keys = added.map(SearchDomain::keyOf)
+    val byId = state.timers.associateBy { SearchDomain.Kind.Timer.name + "/" + it.id }
+    val sets = keys.map { SearchDomain.timersOf(state, it).filterTo(LinkedHashSet()) { t -> t in byId } }
+    val shared = sets.distinct().singleOrNull()
+    fun write(key: String, timers: Collection<String>) {
+        val other = org.example.project.scheduler.domain.Associations.of(state, key) - SearchDomain.timersOf(state, key).toSet()
+        run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetAssociated(key, (other + timers - key).toList())))
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (timer in sets.flatten().distinct()) androidx.compose.runtime.key(timer) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NoteText(byId.getValue(timer).label.ifBlank { "Timer" })
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    handlers.timerRun(setOf(AlarmWindowSubject(timer.substringAfter('/'), AlarmWindowSubject.Kind.Timer)), true)
+                }
+                CrossButton { keys.forEachIndexed { i, key -> if (timer in sets[i]) write(key, sets[i] - timer) } }
+            }
+        }
+        ElementSelectorField(state, SearchDomain.Kind.Timer, shared?.toList().orEmpty(), { chosen -> keys.forEach { write(it, chosen) } }, "$rowId/timers")
+        FrameButton("Add a new timer", enabled = keys.isNotEmpty()) {
+            run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.AddTimerTo(keys)))
+        }
+    }
+}

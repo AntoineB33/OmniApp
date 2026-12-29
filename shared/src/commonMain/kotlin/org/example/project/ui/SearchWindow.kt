@@ -240,6 +240,15 @@ data class SearchSplits(
             sectionHeadsRemoved != null, sectionHeadsRemoved == true, marginsRemoved != null, marginsRemoved == true,
         )
 
+    /** [hiddenFlags] as text: what a caller keeps of its window's parts ([org.example.project.scheduler.domain.PressBinding.parts]). */
+    val flagsText: String get() = hiddenFlags.joinToString("") { if (it) "1" else "0" }
+
+    /** These sizes and open rows, the parts hidden as [text] says ([flagsText]). */
+    fun withFlags(text: String): SearchSplits =
+        of(left, topRight, text.map { it == '1' }).copy(
+            expandedResults = expandedResults, expandedAdded = expandedAdded, expandedElements = expandedElements, expandedCells = expandedCells, scrolls = scrolls,
+        )
+
     companion object {
         /**
          * User rule 2026-11-21: [from] showing its actions section alone — the search and the added elements REMOVED, as
@@ -952,7 +961,7 @@ fun SearchWindow(
             // in ([ActionSearchRows.source]), or a window's own added elements; another's, laid out as this one lays them.
             val actionsOf = { id: String ->
                 if (id == SearchDomain.ADDED_IN_THIS_WINDOW && actionRows != null) actionRows.source
-                else addedRowsOf(id)?.let { SearchDomain.ActionsSource(it, actionRows?.source?.layout ?: config, claudeLogs = claudeLogs) }
+                else addedRowsOf(id)?.let { SearchDomain.ActionsSource(it, actionRows?.source?.layout ?: config, claudeLogs = claudeLogs, laidOut = state.contextDefaults) }
             }
             val found =
                 SearchDomain.results(
@@ -1036,7 +1045,10 @@ fun SearchWindow(
     val taskTreesShown = config.showExpandedChildren && !config.expandInPopup && !byCategory
     val typeRows = navigation?.rowsOf.orEmpty()
     val results: List<SearchDomain.Result> =
-        config.treeRoot?.let { navigation?.rowsOf?.get(it).orEmpty() } ?: navigation?.roots ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
+        config.treeRoot?.let { root ->
+            val typed = query.isNotBlank() || config.extraQueries.any { it.isNotBlank() }
+            remember(navigation, listed, root, typed) { SearchDomain.underTreeRoot(state, navigation, listed, root, typed) }
+        } ?: navigation?.roots ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
     val count = results.size
     // PRD §5: a frame's selected row lives in the state, by its result key, so `Alt+←` can put it back. A key not among the
     // results (another question, a thing deleted) selects none of them: the keys start at the first row.
@@ -1355,8 +1367,8 @@ fun SearchWindow(
     // Nor the global root, which stands for "Task trees" in a tree to navigate: a click there is a way in.
     fun clickAddable(key: String) = key !in menuItemKeys && !key.startsWith(SearchDomain.Kind.Type.name + "/") &&
         key != SearchDomain.taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)
-    fun shownAsAdded(key: String) = key !in config.added && key !in menuItemKeys && !key.startsWith(SearchDomain.Kind.Creation.name + "/") &&
-        !key.startsWith(SearchDomain.Kind.Type.name + "/")
+    // A "New …" row selected is shown added as any other: docs/general/window_row.md § Added elements list section names no exception.
+    fun shownAsAdded(key: String) = key !in config.added && key !in menuItemKeys && !key.startsWith(SearchDomain.Kind.Type.name + "/")
     /**
      * User rule 2026-11-25: an element's key as the window keeps it — a menu's entry by its NAME ([SearchDomain.optionKey]),
      * its row's id being its place in the menu; any other row's own.
@@ -2149,7 +2161,7 @@ fun SearchWindow(
                     // look different. The copy is never in Edit Mode or in the min-time input — one field a session.
                     val taskRow: @Composable (Int, SearchDomain.TaskResult, Boolean) -> Unit = { index, result, headOnly ->
                         val pick = picker?.let { p -> Modifier.pickOnClick { if (p.canPick) p.onPick(result.taskId) } } ?: Modifier
-                        val under = expandedPopup(state, config, SearchDomain.taskKey(result.taskId), SearchDomain.taskKey(result.taskId), typeRows, windows, claudeLogs)
+                        val under = expandedPopup(state, config, SearchDomain.taskKey(result.taskId), SearchDomain.nodeKeyOf(result), typeRows, windows, claudeLogs, onIntent)
                         Box(pick) { androidx.compose.runtime.CompositionLocalProvider(LocalExpandedPopup provides under) {
                         SearchTaskRow(
                             state = state,
@@ -2555,7 +2567,7 @@ fun SearchWindow(
                                     // User rule 2026-11-12: a drop-down's option — ticked or picked at a click.
                                     val option = options
                                     val selectAll = result.id == SearchDomain.SELECT_ALL_OPTION
-                                    val under = if (option != null) null else expandedPopup(state, config, resultKey(result), SearchDomain.nodeKeyOf(result), typeRows, windows, claudeLogs)
+                                    val under = if (option != null) null else expandedPopup(state, config, resultKey(result), SearchDomain.nodeKeyOf(result), typeRows, windows, claudeLogs, onIntent)
                                     androidx.compose.runtime.CompositionLocalProvider(LocalExpandedPopup provides under) { ItemResultRow(
                                         outlined = rowOutlined,
                                         kindWidth = resultKindWidth,
@@ -3415,7 +3427,8 @@ internal fun <T> choiceOptions(options: List<T>, label: (T) -> String, onPick: (
     SearchOptions(
         options = options.mapIndexed { i, option -> i.toString() to label(option) },
         checked = null,
-        onClick = { id -> id.toIntOrNull()?.let(options::getOrNull)?.let(onPick) },
+        // By its place: an option may be null itself ("any", "every hidden row"), and is chosen as another.
+        onClick = { id -> id.toIntOrNull()?.takeIf { it in options.indices }?.let { onPick(options[it]) } },
     )
 
 /**
@@ -3881,6 +3894,60 @@ internal fun RowPressButton(
     }
 }
 
+/** A pop-up window as its caller defines it: what it is set to and shows, and what sets them ([rememberCallerWindow]). */
+internal class CallerWindow(
+    val config: SearchDomain.Config,
+    val set: (SearchDomain.Config) -> Unit,
+    val parts: SearchSplits,
+    val setParts: (SearchSplits) -> Unit,
+)
+
+/** The parts the pop-up of [press] shows until the user changes them ([org.example.project.scheduler.domain.CallerWindows]). */
+internal fun openedCallerParts(press: org.example.project.scheduler.domain.PressDomain.Press): SearchSplits = when (press) {
+    org.example.project.scheduler.domain.PressDomain.Press.ArrowClick -> EMBEDDED_SEARCH_SPLITS
+    org.example.project.scheduler.domain.PressDomain.Press.PercentClick -> WEIGHTS_POPUP_PARTS
+    else -> SearchSplits(headerRemoved = true)
+}
+
+/**
+ * `docs/general/window_row.md` § *Caller*: **the pop-up [press] opens on [key]'s row, as its caller defines it** — [opened], with what
+ * the user changed of it in the row's "Windows its row opens" action or in the window itself
+ * ([org.example.project.scheduler.domain.CallerWindows]). What is typed, added or opened in it lasts as long as it is shown; how its
+ * sections are sized and scrolled stays this device's, by [id]. [onIntent] null (a tree that is not the account's): nothing is kept.
+ */
+@Composable
+internal fun rememberCallerWindow(
+    id: String?, key: String, press: org.example.project.scheduler.domain.PressDomain.Press, opened: SearchDomain.Config,
+    state: SchedulerState, onIntent: ((SchedulerIntent) -> Unit)?,
+): CallerWindow {
+    val windows = org.example.project.scheduler.domain.CallerWindows
+    val bindings by rememberUpdatedState(state.pressBindings)
+    val latestIntent by rememberUpdatedState(onIntent)
+    val base = remember(state.pressBindings, key, press, opened) { windows.configOf(state.pressBindings, key, press, opened) }
+    var live by remember(key, press, opened) { mutableStateOf(base) }
+    val config = when {
+        onIntent == null -> live
+        // The button's own keeps what was added in it, as it always did.
+        press == org.example.project.scheduler.domain.PressDomain.Press.ButtonClick -> base.copy(query = live.query)
+        else -> windows.passing(base, live)
+    }
+    fun write(next: List<org.example.project.scheduler.domain.PressBinding>) {
+        if (next != bindings) latestIntent?.invoke(SchedulerIntent.SetPressBindings(next))
+    }
+    val openedParts = openedCallerParts(press)
+    var kept by rememberKeptParts(id, openedParts)
+    val parts = if (onIntent == null) kept else kept.withFlags(windows.bindingOf(state.pressBindings, key, press)?.parts ?: openedParts.flagsText)
+    return CallerWindow(
+        config,
+        set = { next -> live = next; write(windows.with(bindings, key, press, opened, next)) },
+        parts = parts,
+        setParts = { next ->
+            kept = next
+            if (next.flagsText != parts.flagsText) write(windows.withParts(bindings, key, press, next.flagsText.takeIf { it != openedParts.flagsText }))
+        },
+    )
+}
+
 /**
  * User rule 2026-11-29: **the pop-up window a row's button opens** — a Search window like any, as it opens nothing in its
  * search section and nothing added ([org.example.project.scheduler.domain.PressDomain.EMPTY_POPUP]); what the user sets in
@@ -3890,24 +3957,16 @@ internal fun RowPressButton(
 internal fun ButtonSearchPopup(key: String, state: SchedulerState, onIntent: (SchedulerIntent) -> Unit) {
     val search = LocalEmbeddedSearch.current ?: return
     val presses = org.example.project.scheduler.domain.PressDomain
-    val latestState by rememberUpdatedState(state)
-    var typed by remember(key) { mutableStateOf("") }
-    val config = presses.popupConfigOf(state.pressBindings, key).copy(query = typed)
-    val set: (SearchDomain.Config) -> Unit = { next ->
-        typed = next.query
-        val bindings = presses.withPopupConfig(latestState.pressBindings, key, next)
-        if (bindings != latestState.pressBindings) onIntent(SchedulerIntent.SetPressBindings(bindings))
-    }
     val id = embeddedSearchId("button of:$key")
-    var parts by rememberKeptParts(id, SearchSplits(headerRemoved = true))
-    RegisterEmbeddedSearch(id, "button", config, open = true, saved = false, set = set, parts = parts)
+    val window = rememberCallerWindow(id, key, org.example.project.scheduler.domain.PressDomain.Press.ButtonClick, presses.EMPTY_POPUP, state, onIntent)
+    RegisterEmbeddedSearch(id, "button", window.config, open = true, saved = false, set = window.set, parts = window.parts)
     search(
         EmbeddedSearchRequest(
-            config = config,
-            onConfigChange = set,
+            config = window.config,
+            onConfigChange = window.set,
             onDrop = null,
-            splits = parts,
-            onSplitsChange = { parts = it },
+            splits = window.parts,
+            onSplitsChange = window.setParts,
             openedConfig = presses.EMPTY_POPUP,
         ),
         Modifier.popupSize(contextSize("Children search")),
@@ -3934,38 +3993,40 @@ internal val LocalWeightsPopup = androidx.compose.runtime.compositionLocalOf<Wei
 internal fun WeightsPopup(
     state: SchedulerState,
     cellId: CellId,
+    /** The account's, which keeps what the user changes of it ([rememberCallerWindow]); null: a tree that is not its. */
+    onIntent: ((SchedulerIntent) -> Unit)? = null,
     /** Draws the window over [state]: `App`'s, or the one of a tree that is not the account's ([rememberTemplateWeightsPopups]). */
     search: (@Composable (EmbeddedSearchRequest, Modifier) -> Unit)? = LocalEmbeddedSearch.current,
 ) {
     if (search == null) return
     val task = state.cells[cellId]?.taskId ?: return
-    val opened = remember(cellId, task) {
-        SearchDomain.pinnedElementConfig(
-            listOf(SearchDomain.taskKey(task)), setOf(SearchDomain.Kind.Task), SearchDomain.actionPin(SearchDomain.AddedAction.TaskPriorityWeights),
-        )
-    }
-    var config by remember(opened) { mutableStateOf(opened) }
+    val opened = remember(cellId, task) { weightsPopupConfig(SearchDomain.taskKey(task)) }
     val id = embeddedSearchId("priority weights of:" + cellId.value)
-    var parts by rememberKeptParts(id, WEIGHTS_POPUP_PARTS)
-    RegisterEmbeddedSearch(id, "Priority weights", config, open = true, saved = false, set = { config = it }, parts = parts)
+    val window = rememberCallerWindow(id, SearchDomain.taskKey(task), org.example.project.scheduler.domain.PressDomain.Press.PercentClick, opened, state, onIntent)
+    RegisterEmbeddedSearch(id, "Priority weights", window.config, open = true, saved = false, set = window.set, parts = window.parts)
     search(
         EmbeddedSearchRequest(
-            config = config,
-            onConfigChange = { config = it },
+            config = window.config,
+            onConfigChange = window.set,
             onDrop = null,
-            splits = parts,
-            onSplitsChange = { parts = it },
+            splits = window.parts,
+            onSplitsChange = window.setParts,
             openedConfig = opened,
         ),
         Modifier.popupSize(contextSize("Priority weights pop-up")),
     )
 }
 
+/** What the weights pop-up of the task [key] opens with. */
+internal fun weightsPopupConfig(key: String): SearchDomain.Config =
+    SearchDomain.pinnedElementConfig(listOf(key), setOf(SearchDomain.Kind.Task), SearchDomain.actionPin(SearchDomain.AddedAction.TaskPriorityWeights))
+
 /** The account's weights pop-ups ([WeightsPopup]) over [state], kept across its changes. */
 @Composable
-internal fun rememberAccountWeightsPopups(state: SchedulerState): WeightsPopups {
+internal fun rememberAccountWeightsPopups(state: SchedulerState, onIntent: (SchedulerIntent) -> Unit): WeightsPopups {
     val latest by rememberUpdatedState(state)
-    return remember { WeightsPopups(has = { latest.cells[it]?.taskId != null }, draw = { WeightsPopup(latest, it) }) }
+    val intent by rememberUpdatedState(onIntent)
+    return remember { WeightsPopups(has = { latest.cells[it]?.taskId != null }, draw = { WeightsPopup(latest, it, onIntent = { i -> intent(i) }) }) }
 }
 
 /**
@@ -3996,7 +4057,7 @@ internal fun rememberTemplateWeightsPopups(
                 // its tasks has the weights it has here, not those of every place the task has there.
                 val template = latest.defaultSubtree.tree
                 val shown = if (cellId !in template.cells) latest else remember(latest.tasks, template) { latest.copy(cells = template.cells, lists = template.lists) }
-                WeightsPopup(shown, cellId) { request, modifier ->
+                WeightsPopup(shown, cellId, onIntent = null) { request, modifier ->
                     SearchWindow(
                         state = shown, openers = OPTION_OPENERS, onStartTaskNow = {}, onGoToTaskTree = { _, _ -> }, onDeepCopyCell = {},
                         actionHandlers = OPTION_HANDLERS, onIntent = { latestIntent(it) }, onDismiss = request.onDismiss,
@@ -5094,7 +5155,7 @@ private fun SearchSubtree(
         }
     }
     // User 2026-12-01: a row's percentage opens its sub-list's weights in a pop-up stuck to it ([WeightsPopup]).
-    val weightsPopups = rememberAccountWeightsPopups(state)
+    val weightsPopups = rememberAccountWeightsPopups(state, onIntent)
     androidx.compose.runtime.CompositionLocalProvider(LocalWeightsPopup provides weightsPopups) {
         TaskTreeView(
             state = projected,
@@ -5848,7 +5909,7 @@ private fun ElementChildren(
     androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true) {
         var menuOpen by remember(blankKey) { mutableStateOf(false) }
         val isMain = blankKey == selection.main
-        HoverPopupRow(popup = { ChildSearchPopup(parent) }, ask = selection.popupAsks[blankKey] ?: 0, opensOnHover = false) {
+        HoverPopupRow(popup = { ChildSearchPopup(parent, state, onIntent) }, ask = selection.popupAsks[blankKey] ?: 0, opensOnHover = false) {
         Box {
             Box(
                 // docs/general/window_row.md § caller: a row of its parent's children, at their level.
@@ -5884,26 +5945,25 @@ private fun ElementChildren(
 }
 
 /**
- * User 2026-12-27 (`docs/general/window_row.md` § *Tree navigation*): **the pop-up window the arrow of the row [key] opens** in a window
+ * User 2026-12-27 (`docs/general/window_row.md` § *Caller*, `DAG.md`): **the pop-up window the arrow of the row [key] opens** in a window
  * of [config] that expands its rows so ([SearchDomain.expandedPopupConfig]); null: it expands under the row.
  */
 @Composable
 private fun expandedPopup(
     state: SchedulerState, config: SearchDomain.Config, key: String, node: String, treeRows: Map<String, List<SearchDomain.Result>>,
-    windows: List<SearchDomain.WindowEntry>, claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog,
+    windows: List<SearchDomain.WindowEntry>, claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog, onIntent: (SchedulerIntent) -> Unit,
 ): (@Composable () -> Unit)? {
     if (!config.expandInPopup || !config.showExpandedChildren) return null
     val inTree = node in treeRows
     return {
         LocalEmbeddedSearch.current?.let { search ->
             val opened = remember(config, key, node, inTree) { SearchDomain.expandedPopupConfig(state, config, key, node, inTree, claudeLogs) }
-            var shown by remember(opened) { mutableStateOf(opened) }
             val id = embeddedSearchId("under:$node")
-            var parts by rememberKeptParts(id, SearchSplits(headerRemoved = true, actionsRemoved = true, addedRemoved = true))
-            RegisterEmbeddedSearch(id, "under the row", shown, open = true, saved = false, set = { shown = it }, parts = parts)
+            val window = rememberCallerWindow(id, key, org.example.project.scheduler.domain.PressDomain.Press.ArrowClick, opened, state, onIntent)
+            RegisterEmbeddedSearch(id, "under the row", window.config, open = true, saved = false, set = window.set, parts = window.parts)
             search(
                 EmbeddedSearchRequest(
-                    config = shown, onConfigChange = { shown = it }, onDrop = null, splits = parts, onSplitsChange = { parts = it }, openedConfig = opened,
+                    config = window.config, onConfigChange = window.set, onDrop = null, splits = window.parts, onSplitsChange = window.setParts, openedConfig = opened,
                 ),
                 Modifier.popupSize(contextSize("Children search")),
             )
@@ -5917,20 +5977,19 @@ private fun expandedPopup(
  * creation row first), drawn as every Search window inside another is ([LocalEmbeddedSearch]), its head hidden.
  */
 @Composable
-internal fun ChildSearchPopup(parent: String) {
+internal fun ChildSearchPopup(parent: String, state: SchedulerState, onIntent: (SchedulerIntent) -> Unit) {
     val search = LocalEmbeddedSearch.current ?: return
     val opened = remember(parent) { org.example.project.scheduler.domain.ElementTree.childSearchConfig(parent, "") }
-    var config by remember(opened) { mutableStateOf(opened) }
     val id = embeddedSearchId("children of:$parent")
-    var parts by rememberKeptParts(id, SearchSplits(headerRemoved = true))
-    RegisterEmbeddedSearch(id, "children", config, open = true, saved = false, set = { config = it }, parts = parts)
+    val window = rememberCallerWindow(id, parent, org.example.project.scheduler.domain.PressDomain.Press.BlankRowClick, opened, state, onIntent)
+    RegisterEmbeddedSearch(id, "children", window.config, open = true, saved = false, set = window.set, parts = window.parts)
     search(
         EmbeddedSearchRequest(
-            config = config,
-            onConfigChange = { config = it },
+            config = window.config,
+            onConfigChange = window.set,
             onDrop = null,
-            splits = parts,
-            onSplitsChange = { parts = it },
+            splits = window.parts,
+            onSplitsChange = window.setParts,
             openedConfig = opened,
         ),
         Modifier.popupSize(contextSize("Children search")),

@@ -20,7 +20,7 @@ package org.example.project.scheduler.domain
  * Where several are as small, the category more files have is the higher one, then the one that is in fewer categories itself
  * (`heightOf`: a task tree's root is above what is in it), then the first by title.
  *
- * **The user's own order** (`window_row.md` § *Tree navigation*: *"If the user wants another order, they can change it in the search
+ * **The user's own order** (`window_row.md` § *Tree navigation*, a section since removed: *"If the user wants another order, they can change it in the search
  * configuration"*): the categories they put in order come one under the other in it, whatever nodes that takes; the rest is as above.
  */
 object CategoryDag {

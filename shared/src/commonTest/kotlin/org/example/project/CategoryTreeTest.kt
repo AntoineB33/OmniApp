@@ -126,7 +126,7 @@ class CategoryTreeTest {
         assertFalse(SearchDomain.Config().categoryTree)
     }
 
-    /** `docs/general/window_row.md` § Tree navigation: the order of the categories and where a row expands are the configuration's. */
+    /** `docs/general/window_row.md` § Caller and `DAG.md`: the order of the categories and where a row expands are the configuration's. */
     @Test
     fun the_order_and_the_pop_up_expansion_are_stored_and_absent_in_what_was_written_before() {
         val config = SearchDomain.Config(categoryOrder = listOf("Category/a", "Category/b"), expandInPopup = true)

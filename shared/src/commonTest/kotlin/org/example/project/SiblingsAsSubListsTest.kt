@@ -184,7 +184,10 @@ class SiblingsAsSubListsTest {
     @Test
     fun a_row_menu_kept_by_an_older_build_has_the_new_entry() {
         val now = ContextDomain.ROW_MENU_ENTRIES
-        assertEquals(now, ContextDomain.healedMenuEntries("task cell menu", now - setOf(ContextDomain.ONE_AT_A_TIME_ENTRY, ContextDomain.DAG_ROUND_ENTRY)))
+        val before = now - setOf(ContextDomain.HIDE_ROW_ENTRY, ContextDomain.MOVE_UP_ENTRY, ContextDomain.MOVE_DOWN_ENTRY, ContextDomain.SHOW_ROWS_ENTRY)
+        for (older in listOf(before, before - ContextDomain.DAG_ROUND_ENTRY, before - setOf(ContextDomain.ONE_AT_A_TIME_ENTRY, ContextDomain.DAG_ROUND_ENTRY))) {
+            assertEquals(now, ContextDomain.healedMenuEntries("task cell menu", older))
+        }
         assertEquals(now.size, now.distinct().size)
     }
 }

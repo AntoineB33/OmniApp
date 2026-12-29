@@ -2079,6 +2079,22 @@ suggestions before it was ever entered.
   list's own intent (`AddedCommand.Titles`, one `editKey` per typing session, so one History Unit); **Escape gives
   each back the title it had when the typing began**, and ends the session, as does the field losing the focus.
 
+#### An element's own rows
+
+`docs/general/window_row.md` § *Elements*; 2026-12-29; `ElementsCustomizedTest`.
+
+- **An element's action rows are laid out from their own right-click menu** (`ElementActionRows`): "hide this row" (a category's: all
+  of its rows), "move this row up" / "down", "show the hidden rows". Kept per element, read in one place
+  (`SearchDomain.shownActionGroups`, its `laidOut`). A row of several elements is hidden where all of them hide it. The row a window is
+  pinned on is always shown, and a row the order does not name stays after the one it follows by default: a new action is never lost.
+- **"Elements in this category"** lists what has the element as a category and edits it (`ElementCategories.membersOf`,
+  `SetCategoryMembers`), a category object or any other element; it writes what "All its categories" of those elements writes.
+- **"Priority"** (`ElementPriorities`) is any element's that is no task: stated, or an equal part of what its categories have left, 0 under
+  none. Nothing the scheduler reads. "Timers" lists the timers associated with the element, and makes one of its own (`AddTimerTo`).
+- **An arrow's pop-up lists what the category DAG has under the row in any window**, not only one laid out as that DAG
+  (`expandedPopupConfig`, `underTreeRoot`); an element that is nobody's category shows its own children.
+- **A "New …" row selected is shown in the added elements as any other**, faint. "Types" rows alone are not: they stand for no element.
+
 #### One field for all of a kind
 
 - **NO KIND'S GROUP HAS AN EDITOR PER ELEMENT WHERE ONE FIELD CAN SAY IT FOR ALL** (user rule 2026-10-02, *"don't do

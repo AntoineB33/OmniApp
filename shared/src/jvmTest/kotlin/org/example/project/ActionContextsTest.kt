@@ -357,6 +357,29 @@ class ActionContextsTest {
         assertTrue(first.press.label in texts && first.does in texts, "a press's row and what it does: $texts")
     }
 
+    /** docs/general/window_row.md § *Caller* and § *Elements*: the windows a row opens, its elements, its priority and its timers are in its actions. */
+    @Test
+    fun an_element_s_windows_members_priority_and_timers_are_drawn_in_its_actions() {
+        val window = SearchDomain.Config(kinds = setOf(Kind.Chrono), added = listOf(key("a")), actionsExpanded = true)
+        val asked = setOf(AddedAction.ElementCallers, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers)
+        val all = actionRows(rows("a"), window)
+        val found = all.filter { it.action in asked }
+        assertEquals(asked, found.mapNotNull { it.action }.toSet())
+        for (row in found) {
+            // The categories it stands in, opened too.
+            var depth = row.depth
+            val above = all.take(all.indexOf(row)).reversed().filter { if (it.depth < depth) { depth = it.depth; !it.open } else false }.map { it.id }
+            val texts = drawnTexts(window.copy(toggledActionRows = window.toggledActionRows + row.id + above), height = 3200)
+            val expected = when (row.action) {
+                AddedAction.ElementCallers -> org.example.project.scheduler.domain.CallerWindows.of(emptyList(), key("a")).map { it.label.replaceFirstChar { c -> c.uppercase() } }
+                AddedAction.ElementTimers -> listOf("Add a new timer")
+                AddedAction.ElementPriority -> listOf(" (by default)")
+                else -> listOf(row.action!!.label)
+            }
+            assertTrue(texts.containsAll(expected), "${row.action}: $expected in $texts")
+        }
+    }
+
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
     private fun drawnTexts(
         initial: SearchDomain.Config,

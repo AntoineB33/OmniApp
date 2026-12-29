@@ -26,6 +26,22 @@ object ElementCategories {
         return (ElementTree.parentsOf(state, key).filter { it in held } + treeCategories(state, key) + state.elementCategories.filter { it.child == key }.map { it.parent }).distinct()
     }
 
+    /** The direct categories of every element that has some, by its key: [of], for all of them at once. */
+    fun directIndex(state: SchedulerState): Map<String, Set<String>> {
+        val held = state.categories.mapTo(HashSet()) { ElementTree.categoryKey(it.id) }
+        val out = LinkedHashMap<String, MutableSet<String>>()
+        fun add(child: String, parent: String) { out.getOrPut(child, ::LinkedHashSet) += parent }
+        for (task in state.tasks.values) for (id in task.categoryIds) ElementTree.categoryKey(id).let { if (it in held) add(SearchDomain.taskKey(task.id), it) }
+        for (panel in state.panels) for (id in panel.categoryIds) ElementTree.categoryKey(id).let { if (it in held) add(ElementTree.blockKey(panel.id), it) }
+        for (link in state.elementLinks) if (link.parent in held) add(link.child, link.parent)
+        for ((task, parents) in allTreeCategories(state)) parents.forEach { add(SearchDomain.taskKey(task), it) }
+        for (link in state.elementCategories) add(link.child, link.parent)
+        return out
+    }
+
+    /** `docs/general/window_row.md` § *Elements*: *"A list shows all the elements that have this element as a category."* Those [category] is a direct category of. */
+    fun membersOf(state: SchedulerState, category: String): List<String> = directIndex(state).filterValues { category in it }.keys.toList()
+
     /**
      * User 2026-12-29: a task's parent in the task tree is its category. None for a task under several: it needs one of its parents,
      * and would need all of its categories; which of them are, the user says.

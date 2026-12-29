@@ -195,6 +195,7 @@ object SnapshotMerge {
                 // By element: put in two sub-lists on two devices, it is in one.
                 categorySubLists = mergeKeyedList(base.categorySubLists, local.categorySubLists, remote.categorySubLists, { it.element }, { k -> n("categorySubLists")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 categoryPriorities = mergeKeyedList(base.categoryPriorities, local.categoryPriorities, remote.categoryPriorities, { it.id }, { k -> n("categoryPriorities")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                elementPriorities = mergeKeyedList(base.elementPriorities, local.elementPriorities, remote.elementPriorities, { it.element }, { k -> n("elementPriorities")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 defaultLevels = mergeKeyedList(base.defaultLevels, local.defaultLevels, remote.defaultLevels, { it.id }, { k -> n("defaultLevels")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 heldValues = mergeKeyedList(base.heldValues, local.heldValues, remote.heldValues, { it }, { k -> n("heldValues")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 chronos = chronos.map(org.example.project.scheduler.domain.ChronoDomain::healed),

@@ -50,7 +50,9 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 | --- | --- |
 | `window_row.md`: windows, sections, callers, pop-ups, selection, the info bubble | `GeneralMdOnTheAppTest`, `PopupsAreSearchWindowsTest`, `WindowsAreRowsTest`, `RowSelectionTest`, `RealWindowPopupsTest` (a desktop nobody sees; `popupScreenCheck`, on the real one, **not run since 2026-12**) |
 | `defaults.md`: siblings, a parent with one of its children, a task with one of its parents | `TreeRulesInUserRulesTest`, `RulesLeaveNoHoleTest` |
-| `window_row.md` § *Tree navigation*: the category DAG, its order, where a row expands | `CategoryDagTest`, `CategoryTreeTest`; the pop-up itself is **read**, not shown on a screen |
+| `window_row.md` § *Caller* and `DAG.md`: the category DAG, its order, where a row expands, the pop-up of an arrow following it in any window | `CategoryDagTest`, `CategoryTreeTest`, `ElementsCustomizedTest`; the pop-up itself is **read**, not shown on a screen |
+| `window_row.md` § *Caller*: the window a row opens, set in the row's actions | `ElementsCustomizedTest`, `ActionContextsTest`: the arrow, the percentage, the blank row under the children and the button of a row; the windows opened by fields and buttons elsewhere in the app are **not** set this way |
+| `window_row.md` § *Elements*: the elements of a category, a priority and timers on any element, its action rows laid out from themselves | `ElementsCustomizedTest`, `RowSelectionTest` (the menu), `ActionContextsTest` |
 | `DAG.md`: any element as a category, category sub-lists, the tree and the schedule of its example | `CategorySubListTest`, `TaskLanesTest`, `CategoryPriorityRowsTest`; the three fields of the actions section are **read**, not shown on a screen |
 | `md files.md` | `MdElementTest`, `MdLinkTest`, `MdFolderWriteTest`; the terminal on Windows alone, a web page keeps no folder, iOS written and never built |
 
@@ -59,6 +61,8 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 - **Tasks planned at the same time** (`DAG.md`, 2026-12-28), what is not done: one that needs the eyes is not laid over one that does not;
   tasks in no sub-list that share a category never overlap; no "do this now" cue tells of a change of what is laid over the plan; a
   hand edit of the generated script places the plan's own tasks alone.
+- **The priority of an element that is no task** (`ElementPriorities`) is shown, sorted by and shared among a category's elements; the scheduler
+  plans tasks alone and does not read it, nor does the minimum-node DAG of the tasks.
 - **The category "task"** is every task's in the rules (`PointElementTest`), but is not shown among a task's categories nor can be taken off it.
 - **What a rule puts at a single position away from its reason** (`"A" → "B" at l + 1h`) is dropped where it has no length.
 - **"computer", "phone" and "screen on" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
