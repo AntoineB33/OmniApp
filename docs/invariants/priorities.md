@@ -121,9 +121,11 @@ Global rules that always apply: `AGENTS.md`.
   moves the others; this row is in no sum and no solve).
 - **The rows of a list share by category sub-list** (`TaskLanes.sameGroup`, 2026-12-28): those of one share the whole of the parent's time, those of
   none are one group. A task no cell gives time has its priority from its categories (`priorityByCategories`): the one stated, else its part of what
-  its siblings leave, summed over its categories.
+  its siblings leave; of several categories, of the time they are all there (`Under.meeting`). A group that the minimum-node DAG has under others
+  shares their time instead of the parent's (`scheduler.md`, `TaskDag`); the relative priority window multiplies shares along the tree and does not
+  say it.
 - **A task arriving in a sub-list: the unpinned children share what the pinned ones leave** (user 2026-12-20,
-  `docs/general/default behaviors.md`; `sharedOnArrival` in `SchedulerReducer`, `DefaultBehaviorsTest`). However it arrives (named, moved
+  `docs/general/DAG.md`; `sharedOnArrival` in `SchedulerReducer`, `DefaultBehaviorsTest`). However it arrives (named, moved
   from another list, assigned to an empty row, given a path, pasted beside others), right after the naming below, every child of the list's parent P that is pinned relative to P (a relative-priority pin of (child, P),
   a pinned weight of its row, or a weight formula) keeps its share, and the others, the arriving one included, take
   equal parts of the rest; each row then carries its share in every column. Weights the user gave

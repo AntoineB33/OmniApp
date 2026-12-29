@@ -382,7 +382,7 @@ model exists to prevent.
 
 - **What the plan is held to**: the user's rules read on the plan itself (`UserRules.outputs`, `heldToUserRules`; `docs/user-rules.md`),
   the breaks its runs give (`heldToItsBreaks`, `screen-breaks.md` § *The breaks and the plan read each other*), and the task tree
-  (`TreeConstraints`; `docs/general/default behaviors.md`: two of one category sub-list, a parent with one of its children, a task
+  (`TreeConstraints`; `docs/general/DAG.md`: two of one category sub-list, a parent with one of its children, a task
   with one of its parents). Only an account that has such a thing pays for it: `UserRules.readTheLine`, `hasLeafOffScreen`.
 - **A pass is a whole plan** (`Making.plan`). What the rules ask of the plan so far (`UserRules.Asks`: settled, taken, withdrawn) is
   given to the next one as periods; after a few passes the plan is held to what it was asked already (`USER_RULES_HOLD_FROM…`), so
@@ -412,16 +412,28 @@ User 2026-12-28 (`docs/general/DAG.md`; `TaskLanes`, `SchedulerDomain.laidOver`,
   reads "the plan" reads `isPlanRun`. What is laid over it has ids `auto/over/…` (`isLaneRun`); a reader that wants every run the
   scheduler placed (the drawing, the past, the edits, the rules) reads `isScheduledRun`. A new reader picks one of the two.
 - **A lane is laid again with every plan**, from it: only the main plan is handed on, adopted, searched and compared.
-- **`Task trees.md` is read per sub-list**: the tasks of one keep each other out, a parent needs one of each, the unpinned ones share what
-  the pinned ones leave.
+- **`DAG.md`'s priorities are read per sub-list**: the tasks of one keep each other out and share the time they are given, less what is pinned
+  among them and under them (`Under.freeShare`, `neededBy`).
+- **The minimum-node DAG says what time that is** (user 2026-12-29; `TaskDag`, `TaskDagTest`). Of the groups of tasks under one parent, one is
+  right under it and each other under tasks of those (its hosts), whose time it shares: the example's E is 0.2. Fewest rows of the wholly
+  expanded tree first, then the highest priorities, the lowest first; hosts hold the pinned priorities and leave something to the unpinned.
+  It gives priorities and never constraints: D may still be on the line during C. A parent with one group is not in it, so it costs an
+  ordinary account nothing. Its steps are counted (`CategoryDag.workFor`); "new calculation round of the category DAG" in the root row's menu
+  gives it eight times more (`TaskDag.ROUND`, a row among the sub-lists that names no element).
+  **Agent readings**: rows count, not elements; an element's children stand under each of its rows; tasks in no sub-list are one group and
+  still share (user 2026-12-28); no host is looked for under a task that has several groups itself; ties go to the first by id.
+- **A task that arrives beside tasks of a sub-list joins it** (user 2026-12-29; `SiblingsAsSubLists.afterEdit`, run after every edit, undo
+  and redo included, since a tree's undo says nothing of the sub-lists). An only child starts one; beside tasks the user took out of theirs it
+  stays in none.
 - **Only a category sub-list keeps tasks apart** (user 2026-12-28, of children in no sub-list: *"No, they can overlap"*;
   `TreeConstraints.apart` is the one answer): two of one sub-list, or under two of one. Those in none share their parent's time among
   themselves and are still planned one after another while their parts fit in it — nothing scores better — and the ones that do not fit go in
   a lane more (`beyond`). Their parent does not need them: the main lane is a sub-list's where there is one. A task under no root is kept
   from all others.
-- **An account written before 2026-12-29 has its siblings made sub-lists, once, on load** (user: *"Yes, convert them"*;
-  `SiblingsAsSubLists`, `SiblingsAsSubListsTest`): its calendar is the same. The mark that it was done is a row among the sub-lists, which a
-  build that does not know it carries along. The siblings of a task under several parents are all in one sub-list.
+- **The sibling tasks of the tree make a sub-list of themselves, read off the tree and never stored** (user: *"Yes, convert them"*, 2026-12-29;
+  `SiblingsAsSubLists`, `SiblingsAsSubListsTest`): an account written before has the calendar it had. Stored are the sub-lists the user made and
+  the tasks they took out of one (`out/…`). Stored whole, every new task sent them all again and a heavy month was over the egress budget
+  (`ServerQuotaTest`). The siblings of a task under several parents are all in one sub-list.
 - **A task needs ALL its categories** (user 2026-12-28), and one of its direct parents. A category is planned itself, unless what is
   under it alone takes its whole time, or it is a tree's root (`Lanes.groupings`).
 - **A task that needs the eyes is laid only over one of the plan's that does**: the breaks are placed on the main plan alone.

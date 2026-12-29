@@ -342,7 +342,8 @@ object ElementTree {
     fun categoriesAbove(state: SchedulerState): (String) -> Set<String> {
         // An element that is a category of another is one too, while the account holds it (`docs/general/DAG.md`).
         val held = state.categories.mapTo(HashSet()) { categoryKey(it.id) }
-        held += SearchDomain.resolve(state, state.elementCategories.map { it.parent }.distinct(), { emptyMap() }).map(SearchDomain::keyOf)
+        val inTree = ElementCategories.allTreeCategories(state)
+        held += SearchDomain.resolve(state, (state.elementCategories.map { it.parent } + inTree.values.flatten()).distinct(), { emptyMap() }).map(SearchDomain::keyOf)
         val direct = HashMap<String, MutableList<String>>()
         fun add(child: String, parent: String) {
             if (parent in held) direct.getOrPut(child, ::ArrayList).add(parent)
@@ -351,6 +352,7 @@ object ElementTree {
         for (panel in state.panels) panel.categoryIds.forEach { add(blockKey(panel.id), categoryKey(it)) }
         for (link in state.elementLinks) add(link.child, link.parent)
         for (link in state.elementCategories) add(link.child, link.parent)
+        for ((task, parents) in inTree) parents.forEach { add(SearchDomain.taskKey(task), it) }
         return { key ->
             val all = LinkedHashSet<String>()
             val from = arrayListOf(key)

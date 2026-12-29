@@ -75,7 +75,7 @@ class TaskLanesTest {
     fun the_priorities_of_the_example() {
         val s = example()
         val p = SchedulerDomain.absoluteTaskPriorities(s)
-        for ((t, share) in listOf("main tree" to 1.0, "A" to 0.4, "B" to 0.3, "C" to 0.3, "D" to 0.5, "E" to 0.5, "F" to 0.1)) assertEquals(share, p[s.id(t)] ?: 0.0, 1e-9, t)
+        for ((t, share) in listOf("main tree" to 1.0, "A" to 0.4, "B" to 0.3, "C" to 0.3, "D" to 0.5, "E" to 0.2, "F" to 0.1)) assertEquals(share, p[s.id(t)] ?: 0.0, 1e-9, t)
     }
 
     @Test
@@ -85,7 +85,7 @@ class TaskLanesTest {
         assertExampleHolds(s, panels)
         val main = listOf("A", "B", "C").sumOf { where(panels, s.id(it)).length() }.toDouble()
         assertTrue(main > 40 * HOUR)
-        val shares = listOf("A" to 0.4, "B" to 0.3, "C" to 0.3, "D" to 0.5, "E" to 0.5, "F" to 0.1).map { (t, share) -> Triple(t, share, where(panels, s.id(t)).length() / main) }
+        val shares = listOf("A" to 0.4, "B" to 0.3, "C" to 0.3, "D" to 0.5, "E" to 0.2, "F" to 0.1).map { (t, share) -> Triple(t, share, where(panels, s.id(t)).length() / main) }
         println(shares)
         for ((t, share, got) in shares) assertTrue(abs(got - share) < 0.06, "$t: $got of the time, not $share ($shares)")
         // The main tree is on the line by its tasks: it has none of its own.
@@ -195,18 +195,18 @@ class TaskLanesTest {
         assertEquals(emptyList(), SchedulerStateCodec.decode(before)!!.categoryPriorities)
         val moved = s.priority("D", 0.7)
         assertEquals(0.3, SchedulerDomain.absoluteTaskPriorities(moved)[s.id("E")]!!, 1e-9)
-        assertEquals(0.5, SchedulerDomain.absoluteTaskPriorities(moved.then(SchedulerIntent.Undo))[s.id("E")]!!, 1e-9)
+        assertEquals(0.2, SchedulerDomain.absoluteTaskPriorities(moved.then(SchedulerIntent.Undo))[s.id("E")]!!, 1e-9)
         assertTrue(SchedulerDomain.schedulingSignature(moved) != SchedulerDomain.schedulingSignature(s))
     }
 
-    /** With sub-lists among the sub-tasks of a tree: each shares the whole of the parent's time. */
+    /** With sub-lists among the sub-tasks of a tree: one stands under a task of the other ([org.example.project.scheduler.domain.TaskDag]), whose time it shares. */
     @Test
     fun sub_lists_in_the_task_tree() {
         var s = created("main tree", "A", "B", "D", "E")
         for (t in listOf("A", "B", "D", "E")) s = s.then(SchedulerIntent.AddTaskPath(s.id(t), s.id("main tree")))
         s = s.subList("A", "B").subList("D", "E")
         val p = SchedulerDomain.absoluteTaskPriorities(s)
-        for (t in listOf("A", "B", "D", "E")) assertEquals(0.5, p[s.id(t)]!!, 1e-9, t)
+        assertEquals(listOf(0.25, 0.25, 0.5, 0.5), listOf("A", "B", "D", "E").map { p[s.id(it)]!! }.sorted())
         val panels = fill(s, 48)
         assertInside(s, panels, "D", "A", "B")
         assertApart(s, panels, "A", "B")

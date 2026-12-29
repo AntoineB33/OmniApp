@@ -271,7 +271,7 @@ object SchedulerReducer {
         SearchDomain.withLastTreePathsStamped(
             state,
             // User 2026-12-16: a new element given its kind's relations ([org.example.project.scheduler.domain.ElementDefaults.settleNew]).
-            org.example.project.scheduler.domain.ElementDefaults.settleNew(state, CategoryRules.settle(state, settleDefaultSubtree(reduceIntent(state, intent)))) { s, intents -> intents.fold(s) { acc, i -> reduceIntent(acc, i) } },
+            org.example.project.scheduler.domain.ElementDefaults.settleNew(state, CategoryRules.settle(state, settleDefaultSubtree(org.example.project.scheduler.domain.SiblingsAsSubLists.afterEdit(state, reduceIntent(state, intent))))) { s, intents -> intents.fold(s) { acc, i -> reduceIntent(acc, i) } },
         )
 
     /** Whether [intent] is a step along the history: its unit's delta is the whole of what it changes. */
@@ -1038,13 +1038,17 @@ object SchedulerReducer {
                 val changed = (now - wanted) + (wanted - now)
                 val objects = state.categories.mapTo(HashSet()) { org.example.project.scheduler.domain.ElementTree.categoryKey(it.id) }
                 // A category object is carried as it always was; any other element is a row.
-                val carried = changed.filter { it in objects }.fold(state) { s, category ->
+                // So is the task it is under in the tree, taken out of it there.
+                val parents = categories.treeCategories(state, intent.element).toSet()
+                val carried = changed.filter { it in objects || (it in parents && it !in wanted) }.fold(state) { s, category ->
                     org.example.project.scheduler.domain.ElementTree.parentIntents(s, listOf(intent.element), category, on = category in wanted).fold(s) { acc, i -> reduce(acc, i) }
                 }
                 settingsUnit(carried, "Categories") { s ->
                     changed.filter { it !in objects }.fold(s) { acc, c -> categories.with(acc, intent.element, c, on = c in wanted) }
                 }
             }
+            SchedulerIntent.AnotherDagRound ->
+                settingsUnit(state, "Category DAG calculation round") { org.example.project.scheduler.domain.TaskDag.oneMoreRound(it) }
             is SchedulerIntent.SetCategorySubList ->
                 settingsUnit(state, "Category sub-list") { org.example.project.scheduler.domain.ElementCategories.withSubList(it, intent.anchors, intent.members) }
             is SchedulerIntent.ClearCategoryPriority ->
@@ -2831,7 +2835,7 @@ object SchedulerReducer {
         moved = evaluatePostEditCleanup(moved)
         moved = ensureTrailingPlaceholder(moved, sourceListId)
         moved = ensureTrailingPlaceholder(moved, targetListId)
-        // docs/general/default behaviors.md: added to another sub-list, the unpinned children there share equally.
+        // docs/general/DAG.md: added to another sub-list, the unpinned children there share equally.
         if (targetListId != sourceListId) moved = sharedOnArrival(moved, movingOrdered)
         val after = moved.captureTree()
         if (refusedCell != null) return moveRefusal(state, refusedCell, targetListId, moving, moved)
@@ -5849,7 +5853,7 @@ private fun pasteTreeAtCell(
     nodes: List<SchedulerDomain.CopiedNode>,
 ): SchedulerState {
     if (nodes.isEmpty()) return state
-    // docs/general/default behaviors.md: pasted beside tasks already there, the pasted ones are added to that sub-list and
+    // docs/general/DAG.md: pasted beside tasks already there, the pasted ones are added to that sub-list and
     // share with its unpinned children. Pasted into an empty sub-list, they are the copied table and keep its weights, as
     // the rows under them do.
     val beside = state.cells[targetCellId]?.let { state.lists[it.parentListId] }?.cellIds.orEmpty()
@@ -6273,7 +6277,7 @@ private fun createTaskDelta(state: SchedulerState, titleRaw: String): Delta? {
     val placeholder = TaskPathsDomain.placeholderOf(state, state.rootListId) ?: return null
     val named = applySetCellTitleNaming(state, placeholder, title)
     if (named === state) return null
-    // docs/general/default behaviors.md (user 2026-12-20): *"a task's priority value is 0 if created not as a child of
+    // docs/general/DAG.md (user 2026-12-20): *"a task's priority value is 0 if created not as a child of
     // another task"* — its row holds 0 in every column, and the trees beside it keep their shares.
     val after = named.cells[placeholder]?.let { c -> named.copy(cells = named.cells + (placeholder to c.copy(priorityWeights = c.priorityWeights.map { 0.0 }))) } ?: named
     return TreeMutationDelta(before = state.captureTree(), after = after.captureTree(), label = "New task")
@@ -7890,7 +7894,7 @@ private fun applySetCellTitle(
 }
 
 /**
- * docs/general/default behaviors.md (user 2026-12-20): *"If this task T is then added in the sublist of another task P,
+ * docs/general/DAG.md (user 2026-12-20): *"If this task T is then added in the sublist of another task P,
  * then all the task children of P that don't have a pinned priority relative to P share equivalently the rest of the
  * priority relative to P."* The tasks of [arrived] have just arrived in one sub-list, by whatever way (named there, a path
  * added, assigned, moved from another list): every child of P keeps its share where it is pinned relative to P (a
@@ -7899,7 +7903,8 @@ private fun applySetCellTitle(
  * kept until then, against the sentence). Each row of the table then carries its share in every column, so every column
  * says the same and the cascade of the columns changes nothing; with nothing pinned, each carries 1.
  */
-private fun sharedOnArrival(state: SchedulerState, arrived: Collection<CellId>): SchedulerState {
+private fun sharedOnArrival(named: SchedulerState, arrived: Collection<CellId>): SchedulerState {
+    val state = org.example.project.scheduler.domain.SiblingsAsSubLists.joined(named, arrived)
     val listId = arrived.firstNotNullOfOrNull { state.cells[it]?.parentListId } ?: return state
     val list = state.lists[listId] ?: return state
     val parent = SchedulerDomain.parentTaskIdOfList(state, list.id) ?: return state

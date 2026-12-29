@@ -5,7 +5,7 @@ import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **The constraints a task tree puts on the line** (`docs/general/default behaviors.md`: *"P needs at least one of its
+ * **The constraints a task tree puts on the line** (`docs/general/DAG.md`: *"P needs at least one of its
  * children, and T needs one of its parents"* — `B -> A, C -> A, A -> B or C`; the root of all task trees *"is the
  * exception that doesn't appear in the constraints"*).
  *

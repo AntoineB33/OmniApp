@@ -14,7 +14,7 @@ data class CategoryPriority(val task: TaskId, val relativeTo: TaskId, val share:
  * **The tasks that are on the line at the same time** (`docs/general/DAG.md`): what the categories and the category sub-lists of an
  * account's tasks say of its plan. Null ([of]) for an account whose tasks have neither: its plan is one task after another.
  *
- * What follows from them alone, with `docs/general/Task trees.md` read per sub-list:
+ * What follows from them alone, with `docs/general/DAG.md` read per sub-list:
  * - the tasks of one sub-list keep each other out, and share their parent's time among themselves ([priorityByCategories],
  *   [sameGroup]);
  * - children in no sub-list share it among themselves too, and may be there together (user 2026-12-28: *"they can overlap"*):
@@ -129,7 +129,7 @@ object TaskLanes {
     // ----- What is under what -------------------------------------------------------------------------
 
     /** The tasks and what they are under, by the tree and by the categories. */
-    internal class Under(state: SchedulerState) {
+    internal class Under(private val state: SchedulerState) {
         val group: Map<TaskId, String> = state.categorySubLists.mapNotNull { m -> taskOf(m.element)?.let { it to m.list } }.toMap()
 
         /** The tasks each is under in the tree: not the root of all trees for one that holds none of its time (created as no one's child). */
@@ -141,6 +141,8 @@ object TaskLanes {
         /** Planned by where they are: from the root of all trees down, by either. */
         val reached = LinkedHashSet<TaskId>()
         val pins: Map<TaskId, List<CategoryPriority>> = state.categoryPriorities.groupBy { it.task }
+        /** The reader of [SchedulerDomain.nominalPriorities], its sums kept from one DAG to the next. */
+        internal var nominal: SchedulerDomain.PriorityReader? = null
 
         init {
             for (cell in state.cells.values.sortedBy { it.id.value }) {
@@ -200,16 +202,85 @@ object TaskLanes {
             return pins.firstOrNull { it.relativeTo in above }
         }
 
-        /** The children of [parent] that share its time with those of the sub-list [list] (null: of none). */
-        fun groupOf(parent: TaskId, list: String?): List<TaskId> = kids[parent].orEmpty().filter { group[it] == list }
+        private val aboveAll = HashMap<TaskId, Set<TaskId>>()
 
-        /** What each unpinned child of [parent] in [list] is given of its time, [absolute] being the priorities. */
-        fun freeShare(parent: TaskId, list: String?, absolute: (TaskId) -> Double): Double {
-            val members = groupOf(parent, list)
-            val (pinned, free) = members.partition { byCategories(it) && pinOf(it) != null }
-            val whole = absolute(parent)
-            if (free.isEmpty() || whole <= 0.0) return 0.0
-            return (1.0 - pinned.sumOf(absolute) / whole).coerceAtLeast(0.0) / free.size
+        /** Every task [task] is under, by either, at any height. */
+        fun aboveAll(task: TaskId): Set<TaskId> = aboveAll.getOrPut(task) {
+            val out = LinkedHashSet<TaskId>()
+            val open = ArrayDeque(above(task).toList())
+            while (open.isNotEmpty()) open.removeLast().let { if (out.add(it)) open.addAll(above(it)) }
+            out
+        }
+
+        /** [task] and what is under it, by either. */
+        fun subtree(task: TaskId): Set<TaskId> {
+            val out = LinkedHashSet<TaskId>()
+            val open = ArrayDeque(listOf(task))
+            while (open.isNotEmpty()) open.removeLast().let { if (out.add(it)) open.addAll(kids[it].orEmpty()) }
+            return out
+        }
+
+        private val homes = HashMap<TaskId, List<TaskId>>()
+
+        /** What [task] is right under in the DAG: of its categories, those above no other of them. One in the tree is wherever the tree has it. */
+        fun homesOf(task: TaskId): List<TaskId> = homes.getOrPut(task) {
+            if (!byCategories(task)) inTree[task].orEmpty().toList()
+            else categories.getValue(task).let { of -> of.filter { c -> of.none { it != c && c in aboveAll(it) && it !in aboveAll(c) } } }
+        }
+
+        /** Whether [task] is right under several at once: it needs all of its categories, where one in the tree needs one of its parents. */
+        fun needsSeveral(task: TaskId): Boolean = byCategories(task) && homesOf(task).size > 1
+
+        /** The tasks right under [task] in the DAG, those that need others beside it aside. */
+        fun directOf(task: TaskId): List<TaskId> = direct.getOrPut(task) { kids[task].orEmpty().filter { !needsSeveral(it) && task in homesOf(it) } }
+
+        private val direct = HashMap<TaskId, List<TaskId>>()
+
+        /** Where the groups of a parent that has several stand ([TaskDag]). Read once the priorities can be. */
+        val placement: TaskDag.Placement by lazy {
+            TaskDag.of(state, this) { hosts -> SchedulerDomain.nominalPriorities(state, this, hosts) }
+        }
+
+        /** What [members], under [parent], and what is under them must hold: the priorities pinned relative to [parent] or to what is above it. */
+        fun neededBy(members: List<TaskId>, parent: TaskId, absolute: (TaskId) -> Double): Double {
+            if (pins.isEmpty()) return 0.0
+            val from = aboveAll(parent) + parent
+            fun need(t: TaskId, below: Set<TaskId>): Double {
+                if (t in below) return 0.0
+                if (byCategories(t)) pinOf(t)?.let { if (it.relativeTo in from) return it.share * absolute(it.relativeTo) }
+                return directOf(t).groupBy { group[it] }.values.maxOfOrNull { of -> of.sumOf { need(it, below + t) } } ?: 0.0
+            }
+            return members.sumOf { need(it, emptySet()) }
+        }
+
+        /** How long all of [tasks] are there together, by where the DAG has them; null where none of its paths goes through them all. */
+        fun meeting(tasks: List<TaskId>, hosts: Map<TaskDag.Group, List<TaskId>>, absolute: (TaskId) -> Double): Double? {
+            fun within(t: TaskId, of: TaskId, below: Set<TaskId>): Double {
+                if (t == of || of in aboveAll(t)) return 1.0
+                if (t in below) return 0.0
+                val home = homesOf(t).firstOrNull() ?: return 0.0
+                val on = hosts[TaskDag.Group(home, group[t])] ?: return within(home, of, below + t)
+                val whole = on.sumOf(absolute)
+                return if (whole <= 0.0) 0.0 else on.sumOf { absolute(it) * within(it, of, below + t) } / whole
+            }
+            return tasks.mapNotNull { t -> tasks.filter { it != t }.fold(absolute(t)) { q, of -> q * within(t, of, emptySet()) }.takeIf { it > 0.0 } }.maxOrNull()
+        }
+
+        /** The time the children of [parent] in [list] are given: all of its own, or that of what they stand under. */
+        fun roomOf(parent: TaskId, list: String?, hosts: Map<TaskDag.Group, List<TaskId>>, absolute: (TaskId) -> Double): Double =
+            if (hosts.isEmpty()) absolute(parent) else hosts[TaskDag.Group(parent, list)]?.sumOf(absolute) ?: absolute(parent)
+
+        /** The children of [parent] that share its time with those of the sub-list [list] (null: of none). */
+        fun groupOf(parent: TaskId, list: String?): List<TaskId> = kids[parent].orEmpty().filter { group[it] == list && parent in homesOf(it) }
+
+        /**
+         * What each unpinned child of [parent] in [list] is given beside what is pinned under it ([neededBy]): *"all the direct children
+         * of P share the priority of P, minus what must be taken from descendants of P with pinned priorities"*. [room]: [roomOf] them.
+         */
+        fun freeShare(parent: TaskId, list: String?, room: Double, absolute: (TaskId) -> Double): Double {
+            val (pinned, free) = groupOf(parent, list).partition { byCategories(it) && pinOf(it) != null }
+            if (free.isEmpty() || room <= 0.0) return 0.0
+            return (room - pinned.sumOf(absolute) - neededBy(free, parent, absolute)).coerceAtLeast(0.0) / free.size
         }
     }
 
@@ -231,16 +302,24 @@ object TaskLanes {
     }
 
     /** The priority of a task its categories alone give one ([Under.byCategories]): the one stated, else its part of what its siblings leave of each of its categories. */
-    internal fun priorityByCategories(under: Under, task: TaskId, absolute: (TaskId) -> Double): Double {
+    internal fun priorityByCategories(under: Under, task: TaskId, hosts: Map<TaskDag.Group, List<TaskId>>, absolute: (TaskId) -> Double): Double {
         under.pinOf(task)?.let { return it.share * absolute(it.relativeTo) }
-        return under.categories[task].orEmpty().sumOf { absolute(it) * under.freeShare(it, under.group[task], absolute) }.coerceAtMost(1.0)
+        val list = under.group[task]
+        val homes = under.homesOf(task)
+        homes.singleOrNull()?.let { p ->
+            return under.freeShare(p, list, under.roomOf(p, list, hosts, absolute), absolute) + under.neededBy(listOf(task), p, absolute)
+        }
+        // Of several: there where they all are — as often as chance has it where no path of the DAG goes through them all.
+        val there = under.meeting(homes, hosts, absolute) ?: homes.fold(1.0) { q, p -> q * absolute(p) }
+        return there * homes.minOf { p -> absolute(p).let { if (it <= 0.0) 0.0 else under.freeShare(p, list, it, absolute) / it } }
     }
 
-    /** What the children of [parent] in the tree and in [list] share of its time, beside those its categories give it. */
-    internal fun partInTree(under: Under, parent: TaskId, list: String?, absolute: (TaskId) -> Double): Double {
+    /** What the children of [parent] in the tree and in [list] share, beside those its categories give it. */
+    internal fun partInTree(under: Under, parent: TaskId, list: String?, hosts: Map<TaskDag.Group, List<TaskId>>, absolute: (TaskId) -> Double): Double {
+        val room = under.roomOf(parent, list, hosts, absolute)
         val members = under.groupOf(parent, list)
-        if (members.none(under::byCategories)) return 1.0
-        return under.freeShare(parent, list, absolute) * members.count { !under.byCategories(it) }
+        if (under.pins.isEmpty() && members.none(under::byCategories)) return room
+        return under.freeShare(parent, list, room, absolute) * members.count { !under.byCategories(it) }
     }
 
     // ----- The lanes ----------------------------------------------------------------------------------
@@ -289,8 +368,7 @@ object TaskLanes {
         val weights = SchedulerDomain.absoluteTaskPriorities(state, withEvolutions = false)
         fun priority(t: TaskId) = if (t == root) 1.0 else weights[t] ?: 0.0
         fun filled(parent: TaskId, list: String?): Boolean {
-            val members = under.groupOf(parent, list)
-            return members.any { !(under.byCategories(it) && under.pinOf(it) != null) } || members.sumOf(::priority) >= priority(parent) * (1.0 - EPS)
+            return under.groupOf(parent, list).sumOf(::priority) >= priority(parent) * (1.0 - EPS)
         }
         val groupings = under.kids.keys.filterTo(HashSet()) { p ->
             p != root && SchedulerDomain.isLeafInTree(state, p) &&

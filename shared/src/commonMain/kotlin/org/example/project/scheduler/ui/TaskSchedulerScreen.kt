@@ -716,6 +716,9 @@ internal fun CellListSection(
                             val targets = SchedulerDomain.contextMenuCopyTargets(currentState, currentState.selection, cellId)
                             org.example.project.scheduler.domain.ElementCategories.oneAtATime(currentState, targets)?.let { put -> { onIntent(put) } }
                         }),
+                        dagRound = if (!isRootRow) null else ({
+                            if (org.example.project.scheduler.domain.TaskDag.canGoOn(currentState)) ({ onIntent(SchedulerIntent.AnotherDagRound) }) else null
+                        }),
                         // Delete's own intent where the row is one of the selected ones, else this row alone: its right-click selected nothing.
                         onDelete = if (isRootRow) null else ({
                             val inSelection = SchedulerDomain.isInActiveSelection(currentState.selection, cellId)
@@ -3619,6 +3622,11 @@ internal fun taskCellMenuActions(cellMenu: TaskCellMenuActions): List<org.exampl
         // ... and the same, emptying the added elements first: they become what this adds (user rule 2026-10-01).
         cellMenu.onAddReplacing?.let { add(org.example.project.ui.MenuAction(ADD_REPLACING_LABEL, onClick = it)) }
         addAll(cellMenu.extra)
+        // User 2026-12-29: greyed where every DAG was read already: another round would find the same.
+        cellMenu.dagRound?.let { of ->
+            val go = of()
+            add(org.example.project.ui.MenuAction(org.example.project.scheduler.domain.ContextDomain.DAG_ROUND_ENTRY, enabled = go != null) { go?.invoke() })
+        }
         // User 2026-11-28: what a new user right-clicks a task for first, each naming the key that does it in the tree.
         cellMenu.onRename?.let { add(org.example.project.ui.MenuAction(RENAME_LABEL, onClick = it)) }
         cellMenu.onAddSubTask?.let { add(org.example.project.ui.MenuAction(ADD_SUB_TASK_LABEL, onClick = it)) }
@@ -3741,6 +3749,8 @@ internal class TaskCellMenuActions(
      * menu opens ([org.example.project.scheduler.domain.ElementCategories.oneAtATime]); null, greyed, where nothing is to do.
      */
     val oneAtATime: (() -> (() -> Unit)?)? = null,
+    /** User 2026-12-29: one more round of the minimum-node DAG's search ([org.example.project.scheduler.domain.TaskDag]), on the root row; null, greyed, where it could find nothing else. */
+    val dagRound: (() -> (() -> Unit)?)? = null,
     /** User 2026-11-28 **"remove from this list (del)"** (was "delete", user rule 2026-12-01): what Delete does to the selection ([SchedulerIntent.EmptySelectedCells]) — the rows go, their tasks stay. */
     val onDelete: (() -> Unit)? = null,
 )

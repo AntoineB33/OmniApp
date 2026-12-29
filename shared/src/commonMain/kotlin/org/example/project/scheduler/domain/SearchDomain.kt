@@ -11325,6 +11325,10 @@ object SearchDomain {
         // (a category is not in itself, were two put in each other)
         val carried = elements.associate { row -> keyOf(row).let { it to categoriesOf(it) - it } }
         val asCategory = carried.values.flatMapTo(LinkedHashSet()) { it }
+        // What the DAG of the tasks has under others, all listed here ([TaskDag]): a row that holds those too.
+        val subLists = ElementCategories.inCategoryTree(state)
+        val stands = TaskDag.hostKeys(state, subLists).filterValues { of -> of.all(carried::containsKey) }
+        stands.filterKeys { it in carried || it in asCategory }.values.flatten().forEach { asCategory += it }
         val titles = categoryTitlesOf(state, asCategory + state.categories.map { ElementTree.categoryKey(it.id) })
         val used = carried.filterKeys { it !in titles }.values.flatMapTo(HashSet()) { it }
         // Listed categories: the ones no other element is in are elements, the deepest saying which of the others are nodes.
@@ -11332,9 +11336,9 @@ object SearchDomain {
             .filterTo(HashSet()) { key -> (key !in used).also { if (it) used += carried.getValue(key) } }
         val byKey = elements.associateBy(::keyOf)
         elements = elements.filter { row -> keyOf(row).let { it !in titles || (it in alone && it !in used) } }
-        val subLists = ElementCategories.inCategoryTree(state)
         val laid = elements.mapTo(LinkedHashSet(), ::keyOf)
-        fun laidOut() = CategoryLayout.of(byKey.keys.filter { it in laid }, categoriesOf, subLists, titles, order, CategoryDag.workFor(state.planQ()))
+        val hostsOf = { key: String -> stands[key].orEmpty() }
+        fun laidOut() = CategoryLayout.of(byKey.keys.filter { it in laid }, categoriesOf, subLists, titles, order, CategoryDag.workFor(state.planQ()), hostsOf)
         var layout = laidOut()
         // A listed category that is no node (what is in it stands with its sub-list, under what they share) is an element, the
         // deepest first: another may be a node once those are laid.

@@ -12,8 +12,8 @@ data class CategorySubListMember(val element: String, val list: String)
  * associations"*). The one funnel that reads and writes them.
  *
  * - A [org.example.project.scheduler.model.Category] an element carries stays where it was ([ElementTree.parentIntents]).
- *   Any other element as a category — the task A of the task F — is a row of [SchedulerState.elementCategories]: neither
- *   its parent nor its child, so the task tree does not move.
+ *   Any other element as a category — the task A of the task F — is a row of [SchedulerState.elementCategories], and the task tree
+ *   does not move. The task a task is under in the tree is one too, read off the tree and stored nowhere else ([treeCategories]).
  * - A sub-list is the elements whose rows name it ([SchedulerState.categorySubLists]): *"An element in a "category sub-list"
  *   appear with all the other elements of this set as siblings, and only them, for the category DAG."* ([CategoryLayout]).
  *
@@ -23,8 +23,35 @@ object ElementCategories {
     /** The direct categories of [key]: those it carries, then the other elements that are one of it. */
     fun of(state: SchedulerState, key: String): List<String> {
         val held = state.categories.mapTo(HashSet()) { ElementTree.categoryKey(it.id) }
-        return (ElementTree.parentsOf(state, key).filter { it in held } + state.elementCategories.filter { it.child == key }.map { it.parent }).distinct()
+        return (ElementTree.parentsOf(state, key).filter { it in held } + treeCategories(state, key) + state.elementCategories.filter { it.child == key }.map { it.parent }).distinct()
     }
+
+    /**
+     * User 2026-12-29: a task's parent in the task tree is its category. None for a task under several: it needs one of its parents,
+     * and would need all of its categories; which of them are, the user says.
+     */
+    fun treeCategories(state: SchedulerState, key: String): List<String> {
+        val task = TaskId(key.substringAfter('/', "")).takeIf { SearchDomain.taskKey(it) == key } ?: return emptyList()
+        return treeCategoryOf(placesOf(state, state.cells.values.filter { it.taskId == task })[task].orEmpty(), task)
+    }
+
+    /** The parents of the tasks of [cells] in the tree, but for a row that holds none of its task's time ([TaskLanes.isTimelessRow]). */
+    private fun placesOf(state: SchedulerState, cells: Collection<org.example.project.scheduler.model.Cell>): Map<TaskId, Set<TaskId>> {
+        val out = HashMap<TaskId, MutableSet<TaskId>>()
+        for (cell in cells) {
+            val task = cell.taskId?.takeUnless(SchedulerDomain::isRootTask) ?: continue
+            if (!SchedulerDomain.isPopulatedCell(state, cell.id) || TaskLanes.isTimelessRow(state, cell)) continue
+            out.getOrPut(task, ::LinkedHashSet) += SchedulerDomain.parentTaskIdOfList(state, cell.parentListId) ?: continue
+        }
+        return out
+    }
+
+    /** [treeCategories] of every task at once. */
+    internal fun allTreeCategories(state: SchedulerState): Map<TaskId, List<String>> =
+        placesOf(state, state.cells.values).mapValues { (task, parents) -> treeCategoryOf(parents, task) }
+
+    private fun treeCategoryOf(parents: Set<TaskId>, task: TaskId): List<String> =
+        parents.singleOrNull()?.takeIf { it != task }?.let { listOf(SearchDomain.taskKey(it)) }.orEmpty()
 
     /** [state] with [category], an element that is no category object, among the categories of [key] ([on]) or not. */
     fun with(state: SchedulerState, key: String, category: String, on: Boolean): SchedulerState {
@@ -75,11 +102,12 @@ object ElementCategories {
         return state.categorySubLists.filter { it.list == list && it.element != key }.map { it.element }
     }
 
-    /** Those of [members] that keep the sub-list of [anchors] from being [members]: they are in another (*"An element can't appear in several"*). */
+    /** Those of [members] that keep the sub-list of [anchors] from being [members]: they are in another (*"An element can't appear in several"*).
+     *  The one its siblings of the task tree make of themselves ([SiblingsAsSubLists]) is left for one the user makes. */
     fun refused(state: SchedulerState, anchors: Collection<String>, members: Collection<String>): List<String> {
         val index = subListIndex(state)
         val own = anchors.firstNotNullOfOrNull { index[it] }
-        return (anchors + members).distinct().filter { key -> index[key].let { it != null && it != own } }
+        return (anchors + members).distinct().filter { key -> index[key].let { it != null && it != own && !it.startsWith(SiblingsAsSubLists.PREFIX) } }
     }
 
     /** [state] with the sub-list [anchors] are in — a new one where they are in none — made of [members]; as it was where one is [refused]. */
@@ -88,11 +116,13 @@ object ElementCategories {
         if (refused(state, anchors, wanted).isNotEmpty()) return state
         val index = subListIndex(state)
         val own = anchors.firstNotNullOfOrNull { index[it] }
-        val others = state.categorySubLists.filterNot { it.list == own }
+        val others = state.categorySubLists.filterNot { it.list == own || it.element in wanted }
+        // (what the siblings made of themselves becomes the user's own once they say what is in it)
+        val kept = own?.takeUnless { it.startsWith(SiblingsAsSubLists.PREFIX) }
         // One element alone has no sibling to be put with.
         if (wanted.size < 2) return if (own == null) state else state.copy(categorySubLists = others)
         val taken = others.mapTo(HashSet()) { it.list }
-        val id = own ?: wanted.min().let { first -> generateSequence(1) { it + 1 }.map { if (it == 1) first else "$first#$it" }.first { it !in taken } }
+        val id = kept ?: wanted.min().let { first -> generateSequence(1) { it + 1 }.map { if (it == 1) first else "$first#$it" }.first { it !in taken } }
         val next = others + wanted.map { CategorySubListMember(it, id) }
         return if (next.toSet() == state.categorySubLists.toSet()) state else state.copy(categorySubLists = next)
     }

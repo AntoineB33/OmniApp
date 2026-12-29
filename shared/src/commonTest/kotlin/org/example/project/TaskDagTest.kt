@@ -1,0 +1,246 @@
+package org.example.project
+
+import kotlin.math.abs
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import org.example.project.scheduler.domain.CategorySubListMember
+import org.example.project.scheduler.domain.ElementCategories
+import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.domain.SearchDomain
+import org.example.project.scheduler.domain.SiblingsAsSubLists
+import org.example.project.scheduler.domain.TaskDag
+import org.example.project.scheduler.domain.TaskLanes
+import org.example.project.scheduler.domain.TreeConstraints
+import org.example.project.scheduler.model.CellId
+import org.example.project.scheduler.model.TaskId
+import org.example.project.scheduler.persistence.SchedulerStateCodec
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
+import org.example.project.scheduler.state.SchedulerState
+
+/** `docs/general/DAG.md` (user 2026-12-29): the minimum-node DAG gives the tasks their priorities. */
+class TaskDagTest {
+    private fun SchedulerState.then(vararg intents: SchedulerIntent) = intents.fold(this) { s, i -> SchedulerReducer.reduce(s, i) }
+    private fun SchedulerState.id(title: String): TaskId = tasks.values.first { it.title == title }.id
+    private fun SchedulerState.key(title: String) = SearchDomain.taskKey(id(title))
+    private fun SchedulerState.categories(title: String, vararg of: String) = then(SchedulerIntent.SetElementCategories(key(title), of.map { key(it) }))
+    private fun SchedulerState.subList(vararg of: String) = then(SchedulerIntent.SetCategorySubList(listOf(key(of.first())), of.map { key(it) }))
+    private fun SchedulerState.pin(title: String, share: Double) = then(SchedulerIntent.SetRelativePriority(id(title), id("main"), share))
+    private fun SchedulerState.under(parent: String, vararg kids: String) = kids.fold(this) { s, k -> s.then(SchedulerIntent.AddTaskPath(s.id(k), s.id(parent))) }
+    private fun SchedulerState.of(title: String) = SchedulerDomain.absoluteTaskPriorities(this)[id(title)] ?: 0.0
+    private fun SchedulerState.hosts(): Map<Set<String>, Set<String>> {
+        val under = assertNotNull(TaskLanes.underOf(this))
+        fun name(t: TaskId) = tasks.getValue(t).title
+        return under.placement.hosts.entries.associate { (g, on) -> under.directOf(g.parent).filter { under.group[it] == g.list }.map(::name).toSet() to on.map(::name).toSet() }
+    }
+
+    private fun created(vararg titles: String): SchedulerState {
+        val s = SchedulerState.empty().then(*(listOf("main") + titles).map { SchedulerIntent.CreateTask(it) }.toTypedArray())
+        return s.then(SchedulerIntent.SetPriorityWeight(s.cells.values.first { it.taskId == s.id("main") }.id, 0, 1.0))
+    }
+
+    private fun example() = listOf("A", "B", "C", "D", "E").fold(created("A", "B", "C", "D", "E", "F")) { s, t -> s.categories(t, "main") }
+        .pin("A", 0.4).pin("B", 0.3).pin("C", 0.3).pin("D", 0.5).pin("F", 0.1).categories("F", "A", "D").subList("A", "B", "C").subList("E", "D")
+
+    @Test
+    fun the_example() {
+        val s = example()
+        assertEquals(mapOf(setOf("D", "E") to setOf("A", "B")), s.hosts())
+        for ((t, share) in listOf("A" to 0.4, "B" to 0.3, "C" to 0.3, "D" to 0.5, "E" to 0.2, "F" to 0.1)) assertEquals(share, s.of(t), 1e-9, t)
+        // F with no priority of its own: what D has under A.
+        val free = s.then(SchedulerIntent.ClearCategoryPriority(s.id("F"), s.id("main")))
+        assertEquals(0.5 * 0.4 / 0.7, free.of("F"), 1e-9)
+        // D and E may still be there during C.
+        for (t in listOf("D", "E")) assertTrue(!TreeConstraints.apart(s, s.id(t), s.id("C")))
+    }
+
+    @Test
+    fun the_category_tree_shows_it() {
+        val s = example()
+        val tree = SearchDomain.categoryTreeOf(s, SearchDomain.resolve(s, listOf("main", "A", "B", "C", "D", "E", "F").map { s.key(it) }))
+        fun lines(row: SearchDomain.Result, depth: Int): List<String> =
+            listOf("  ".repeat(depth) + row.name) + tree.rowsOf[SearchDomain.nodeKeyOf(row)].orEmpty().flatMap { lines(it, depth + 1) }
+        assertEquals(
+            listOf("Task trees", "  main", "    A", "      D", "        F", "      E", "    B", "      D", "      E", "    C"),
+            tree.roots.flatMap { lines(it, 0) },
+        )
+    }
+
+    /** Where a pinned task is under one that is not, that one has what it takes of their parent. */
+    @Test
+    fun what_is_pinned_below_is_taken_first() {
+        val s = listOf("X", "Y").fold(created("X", "Y", "Z")) { s, t -> s.categories(t, "main") }.categories("Z", "X").pin("Z", 0.6).subList("X", "Y")
+        assertEquals(0.8, s.of("X"), 1e-9)
+        assertEquals(0.2, s.of("Y"), 1e-9)
+        assertEquals(0.6, s.of("Z"), 1e-9)
+    }
+
+    /** Two groups, by reading every set of hosts of either: the fewest rows, then the highest priorities, the lowest first. */
+    @Test
+    fun against_every_dag_of_two_groups() {
+        val r = Random(5)
+        var several = 0
+        repeat(120) { round ->
+            val (n, m) = r.nextInt(2, 5) to r.nextInt(2, 4)
+            val (first, second) = (0 until n).map { "a$it" } to (0 until m).map { "b$it" }
+            var s = (first + second).fold(created(*(first + second).toTypedArray())) { s, t -> s.categories(t, "main") }
+            for (g in listOf(first, second)) {
+                var left = 10
+                for (t in g) if (r.nextInt(3) > 0 && left > 1) { val p = r.nextInt(1, left); left -= p; s = s.pin(t, p / 10.0) }
+            }
+            s = s.subList(*first.toTypedArray()).subList(*second.toTypedArray())
+            val pins = s.categoryPriorities.associate { s.tasks.getValue(it.task).title to it.share }
+            fun shared(g: List<String>, room: Double): Map<String, Double>? {
+                val need = g.sumOf { pins[it] ?: 0.0 }
+                val free = g.filter { it !in pins }
+                if (if (free.isEmpty()) need > room + 1e-9 else need >= room - 1e-9) return null
+                return g.associateWith { pins[it] ?: ((room - need) / free.size) }
+            }
+            class Dag(val rows: Int, val low: List<Double>)
+            val all = listOf(first to second, second to first).flatMap { (top, low) ->
+                val of = shared(top, 1.0) ?: return@flatMap emptyList()
+                (1 until (1 shl top.size)).mapNotNull { mask ->
+                    val hosts = top.filterIndexed { i, _ -> mask shr i and 1 == 1 }
+                    shared(low, hosts.sumOf(of::getValue))?.let { Dag(top.size + low.size * hosts.size, (of.values + it.values).sorted()) }
+                }
+            }
+            if (all.isEmpty()) return@repeat assertEquals(emptyMap(), s.hosts(), "round $round")
+            val rows = all.minOf { it.rows }
+            val best = all.filter { it.rows == rows }.map { it.low }.reduce { a, b -> a.zip(b).firstOrNull { (x, y) -> abs(x - y) > 1e-9 }.let { if (it == null || it.first > it.second) a else b } }
+            val found = (first + second).map { s.of(it) }.sorted()
+            val on = s.hosts().entries.single()
+            assertEquals(rows, n + m - on.key.size + on.key.size * on.value.size, "round $round: ${s.hosts()} $pins")
+            for ((a, b) in found.zip(best)) assertEquals(b, a, 1e-9, "round $round: $found, not $best ($pins)")
+            if (on.value.size > 1) several++
+        }
+        assertTrue(several > 5, "$several rounds under several hosts")
+    }
+
+    /** Whatever the account: the same DAG each time, no parent given more than it has, and the light search kept to its steps. */
+    @Test
+    fun whatever_the_account() {
+        val names = ('A'..'L').map { it.toString() }
+        repeat(40) { seed ->
+            val r = Random(seed)
+            var s = created(*names.toTypedArray())
+            for ((i, t) in names.withIndex()) s = s.categories(t, *(names.take(i).filter { r.nextInt(5) == 0 }.take(2).ifEmpty { listOf("main") }).toTypedArray())
+            names.shuffled(r).chunked(3).take(3).forEach { s = s.subList(*it.toTypedArray()) }
+            for (t in names) if (r.nextInt(5) == 0) s = s.pin(t, r.nextInt(1, 4) / 10.0)
+            val p = SchedulerDomain.absoluteTaskPriorities(s)
+            assertTrue(p.values.all { it.isFinite() && it >= 0.0 && it <= 1.0 + 1e-9 }, "seed $seed: $p")
+            val under = assertNotNull(TaskLanes.underOf(s))
+            for ((g, on) in under.placement.hosts) {
+                val given = under.directOf(g.parent).filter { under.group[it] == g.list }.sumOf { p[it] ?: 0.0 }
+                assertTrue(on.isNotEmpty() && given <= on.sumOf { p.getValue(it) } + 1e-6, "seed $seed: $g on $on given $given")
+                assertTrue(on.none { it in under.groupOf(g.parent, g.list) }, "seed $seed: $g on $on")
+            }
+            val again = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(s)))
+            assertEquals(under.placement.hosts, TaskLanes.underOf(again)!!.placement.hosts, "seed $seed")
+        }
+    }
+
+    @Test
+    fun one_more_round_is_asked_only_where_it_can_find_another() {
+        val s = example()
+        assertTrue(!TaskDag.canGoOn(s))
+        assertEquals(s, s.then(SchedulerIntent.AnotherDagRound))
+        // Eight pairs, on a slow device's few steps.
+        val names = (0 until 16).map { "t$it" }
+        var many = names.fold(created(*names.toTypedArray())) { a, t -> a.categories(t, "main") }
+        names.chunked(2).forEach { many = many.subList(*it.toTypedArray()) }
+        many = many.copy(planResources = 0.0001)
+        assertTrue(TaskDag.canGoOn(many))
+        val next = many.then(SchedulerIntent.AnotherDagRound)
+        assertEquals(1, TaskDag.roundOf(next))
+        assertEquals(0, TaskDag.roundOf(next.then(SchedulerIntent.Undo)))
+        assertEquals(1, TaskDag.roundOf(assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(next)))))
+        assertEquals(ElementCategories.inCategoryTree(many), ElementCategories.inCategoryTree(next) - TaskDag.ROUND)
+        fun lowest(s: SchedulerState) = names.minOf { s.of(it) }
+        assertTrue(lowest(next) >= lowest(many) - 1e-9)
+    }
+
+    // ----- A task that arrives in the tree -----
+
+    private fun SchedulerState.subListOf(title: String) = ElementCategories.subListIndex(this)[key(title)]
+    private fun SchedulerState.cell(title: String, parent: String): CellId =
+        cells.values.first { it.taskId == id(title) && SchedulerDomain.parentTaskIdOfList(this, it.parentListId) == id(parent) }.id
+
+    @Test
+    fun a_task_that_arrives_beside_others_joins_their_sub_list() {
+        val s = created("A", "B", "P", "Q", "X", "Y").under("main", "P", "Q").under("P", "A", "B").under("Q", "X")
+        assertTrue(s.subListOf("A") != null && s.subListOf("A") == s.subListOf("B"))
+        assertTrue(s.subListOf("X") != null && s.subListOf("X") != s.subListOf("A"), "alone, one of its own")
+        assertEquals(0.25, s.of("A"), 1e-9)
+        assertTrue(TreeConstraints.apart(s, s.id("A"), s.id("B")))
+        // It moves with the task, and back.
+        val moved = s.copy(selection = s.cell("B", "P").let { org.example.project.scheduler.state.SchedulerSelection(main = it, selected = setOf(it)) }).then(SchedulerIntent.MoveSelectedCells(s.cell("X", "Q"), insertBefore = false))
+        assertEquals(moved.subListOf("X"), moved.subListOf("B"))
+        val undone = moved.then(SchedulerIntent.Undo)
+        assertEquals(s.subListOf("A"), undone.subListOf("B"))
+        assertEquals(moved.subListOf("X"), undone.then(SchedulerIntent.Redo).subListOf("B"))
+        // One the user took out leaves the next one out too, and one in a sub-list of theirs stays in it.
+        val out = s.then(SchedulerIntent.SetCategorySubList(listOf(s.key("A")), listOf(s.key("A")))).under("P", "Y")
+        assertEquals(null, out.subListOf("Y"))
+        val theirs = s.subList("A", "X").under("Q", "Y")
+        assertEquals(s.key("A"), theirs.subListOf("A"))
+        assertEquals(theirs.subListOf("X"), theirs.subListOf("Y"))
+    }
+
+    @Test
+    fun a_task_added_under_a_second_parent_is_with_the_siblings_of_both() {
+        val s = created("A", "B", "P", "Q", "X").under("main", "P", "Q").under("P", "A", "B").under("Q", "X").under("Q", "A")
+        assertEquals(1, listOf("A", "B", "X").map { s.subListOf(it) }.distinct().size)
+    }
+
+    @Test
+    fun the_parent_is_a_category() {
+        val s = created("P", "Q", "A", "K").under("main", "P", "Q").under("P", "A").categories("K", "A")
+        assertEquals(listOf(s.key("P")), ElementCategories.of(s, s.key("A")))
+        val out = s.then(SchedulerIntent.SetElementCategories(s.key("A"), emptyList()))
+        assertEquals(emptyList(), ElementCategories.of(out, s.key("A")))
+        assertTrue(out.cells.values.none { it.taskId == s.id("A") && it.parentListId != s.rootListId })
+        assertEquals(listOf(s.key("P")), ElementCategories.of(out.then(SchedulerIntent.Undo), s.key("A")))
+        // Under several, it needs one of them: none is its category until the user says so.
+        val two = s.under("Q", "A")
+        assertEquals(emptyList(), ElementCategories.of(two, s.key("A")))
+        // Nothing of it is stored.
+        assertEquals(s.elementCategories.size, 1)
+    }
+
+    /** What the siblings make of themselves is read off the tree: a new task writes nothing of it, and what the user took out stays out. */
+    @Test
+    fun only_what_the_user_says_is_stored() {
+        val s = created("A", "B", "P", "Q", "X", "Y").under("main", "P", "Q").under("P", "A", "B").under("Q", "X").under("Q", "A")
+        assertEquals(emptyList(), SiblingsAsSubLists.stored(s))
+        fun back(of: SchedulerState) = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(of)))
+        assertEquals(s.categorySubLists.toSet(), back(s).categorySubLists.toSet())
+        val out = s.then(SchedulerIntent.SetCategorySubList(listOf(s.key("P")), listOf(s.key("P")))).under("main", "Y")
+        assertTrue(SiblingsAsSubLists.stored(out).isNotEmpty())
+        assertEquals(out.categorySubLists.toSet(), back(out).categorySubLists.toSet())
+        assertEquals(null, back(out).subListOf("Y"))
+        val theirs = s.subList("P", "Q")
+        assertEquals(theirs.categorySubLists.toSet(), back(theirs).categorySubLists.toSet())
+        // Of tasks that have a parent as a category alone, nothing is said: they are in none.
+        val loose = created("K", "L", "M")
+        assertEquals(1, listOf("main", "K", "L", "M").map { loose.subListOf(it) }.distinct().size, "no one's children are kept apart from the trees")
+        val put = loose.categories("K", "main").categories("L", "main")
+        assertEquals(listOf(null, null), listOf("K", "L").map { put.subListOf(it) })
+        assertEquals(emptyList(), SiblingsAsSubLists.stored(put))
+        assertEquals(put.subListOf("M"), put.categories("K").subListOf("K"))
+    }
+
+    /** An account of one group under each parent, as every account written before is: the priorities it had. */
+    @Test
+    fun an_account_of_single_groups_is_not_touched() {
+        val s = created("P", "Q", "A", "B", "X").under("main", "P", "Q").under("P", "A", "B").under("Q", "X")
+        val plain = s.copy(categorySubLists = emptyList())
+        assertEquals(SchedulerDomain.absoluteTaskPriorities(plain), SchedulerDomain.absoluteTaskPriorities(s))
+        assertEquals(emptyMap(), s.hosts())
+        val converted = SiblingsAsSubLists.of(plain)
+        fun parts(of: SchedulerState) = of.categorySubLists.groupBy(CategorySubListMember::list) { it.element }.values.map { it.toSet() }.toSet()
+        assertEquals(parts(s), parts(converted))
+    }
+}

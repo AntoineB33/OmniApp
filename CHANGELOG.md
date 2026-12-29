@@ -8,11 +8,23 @@ Newest first within each section.
 
 ---
 
+### The minimum-node DAG gives the tasks their priorities — 2026-12-29
+
+User (`docs/general/DAG.md`): fewest nodes first, then the highest priorities, with the pinned ones possible (`TaskDag`, `TaskDagTest`).
+- **Where a parent has several groups of tasks**, one stands under it and the others under tasks of that one, sharing their time. They each
+  shared the whole of the parent's until then: the example's E goes from 0.5 to 0.2. A parent with one group is as it was.
+- **What is pinned under an unpinned task is taken from the parent first**, then the rest is shared.
+- **A task of several categories, unpinned, has a part of the time they are all there**; the parts of each were summed.
+- **A task that arrives beside tasks of a sub-list joins it**, and an only child has one of its own.
+- **A task's parent in the tree is one of its categories**, shown and removable there. Not for a task under several parents.
+- The category tree shows that DAG; "new calculation round of the category DAG" in the root row's menu.
+- No migration, no Supabase deploy. The client apps need a rebuild.
+
 ### Only a category sub-list keeps tasks apart — 2026-12-29
 
 - **Tasks under the same parent in no category sub-list can overlap** (user 2026-12-28); they were kept apart as one group. They are still
   planned one after another where their parts fit in their parent's time.
-- **The sibling tasks of an existing account are made category sub-lists, once, on load** (user), so its calendar does not change
+- **The sibling tasks of the tree are category sub-lists, read off it on load** (user), so its calendar does not change
   (`SiblingsAsSubListsTest`; the same plan and priorities on a copy of the release DB).
 - **"one at a time (category sub-list)"** in a task row's right-click menu, for the selected tasks or the row and those beside it.
 - No migration, no Supabase deploy. The client apps need a rebuild; one not rebuilt keeps every sibling apart as before.

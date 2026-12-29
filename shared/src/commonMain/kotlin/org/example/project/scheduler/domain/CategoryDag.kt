@@ -17,7 +17,8 @@ package org.example.project.scheduler.domain
  * own: for every S, all but one of those no smaller set holds — a vertex cover. Solved exactly while it costs less than
  * [WORK], the greedy choice from there on. Counted, not timed: the same data and `q` make the same DAG.
  *
- * Where several are as small, the category more files have is the higher one, then the first by title.
+ * Where several are as small, the category more files have is the higher one, then the one that is in fewer categories itself
+ * (`heightOf`: a task tree's root is above what is in it), then the first by title.
  *
  * **The user's own order** (`window_row.md` § *Tree navigation*: *"If the user wants another order, they can change it in the search
  * configuration"*): the categories they put in order come one under the other in it, whatever nodes that takes; the rest is as above.
@@ -36,11 +37,11 @@ object CategoryDag {
      * [files]: each file's categories, all of them; [titles]: a category's name. A file with no category is in no node. [first]: the
      * categories the user put in order, the highest first; [work]: [workFor].
      */
-    fun of(files: Map<String, Set<String>>, titles: Map<String, String>, first: List<String> = emptyList(), work: Int = WORK): List<Node> {
+    fun of(files: Map<String, Set<String>>, titles: Map<String, String>, first: List<String> = emptyList(), work: Int = WORK, heightOf: (String) -> Int = { 0 }): List<Node> {
         val count = HashMap<String, Int>()
         for (set in files.values) for (c in set) count[c] = (count[c] ?: 0) + 1
         // The highest first: every category is its place in this order from here on.
-        val order = count.keys.sortedWith(compareBy({ first.indexOf(it).let { i -> if (i < 0) first.size else i } }, { -count.getValue(it) }, { titles[it].orEmpty().lowercase() }, { it }))
+        val order = count.keys.sortedWith(compareBy({ first.indexOf(it).let { i -> if (i < 0) first.size else i } }, { -count.getValue(it) }, heightOf, { titles[it].orEmpty().lowercase() }, { it }))
         val place = order.withIndex().associate { it.value to it.index }
         val filesOf = LinkedHashMap<Set<Int>, MutableList<String>>()
         for ((file, set) in files) if (set.isNotEmpty()) filesOf.getOrPut(set.mapTo(HashSet(), place::getValue), ::ArrayList).add(file)

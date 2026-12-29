@@ -77,12 +77,12 @@ object ContextDomain {
         "every element's value", "on other elements",
         // User 2026-12-16: a value's default, this value made it, and back to it ([DefaultLevels]).
         "its default value", "make it its default value", "back to its default value",
-        "check only this", "open in Task relations", "open in Keyboard shortcuts", "show window", "create", "apply",
+        DAG_ROUND_ENTRY, "check only this", "open in Task relations", "open in Keyboard shortcuts", "show window", "create", "apply",
         "rename (enter)", "add a sub-task", ONE_AT_A_TIME_ENTRY, "remove from this list (del)", "edit task", "copy id (ctrl c)", "copy path", "deep copy", "collapse",
     )
 
     /** [ROW_MENU_ENTRIES] until 2026-12-29: [healedMenuEntries]. */
-    private val ROW_ENTRIES_BEFORE: List<String> get() = ROW_MENU_ENTRIES - ONE_AT_A_TIME_ENTRY
+    private val ROW_ENTRIES_BEFORE: List<String> get() = ROW_MENU_ENTRIES - setOf(ONE_AT_A_TIME_ENTRY, DAG_ROUND_ENTRY)
 
     /** The right-click menus that are a row's: they list [ROW_MENU_ENTRIES] by default. */
     val ROW_MENUS: Set<String> = setOf(
@@ -192,6 +192,9 @@ object ContextDomain {
 
     /** User 2026-12-28: a task row's entry that puts it in a category sub-list ([ElementCategories.oneAtATime]). */
     const val ONE_AT_A_TIME_ENTRY: String = "one at a time (category sub-list)"
+
+    /** User 2026-12-29: the root row's entry for *"a new calculation round"* of the minimum-node DAG ([TaskDag]). */
+    const val DAG_ROUND_ENTRY: String = "new calculation round of the category DAG"
 
     /** The head menu's entry writing the window's size as its context's ([withSize]). */
     const val USE_SIZE_ENTRY: String = "Use this size as the default here"

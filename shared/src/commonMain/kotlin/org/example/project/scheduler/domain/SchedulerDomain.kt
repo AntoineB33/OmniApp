@@ -951,7 +951,7 @@ object SchedulerDomain {
     private var cycleMemo: CycleMemo? = null
 
     /**
-     * docs/general/default behaviors.md (user 2026-12-20): the tasks that are **one of their own ascendants** — on a cycle
+     * docs/general/DAG.md (user 2026-12-20): the tasks that are **one of their own ascendants** — on a cycle
      * of the tree (allowed since docs/general/window_row.md: any element a child of any element), a task under itself
      * included. The strongly connected parts of the parent graph, read once per tree.
      */
@@ -1012,8 +1012,30 @@ object SchedulerDomain {
     fun absoluteTaskPriorities(state: SchedulerState, atMillis: Long? = null, withEvolutions: Boolean = true): Map<TaskId, Double> {
         // User rule 2026-11-16: a weight given as a formula of the instant is read at [atMillis] (null: now).
         val at by lazy { atMillis ?: org.example.project.scheduler.state.SchedulerReducer.clock.nowMillis() }
+        val under = TaskLanes.underOf(state)
+        val reader = priorityReader(state, under) { cellWeightAt(it, at) }
+        val absolute = reader.under(under?.placement?.hosts.orEmpty())
+        // The root task is left OUT of the answer. It is what every percentage is a share *of* — [absolute]
+        // returns 1.0 for it so the walk terminates — not a row that holds a share of its own, and it only
+        // reaches the cells' tasks at all because the PRD §2 root cell points at it. Returning it would put a
+        // second 1.0 beside the tasks that divide that 1.0 up, so anything summing this map (the category
+        // rules' solve, the tests that assert the leaves fill the tree) would count
+        // the whole tree twice.
+        val byWeights = (if (under == null) reader.tasks else reader.tasks + under.reached).asSequence().filterNot(::isRootTask).associateWith { absolute(it) }
+        // User rule 2026-11-19: the presence ratio target evolutions in force at [at] — the one place they are read.
+        return if (!withEvolutions || state.presenceEvolutions.isEmpty()) byWeights else PresenceEvolutions.adjust(state, byWeights, at)
+    }
+
+    /** What the DAG is chosen on ([TaskDag]): a weight given as a formula counts as the number beside it, since time passing changes no DAG. */
+    internal fun nominalPriorities(state: SchedulerState, under: TaskLanes.Under, hosts: Map<TaskDag.Group, List<TaskId>>): (TaskId) -> Double =
+        (under.nominal ?: priorityReader(state, under) { it.priorityWeights.getOrElse(0) { defaultWeightAt(0) } }.also { under.nominal = it }).under(hosts)
+
+    /** The priorities, by where the groups of tasks stand in the DAG. */
+    internal class PriorityReader(val tasks: Set<TaskId>, val under: (Map<TaskDag.Group, List<TaskId>>) -> (TaskId) -> Double)
+
+    private fun priorityReader(state: SchedulerState, under: TaskLanes.Under?, formulaWeight: (org.example.project.scheduler.model.Cell) -> Double): PriorityReader {
         fun weightOf(cell: org.example.project.scheduler.model.Cell, c: Int): Double =
-            if (c == 0 && cell.weightFormula.isNotBlank()) cellWeightAt(cell, at) else cell.priorityWeights.getOrElse(c) { defaultWeightAt(c) }
+            if (c == 0 && cell.weightFormula.isNotBlank()) formulaWeight(cell) else cell.priorityWeights.getOrElse(c) { defaultWeightAt(c) }
         val cellsByTask = HashMap<TaskId, MutableList<CellId>>()
         for (cell in state.cells.values) {
             val taskId = cell.taskId ?: continue
@@ -1023,7 +1045,6 @@ object SchedulerDomain {
 
         // Per-list cache of (column absolute weights, per-column populated sums).
         // (of each category sub-list in it apart: [TaskLanes.sameGroup])
-        val under = TaskLanes.underOf(state)
         fun groupOf(cell: org.example.project.scheduler.model.Cell): String? = under?.group?.get(cell.taskId)
         val listCache = HashMap<Pair<CellListId, String?>, Pair<List<Double>, List<Double>>>()
         fun listInfo(listId: CellListId, group: String?): Pair<List<Double>, List<Double>> =
@@ -1057,13 +1078,14 @@ object SchedulerDomain {
             return absW.indices.sumOf { c -> if (colSums[c] > 0.0) absW[c] else 0.0 }
         }
 
+        // `docs/general/DAG.md` (user 2026-12-20): *"If T is also one of its ascendants, its priority, if
+        // unpinned, is 0"* — and so is every share taken through it.
+        val none = tasksAmongTheirAscendants(state).filter { t -> state.relativePriorityPins.none { (key, cells) -> key.taskId == t && cells.isNotEmpty() } }
+
+        return PriorityReader(cellsByTask.keys) { hosts ->
         val memo = HashMap<TaskId, Double>()
         val visiting = HashSet<TaskId>()
-        // docs/general/default behaviors.md (user 2026-12-20): *"If T is also one of its ascendants, its priority, if
-        // unpinned, is 0"* — and so is every share taken through it.
-        for (t in tasksAmongTheirAscendants(state)) {
-            if (state.relativePriorityPins.none { (key, cells) -> key.taskId == t && cells.isNotEmpty() }) memo[t] = 0.0
-        }
+        for (t in none) memo[t] = 0.0
 
         fun absolute(taskId: TaskId): Double {
             if (taskId == WellKnownIds.ROOT_TASK) return 1.0
@@ -1072,29 +1094,22 @@ object SchedulerDomain {
             var sum = 0.0
             // `docs/general/DAG.md`: a task under no other gets its time from the tasks that are its categories.
             val byCategories = under?.byCategories(taskId) == true
-            if (byCategories) sum = TaskLanes.priorityByCategories(under!!, taskId, ::absolute)
+            if (byCategories) sum = TaskLanes.priorityByCategories(under!!, taskId, hosts, ::absolute)
             else for (cellId in cellsByTask[taskId].orEmpty()) {
                 val cell = state.cells[cellId] ?: continue
                 val totalWeight = listWeightSum(cell.parentListId, groupOf(cell))
                 if (totalWeight == 0.0) continue
                 val parent = parentTaskIdOfList(state, cell.parentListId) ?: continue
-                val part = if (under == null) 1.0 else TaskLanes.partInTree(under, parent, groupOf(cell), ::absolute)
-                sum += absolute(parent) * (cellWeight(cell) / totalWeight) * part
+                val room = if (under == null) absolute(parent) else TaskLanes.partInTree(under, parent, groupOf(cell), hosts, ::absolute)
+                sum += room * (cellWeight(cell) / totalWeight)
+                if (under != null && under.pins.isNotEmpty()) sum += under.neededBy(listOf(taskId), parent, ::absolute)
             }
             visiting.remove(taskId)
             memo[taskId] = sum
             return sum
         }
-
-        // The root task is left OUT of the answer. It is what every percentage is a share *of* — [absolute]
-        // returns 1.0 for it so the walk terminates — not a row that holds a share of its own, and it only
-        // reaches [cellsByTask] at all because the PRD §2 root cell points at it. Returning it would put a
-        // second 1.0 beside the tasks that divide that 1.0 up, so anything summing this map (the category
-        // rules' solve, the tests that assert the leaves fill the tree) would count
-        // the whole tree twice.
-        val byWeights = (if (under == null) cellsByTask.keys else cellsByTask.keys + under.reached).asSequence().filterNot(::isRootTask).associateWith { absolute(it) }
-        // User rule 2026-11-19: the presence ratio target evolutions in force at [at] — the one place they are read.
-        return if (!withEvolutions || state.presenceEvolutions.isEmpty()) byWeights else PresenceEvolutions.adjust(state, byWeights, at)
+        ::absolute
+        }
     }
 
     // ----- The tasks the tree holds ------------------------------------------------------------
@@ -7830,7 +7845,7 @@ object SchedulerDomain {
         // inside one is its own resilience to that kind ([Task.resilience]). A stretch nobody may run in is simply
         // not on the score's schedulable clock, which is what makes a break or a night suspend a run rather than
         // cut it (PRD §15/§17) without a rule of its own.
-        // **The constraints of the task tree** ([TreeConstraints], `docs/general/default behaviors.md`): only a leaf is
+        // **The constraints of the task tree** ([TreeConstraints], `docs/general/DAG.md`): only a leaf is
         // planned, so a block of a task that has sub-tasks is not one the plan goes around — it asks for one of them
         // there. Like any block the user placed, the night and its hour give way to it where it refuses them — and to the
         // removal of a period, where they or what they carry were taken away.
@@ -8769,7 +8784,7 @@ object SchedulerDomain {
         // "already in the sub-list": the same task can't appear twice in the cell's own list.
         if (taskId in siblingTaskIds(state, cellId)) return false
         // docs/general/window_row.md (user 2026-12-20): *"Any element can be associated with any element, as children,
-        // parents, or neither one of them"*, and `docs/general/default behaviors.md` gives a task that is one of its own
+        // parents, or neither one of them"*, and `docs/general/DAG.md` gives a task that is one of its own
         // ascendants a priority of 0. So PRD §1's Constraint 2 (no task among its own ancestors) is gone: a cycle is
         // allowed, and every walk of the tree is guarded against it (`TaskTreeCyclesTest`).
         return true

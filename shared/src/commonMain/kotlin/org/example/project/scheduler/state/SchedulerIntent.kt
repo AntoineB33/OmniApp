@@ -967,6 +967,9 @@ sealed interface SchedulerIntent {
     /** `docs/general/DAG.md`: the categories of [element] are exactly [keys], any elements ([org.example.project.scheduler.domain.ElementCategories]). */
     data class SetElementCategories(val element: String, val keys: List<String>) : SchedulerIntent
 
+    /** `docs/general/DAG.md`: *"The user can also launch a new calculation round"* of the minimum-node DAG ([org.example.project.scheduler.domain.TaskDag.oneMoreRound]). */
+    data object AnotherDagRound : SchedulerIntent
+
     /** `docs/general/DAG.md`: the category sub-list [anchors] are in (a new one, in none) is [members]; refused where one is in another. */
     data class SetCategorySubList(val anchors: List<String>, val members: List<String>) : SchedulerIntent
 

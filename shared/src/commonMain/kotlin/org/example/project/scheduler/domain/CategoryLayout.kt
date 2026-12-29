@@ -11,6 +11,7 @@ package org.example.project.scheduler.domain
  * - **A category that is in a sub-list has that place and no other**, so what it holds is under it there: an element of A and
  *   of D, each in a sub-list, is under A and under D (*"An element can appear several times in the category tree"*). What other
  *   categories it has are laid under those, by a DAG of their own.
+ * - **What the DAG of the tasks has under others** ([TaskDag]) stands under each of those, its hosts, and not right under its category.
  */
 object CategoryLayout {
     /** [parents], indices of nodes. [elements]: what stands in it, its nodes aside. [path]: its categories, the root's first. */
@@ -46,10 +47,12 @@ object CategoryLayout {
     fun of(
         elements: List<String>, categoriesOf: (String) -> Set<String>, subListOf: Map<String, String>,
         titles: Map<String, String>, order: List<String> = emptyList(), work: Int,
+        hostsOf: (String) -> List<String> = { emptyList() },
     ): Layout {
         val memo = HashMap<String, Set<String>>()
         fun carried(key: String): Set<String> = memo.getOrPut(key) { categoriesOf(key) - key }
         val fixed = elements.flatMapTo(LinkedHashSet()) { carried(it) }.filterTo(LinkedHashSet()) { it in subListOf }
+        (elements + fixed).forEach { fixed += hostsOf(it) }
         val placed = (elements + fixed).distinct()
         val groups = placed.filter { it in subListOf }.groupBy(subListOf::getValue)
 
@@ -69,7 +72,19 @@ object CategoryLayout {
         fun lowest(set: Set<String>): Set<String> = set.filterTo(LinkedHashSet()) { it in fixed }.let { own ->
             own.filterTo(LinkedHashSet()) { c -> own.none { o -> o != c && c in carried(o) && (o !in carried(c) || o < c) } }
         }
-        val under = items.groupBy { lowest(it.set) }
+        val (hosted, placedByCategories) = items.partition { hostsOf(it.members?.first() ?: it.key).isNotEmpty() }
+        // One of several of these, one standing under another: it is there where they all are, and only there.
+        val met = ArrayList<Triple<Item, String, List<String>>>()
+        val under = placedByCategories.groupBy { lowest(it.set) }.filter { (roots, here) ->
+            if (roots.size < 2) return@filter true
+            fun on(host: String, c: String, below: Set<String>): Boolean =
+                host == c || c in carried(host) || (host !in below && hostsOf(host).any { on(it, c, below + host) })
+            for (root in roots) {
+                val where = hostsOf(root).filter { h -> roots.all { it == root || on(h, it, emptySet()) } }
+                if (where.isNotEmpty()) { here.mapTo(met) { Triple(it, root, where) }; return@filter false }
+            }
+            true
+        }
         // The sub-lists with no category left to be under, and what holds them: placed once all the rest is.
         val direct = ArrayList<Pair<Item, List<Made>>>()
         for ((roots, here) in under) {
@@ -77,7 +92,7 @@ object CategoryLayout {
             val above = roots.flatMapTo(HashSet()) { carried(it) + it }
             fun rest(item: Item) = item.set.filterTo(LinkedHashSet()) { it !in above && it !in fixed }
             val (straight, deeper) = here.partition { rest(it).isEmpty() }
-            val dag = CategoryDag.of(deeper.associate { it.key to rest(it) }, titles, order, (work / under.size).coerceAtLeast(1))
+            val dag = CategoryDag.of(deeper.associate { it.key to rest(it) }, titles, order, (work / under.size).coerceAtLeast(1)) { carried(it).size }
             val byKey = deeper.associateBy { it.key }
             val made = dag.map { Made(it.category, null) }
             val hasNodes = dag.flatMapTo(HashSet()) { it.parents }
@@ -94,15 +109,35 @@ object CategoryLayout {
             put(alone.map { it.key }, holders)
             lists.mapTo(direct) { it to holders }
         }
+        hosted.mapTo(direct) { item -> item to hostsOf(item.members?.first() ?: item.key).map(places::getValue) }
         // Kept apart from what else is there, in any of the places it stands in.
         val apart = direct.map { (_, holders) ->
             if (holders.isEmpty()) loose.isNotEmpty() || nodes.any { it.parents.isEmpty() } || direct.count { it.second.isEmpty() } > 1
             else holders.any { h -> h.elements.isNotEmpty() || (nodes + places.values).any { h in it.parents } || direct.count { h in it.second } > 1 }
         }
         direct.forEachIndexed { i, (list, holders) ->
-            if (apart[i]) Made(null, list.key).also { it.parents += holders; nodes += it; put(list.members!!, listOf(it)) }
-            else put(list.members!!, holders)
+            if (apart[i] && list.members != null) Made(null, list.key).also { it.parents += holders; nodes += it; put(list.members, listOf(it)) }
+            else put(list.members ?: listOf(list.key), holders)
         }
+        val parts = HashMap<Pair<String, List<String>>, Made>()
+        for ((item, root, where) in met) {
+            val whole = places.getValue(root)
+            val members = item.members ?: listOf(item.key)
+            if (where.size == hostsOf(root).size) { put(members, listOf(whole)); continue }
+            val part = parts.getOrPut(root to where) {
+                Made(root, null).also { made ->
+                    val on = where.map(places::getValue)
+                    // (in the node of its sub-list there, where it has one)
+                    val from = whole.parents.filter { p -> p in on || (p.category == null && p.parents.any { it in on }) }
+                    made.parents += from
+                    whole.parents -= from.filter { it in on }.toSet()
+                    made.elements += whole.elements
+                    (nodes + places.values).forEach { if (whole in it.parents) it.parents += made }
+                }
+            }
+            put(members, listOf(part))
+        }
+        nodes += parts.values
         nodes += places.values
 
         val paths = HashMap<Made, List<String>>()

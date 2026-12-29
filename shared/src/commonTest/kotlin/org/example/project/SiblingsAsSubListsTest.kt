@@ -38,15 +38,14 @@ class SiblingsAsSubListsTest {
     private fun account(): SchedulerState {
         val s = listOf("main", "Work", "Home", "Rest", "Read", "Write", "Cook", "Clean").fold(SchedulerState.empty()) { s, t -> s.then(SchedulerIntent.CreateTask(t)) }
         val main = s.cells.values.first { it.taskId == s.id("main") }
-        return s.then(SchedulerIntent.SetPriorityWeight(main.id, 0, 1.0)).under("main", "Work", "Home", "Rest").under("Work", "Read", "Write").under("Home", "Cook", "Clean")
+        return s.then(SchedulerIntent.SetPriorityWeight(main.id, 0, 1.0)).under("main", "Work", "Home", "Rest").under("Work", "Read", "Write").under("Home", "Cook", "Clean").copy(categorySubLists = emptyList())
     }
 
-    /** What a build before 2026-12-29 wrote of it: no mark. */
+    /** What a build before 2026-12-29 wrote of it: nothing of the tasks in no sub-list. */
     private fun before(s: SchedulerState): String {
-        val mark = SiblingsAsSubLists.MARK
         val encoded = SchedulerStateCodec.encode(s)
-        val row = Regex("""\{"element":"${mark.element}","list":"${mark.list}"},?""")
-        assertTrue(row.containsMatchIn(encoded), "the mark is written")
+        val row = Regex("""\{"element":"[^"]*","list":"out/[^"]*"},?""")
+        assertTrue(row.containsMatchIn(encoded), "they are written")
         return encoded.replace(row, "").replace("},]", "}]")
     }
     private fun loaded(s: SchedulerState): SchedulerState = assertNotNull(SchedulerStateCodec.decode(before(s)))
@@ -86,11 +85,11 @@ class SiblingsAsSubListsTest {
             var s = (listOf("main") + names).fold(SchedulerState.empty()) { s, t -> s.then(SchedulerIntent.CreateTask(t)) }
             val parentOf = names.withIndex().associate { (i, t) -> t to if (i < 2 || r.nextInt(3) == 0) "main" else names[r.nextInt(i)] }
             for (t in names.shuffled(r)) s = s.under(parentOf.getValue(t), t)
-            val index = ElementCategories.subListIndex(SiblingsAsSubLists.of(s))
+            val index = ElementCategories.subListIndex(SiblingsAsSubLists.of(s.copy(categorySubLists = emptyList())))
             for (a in names) for (b in names) if (a != b) {
                 assertEquals(parentOf[a] == parentOf[b], index[s.key(a)] != null && index[s.key(a)] == index[s.key(b)], "seed $seed: $a $b")
             }
-            assertTrue(index.values.groupingBy { it }.eachCount().values.all { it > 1 })
+            assertTrue(names.all { s.key(it) in index })
         }
     }
 
@@ -113,7 +112,7 @@ class SiblingsAsSubListsTest {
 
     @Test
     fun a_task_under_two_parents_is_with_the_siblings_of_both() {
-        val s = account().under("Home", "Read")
+        val s = account().under("Home", "Read").copy(categorySubLists = emptyList())
         val back = loaded(s)
         for ((a, b) in listOf("Read" to "Write", "Read" to "Cook", "Write" to "Clean")) assertTrue(back.apart(a, b), "$a $b")
         assertEquals(mapOf(s.id("Read") to setOf(s.id("Work"), s.id("Home"))), SiblingsAsSubLists.underSeveral(back))
@@ -123,7 +122,7 @@ class SiblingsAsSubListsTest {
     /** A task beside its parent's own parent's children, by a second place: the two levels are one sub-list, and all are kept apart as before. */
     @Test
     fun levels_joined_by_a_task_under_both_are_kept_apart_as_before() {
-        val s = account().under("main", "Read")
+        val s = account().under("main", "Read").copy(categorySubLists = emptyList())
         val back = loaded(s)
         val index = ElementCategories.subListIndex(back)
         assertEquals(index[s.key("Write")], index[s.key("Work")])
@@ -185,7 +184,7 @@ class SiblingsAsSubListsTest {
     @Test
     fun a_row_menu_kept_by_an_older_build_has_the_new_entry() {
         val now = ContextDomain.ROW_MENU_ENTRIES
-        assertEquals(now, ContextDomain.healedMenuEntries("task cell menu", now - ContextDomain.ONE_AT_A_TIME_ENTRY))
+        assertEquals(now, ContextDomain.healedMenuEntries("task cell menu", now - setOf(ContextDomain.ONE_AT_A_TIME_ENTRY, ContextDomain.DAG_ROUND_ENTRY)))
         assertEquals(now.size, now.distinct().size)
     }
 }

@@ -23,7 +23,7 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * docs/general/window_row.md (user 2026-12-20): *"Any element can be associated with any element, as children, parents, or
- * neither one of them."* And docs/general/default behaviors.md: *"If T is also one of its ascendants, its priority, if
+ * neither one of them."* And docs/general/DAG.md: *"If T is also one of its ascendants, its priority, if
  * unpinned, is 0."* A task may sit under its own descendant, and under itself: every walk of the tree ends.
  */
 class TaskTreeCyclesTest {

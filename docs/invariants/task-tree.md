@@ -2378,12 +2378,13 @@ suggestions before it was ever entered.
   (`MdDomain.relations`); with no sub-list it is `CategoryDag`'s, node for node. A sub-list is laid as one element, whose categories
   are those ALL its members have, in a node of its own: its category's row once more where something else is under it, a node
   naming its members where no category is left. A category that is in a sub-list has that place alone, so what is of two such
-  categories is under both. A category only some members have is not said by the tree. A row the configuration keeps is never
-  dropped. A category here is any element (`ElementCategories.of`), a task of a task included: never its parent nor child.
+  categories is under both. What the DAG of the tasks has under others (`TaskDag.hostKeys`) stands under those. A category only some members have is not said by the tree. A row the configuration keeps is never
+  dropped. A category here is any element (`ElementCategories.of`), a task of a task included. **A task's parent in the tree is its category** (user 2026-12-29; `ElementCategories.treeCategories`), read off the tree
+  and stored nowhere else; taken out of the categories, the task leaves it. A task under several parents has none of them: it needs one, and would need all.
   The sub-lists made of the task tree's siblings (`SiblingsAsSubLists`, id `tree/…`) are not read here (`ElementCategories.inCategoryTree`): their
   tasks share a parent, not a category. **"one at a time (category sub-list)"** in a task row's menu makes or extends one of the selected
   tasks, or of the row and those beside it (`ElementCategories.oneAtATime`); greyed where two sub-lists would be joined.
-  **Agent readings**, for the user to overrule: a sub-list of one is none; an element in another sub-list is refused, not moved.
+  **Agent readings**, for the user to overrule: a sub-list of one is none; an element in another sub-list is refused, not moved, unless that is the one its siblings made of themselves (`tree/…`).
 - **THE ▾'S TREE IS A SEARCH CONFIGURATION, AND NO NODE OF IT IS LONG** (user rule 2026-11-27: *"set to on (and add if
   didn't exist) search configurations for some contexts, so that in some contexts the elements are organized in an
   intuitive tree structure … Make sure there are not lots of elements in one node"*; `Config.navigationTree`,

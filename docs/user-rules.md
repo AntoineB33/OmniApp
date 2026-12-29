@@ -16,7 +16,7 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
   says of a set. Where a rule places it, a task of it is laid, the leaves first (only a leaf is laid).
 - **`"task"`** (2026-12-27) is the category every task has by default: `"gym" → no "task"` keeps them all out. It cannot be taken off a task yet.
 - **An element at a single point** (its end is its start) is a reason like any other: it holds at its instant.
-- **A task with tasks under it** is where one of them is (`docs/general/Task trees.md`: a parent needs one of its
+- **A task with tasks under it** is where one of them is (`docs/general/DAG.md`: a parent needs one of its
   children, a child one of its parents). A rule reads it there, and what it asks of it is asked of them.
 - `"exhausting the eyes"` is where no "no screen" is: `"A" → "exhausting the eyes"` is `"A" → no "no screen"`.
 - **`"computer"` and `"phone"` cannot be read** by these rules: which device it is, the app tells no rule of yours. Refused, with
