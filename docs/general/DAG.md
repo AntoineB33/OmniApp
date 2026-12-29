@@ -1,8 +1,10 @@
 By default, every row, with some exceptions like the search bar row, have an expansion button that shows under them or in a pop-up window rows that are its children in the minimum-node DAG over the list "category" of the row.
 
+Every element in the DAG must have all the elements in its "category" list to be in its ascendants.
+
 An element can appear several times in the category tree.
 
-**The category sub-list:** An element in a "category sub-list" appear with all the other elements of this set as siblings, and only them, for the category DAG. An element can't appear in several category sub-list. The list is shown next to the category list in the action section of an element. If the element is not in a category sub-list, the list is empty, otherwise it shows all its siblings.
+**The category sub-list:** An element in a "category sub-list" appear with all the other elements of this set as siblings, and only them, for the category DAG. An element can't appear in several category sub-list.
 
 ## Example
 A new user wants:

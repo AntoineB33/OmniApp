@@ -33,10 +33,6 @@ A row has an id and can show buttons of different kinds, check boxes, input fiel
 A row can vary in height, from standard row height to higher.
 The same row id can be displayed in several search windows at the same time.
 Some rows are search configuration elements. If the window of the row is the search configuration window of another window A, then the state of the search configuration row defines the search configuration of A. The state of a search configuration row is the state of its check-boxes, buttons and input fields. Thus, two search configuration rows with the same id in two different search windows can have a different state. A search configuration can filter, sort, change the display of the rows, change what happens when they are selected, double-clicked, right-clicked, add horizontal-line separators etc...
-Example of a search configuration: every element that have an ordered list of row children with an expansion button set to expanded will have them showing beneath them, each shifted to the right more than the expanded row, and the parent of the highest row that has its upper bound at or under the upper bound of the scrolling window is frozen at the top in standard row height.
-Whether expanded result rows show their task subtrees or linked element children is itself a setting in that window's search configuration, shared by every caller and sections (contexts of window apparition).
-
-
 
 # Caller
 A button/input field/right-click can summon a window. When a caller opens a pop-up window, the pop-up window must be sticking to the row of the caller (or the right-click position or follows the mouse), but, from biggest to lowest priority:
@@ -66,6 +62,7 @@ When a user change gives an error, the direct parent row P of the row A the user
 # Elements
 Every element has the list "categories" that can contain any element. A list shows all the elements that have this element as a category.
 The action section of the element can be customized directly from it, instead of having to go to its search configuration, currently on, select the search configuration row, show the action section, and finally customize.
+For example, any element can get a priority value, a row for timers etc...
 
 # Pop-up windows
 The pop-up window must never be bigger than its list.
