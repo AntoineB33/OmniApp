@@ -25,13 +25,13 @@ object TreeConstraints {
         }
 
     /**
-     * Whether [a] and [b] cannot be on the line together (*"a sibling of T that is not a descendant or an ascendant of T can't
-     * overlap with T"*): two tasks, neither under the other. A block of no task is of a task of its own.
+     * Whether [a] and [b] cannot be on the line together: two of one category sub-list, or under two of one, neither under the other
+     * (user 2026-12-28: tasks in no sub-list *"can overlap"*). A task that is nowhere is kept from all others, as is a block of no task.
      */
     fun apart(state: SchedulerState, a: TaskId?, b: TaskId?): Boolean =
         if (a != null && b != null && TaskLanes.any(state)) TaskLanes.of(state)!!.apart(a, b)
         else a == null || b == null ||
-            (a != b && b !in SchedulerDomain.structuralSubtreeTaskIds(state, a) && a !in SchedulerDomain.structuralSubtreeTaskIds(state, b))
+            (a != b && !(SchedulerDomain.taskHasCells(state, a) && SchedulerDomain.taskHasCells(state, b)))
 
     private fun subtree(state: SchedulerState, taskId: TaskId): Set<TaskId> =
         TaskLanes.of(state)?.subtree(taskId) ?: SchedulerDomain.structuralSubtreeTaskIds(state, taskId)

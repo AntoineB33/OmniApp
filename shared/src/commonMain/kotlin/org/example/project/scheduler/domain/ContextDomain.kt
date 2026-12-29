@@ -78,8 +78,11 @@ object ContextDomain {
         // User 2026-12-16: a value's default, this value made it, and back to it ([DefaultLevels]).
         "its default value", "make it its default value", "back to its default value",
         "check only this", "open in Task relations", "open in Keyboard shortcuts", "show window", "create", "apply",
-        "rename (enter)", "add a sub-task", "remove from this list (del)", "edit task", "copy id (ctrl c)", "copy path", "deep copy", "collapse",
+        "rename (enter)", "add a sub-task", ONE_AT_A_TIME_ENTRY, "remove from this list (del)", "edit task", "copy id (ctrl c)", "copy path", "deep copy", "collapse",
     )
+
+    /** [ROW_MENU_ENTRIES] until 2026-12-29: [healedMenuEntries]. */
+    private val ROW_ENTRIES_BEFORE: List<String> get() = ROW_MENU_ENTRIES - ONE_AT_A_TIME_ENTRY
 
     /** The right-click menus that are a row's: they list [ROW_MENU_ENTRIES] by default. */
     val ROW_MENUS: Set<String> = setOf(
@@ -187,6 +190,9 @@ object ContextDomain {
         ).map { it.name }
     }
 
+    /** User 2026-12-28: a task row's entry that puts it in a category sub-list ([ElementCategories.oneAtATime]). */
+    const val ONE_AT_A_TIME_ENTRY: String = "one at a time (category sub-list)"
+
     /** The head menu's entry writing the window's size as its context's ([withSize]). */
     const val USE_SIZE_ENTRY: String = "Use this size as the default here"
 
@@ -225,7 +231,7 @@ object ContextDomain {
         if (entries.isNotEmpty() && entries == ENTRIES_BEFORE[name]) MENU_ENTRIES.getValue(name) else entries
 
     /** The entries the code gave each of these menus before the ones it has gained ([healedMenuEntries]). */
-    private val ENTRIES_BEFORE: Map<String, List<String>> = mapOf(
+    private val ENTRIES_BEFORE: Map<String, List<String>> = ROW_MENUS.associateWith { ROW_ENTRIES_BEFORE } + mapOf(
         WINDOW_MENU to HEAD_ENTRIES_BEFORE,
         LEFT_MENU to listOf("Reset"),
         "calendar grid menu" to listOf("element here", "choices", "edit…", "move", "add…", "day…", "display…", "lock…"),

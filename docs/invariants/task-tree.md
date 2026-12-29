@@ -2380,6 +2380,9 @@ suggestions before it was ever entered.
   naming its members where no category is left. A category that is in a sub-list has that place alone, so what is of two such
   categories is under both. A category only some members have is not said by the tree. A row the configuration keeps is never
   dropped. A category here is any element (`ElementCategories.of`), a task of a task included: never its parent nor child.
+  The sub-lists made of the task tree's siblings (`SiblingsAsSubLists`, id `tree/…`) are not read here (`ElementCategories.inCategoryTree`): their
+  tasks share a parent, not a category. **"one at a time (category sub-list)"** in a task row's menu makes or extends one of the selected
+  tasks, or of the row and those beside it (`ElementCategories.oneAtATime`); greyed where two sub-lists would be joined.
   **Agent readings**, for the user to overrule: a sub-list of one is none; an element in another sub-list is refused, not moved.
 - **THE ▾'S TREE IS A SEARCH CONFIGURATION, AND NO NODE OF IT IS LONG** (user rule 2026-11-27: *"set to on (and add if
   didn't exist) search configurations for some contexts, so that in some contexts the elements are organized in an

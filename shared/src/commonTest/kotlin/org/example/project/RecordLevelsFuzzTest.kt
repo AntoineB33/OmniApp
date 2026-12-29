@@ -91,7 +91,7 @@ class RecordLevelsFuzzTest {
         }
     }
 
-    /** Three tasks and what each worked over the slots: runs of A, B (at a screen) and C (away from one), idle stretches between. */
+    /** Three tasks of one category sub-list, which keeps them apart (user 2026-12-28), and what each worked over the slots: runs of A, B (at a screen) and C (away from one), idle stretches between. */
     private fun account(random: Random): Pair<SchedulerState, Map<Int, TaskId>> {
         var state = SchedulerState.empty()
         titles.forEachIndexed { i, title ->
@@ -119,7 +119,7 @@ class RecordLevelsFuzzTest {
             automaticSchedule = false,
             focusedWindow = HistoryWindow.Calendar,
         )
-        return state to worked
+        return org.example.project.scheduler.domain.SiblingsAsSubLists.of(state) to worked
     }
 
     /** One more edit of the calendar on [s], or null where there is nothing to make it of; [log] what it is. */

@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### Only a category sub-list keeps tasks apart — 2026-12-29
+
+- **Tasks under the same parent in no category sub-list can overlap** (user 2026-12-28); they were kept apart as one group. They are still
+  planned one after another where their parts fit in their parent's time.
+- **The sibling tasks of an existing account are made category sub-lists, once, on load** (user), so its calendar does not change
+  (`SiblingsAsSubListsTest`; the same plan and priorities on a copy of the release DB).
+- **"one at a time (category sub-list)"** in a task row's right-click menu, for the selected tasks or the row and those beside it.
+- No migration, no Supabase deploy. The client apps need a rebuild; one not rebuilt keeps every sibling apart as before.
+
 ### Life context's "Currently on" says what its tree is — 2026-12-28
 
 - "Tree by categories" is now called **Minimum-node category DAG**, and "Show children of expanded rows" **Children under the row, shifted right** (user).

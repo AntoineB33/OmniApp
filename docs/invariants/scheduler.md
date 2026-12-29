@@ -382,7 +382,7 @@ model exists to prevent.
 
 - **What the plan is held to**: the user's rules read on the plan itself (`UserRules.outputs`, `heldToUserRules`; `docs/user-rules.md`),
   the breaks its runs give (`heldToItsBreaks`, `screen-breaks.md` § *The breaks and the plan read each other*), and the task tree
-  (`TreeConstraints`; `docs/general/default behaviors.md`: siblings that cannot overlap, a parent with one of its children, a task
+  (`TreeConstraints`; `docs/general/default behaviors.md`: two of one category sub-list, a parent with one of its children, a task
   with one of its parents). Only an account that has such a thing pays for it: `UserRules.readTheLine`, `hasLeafOffScreen`.
 - **A pass is a whole plan** (`Making.plan`). What the rules ask of the plan so far (`UserRules.Asks`: settled, taken, withdrawn) is
   given to the next one as periods; after a few passes the plan is held to what it was asked already (`USER_RULES_HOLD_FROM…`), so
@@ -412,8 +412,16 @@ User 2026-12-28 (`docs/general/DAG.md`; `TaskLanes`, `SchedulerDomain.laidOver`,
   reads "the plan" reads `isPlanRun`. What is laid over it has ids `auto/over/…` (`isLaneRun`); a reader that wants every run the
   scheduler placed (the drawing, the past, the edits, the rules) reads `isScheduledRun`. A new reader picks one of the two.
 - **A lane is laid again with every plan**, from it: only the main plan is handed on, adopted, searched and compared.
-- **`defaults.md` is read per sub-list**: the tasks of one keep each other out, a parent needs one of each, the unpinned ones share what
-  the pinned ones leave. Children in no sub-list are one group.
+- **`Task trees.md` is read per sub-list**: the tasks of one keep each other out, a parent needs one of each, the unpinned ones share what
+  the pinned ones leave.
+- **Only a category sub-list keeps tasks apart** (user 2026-12-28, of children in no sub-list: *"No, they can overlap"*;
+  `TreeConstraints.apart` is the one answer): two of one sub-list, or under two of one. Those in none share their parent's time among
+  themselves and are still planned one after another while their parts fit in it — nothing scores better — and the ones that do not fit go in
+  a lane more (`beyond`). Their parent does not need them: the main lane is a sub-list's where there is one. A task under no root is kept
+  from all others.
+- **An account written before 2026-12-29 has its siblings made sub-lists, once, on load** (user: *"Yes, convert them"*;
+  `SiblingsAsSubLists`, `SiblingsAsSubListsTest`): its calendar is the same. The mark that it was done is a row among the sub-lists, which a
+  build that does not know it carries along. The siblings of a task under several parents are all in one sub-list.
 - **A task needs ALL its categories** (user 2026-12-28), and one of its direct parents. A category is planned itself, unless what is
   under it alone takes its whole time, or it is a tree's root (`Lanes.groupings`).
 - **A task that needs the eyes is laid only over one of the plan's that does**: the breaks are placed on the main plan alone.

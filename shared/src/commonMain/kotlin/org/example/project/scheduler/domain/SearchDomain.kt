@@ -11332,7 +11332,7 @@ object SearchDomain {
             .filterTo(HashSet()) { key -> (key !in used).also { if (it) used += carried.getValue(key) } }
         val byKey = elements.associateBy(::keyOf)
         elements = elements.filter { row -> keyOf(row).let { it !in titles || (it in alone && it !in used) } }
-        val subLists = ElementCategories.subListIndex(state)
+        val subLists = ElementCategories.inCategoryTree(state)
         val laid = elements.mapTo(LinkedHashSet(), ::keyOf)
         fun laidOut() = CategoryLayout.of(byKey.keys.filter { it in laid }, categoriesOf, subLists, titles, order, CategoryDag.workFor(state.planQ()))
         var layout = laidOut()

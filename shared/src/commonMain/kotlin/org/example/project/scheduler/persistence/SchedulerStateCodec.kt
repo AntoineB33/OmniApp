@@ -257,6 +257,10 @@ object SchedulerStateCodec {
             // User rule 2026-11-20: a task's minimum formula is a minimum length target evolution — what an older build
             // wrote on the task is lifted.
             org.example.project.scheduler.domain.PresenceEvolutions.liftTaskMinimumFormulas(it)
+        }.let { state ->
+            // User 2026-12-28: only a category sub-list keeps tasks apart — the siblings an older build kept apart are made one.
+            val mark = org.example.project.scheduler.domain.SiblingsAsSubLists.MARK.element
+            if (categorySubLists.any { it.element == mark }) state else org.example.project.scheduler.domain.SiblingsAsSubLists.of(state)
         }.let(SchedulerReducer::settleDefaultSubtree)
             .let { it.copy(script = generatedScript(it)) }
 
@@ -685,7 +689,8 @@ object SchedulerStateCodec {
             displayModes = displayModes.map { PersistedDisplayMode(it.element, it.mode.name) },
             associations = associations.map { PersistedAssociation(it.a, it.b) },
             elementCategories = elementCategories.map { it.toPersisted() },
-            categorySubLists = categorySubLists.map { PersistedSubListMember(it.element, it.list) },
+            // (what was written by a build before 2026-12-29 has no mark: its sibling tasks are made sub-lists on load)
+            categorySubLists = (listOf(org.example.project.scheduler.domain.SiblingsAsSubLists.MARK) + categorySubLists).map { PersistedSubListMember(it.element, it.list) },
             categoryPriorities = categoryPriorities.map { PersistedCategoryPriority(it.task.value, it.relativeTo.value, it.share) },
             heldValues = heldValues.sorted(),
             defaultLevels = defaultLevels.map { d ->
@@ -1493,7 +1498,8 @@ object SchedulerStateCodec {
             // New 2026-12-28: a payload written before has neither.
             elementCategories = org.example.project.scheduler.domain.ElementCategories.healedCategories(elementCategories.map { it.toElementLink() }),
             categorySubLists = org.example.project.scheduler.domain.ElementCategories.healedSubLists(
-                categorySubLists.map { org.example.project.scheduler.domain.CategorySubListMember(it.element, it.list) },
+                categorySubLists.map { org.example.project.scheduler.domain.CategorySubListMember(it.element, it.list) }
+                    .filter { it.element != org.example.project.scheduler.domain.SiblingsAsSubLists.MARK.element },
             ),
             // New 2026-12-28: a payload written before has none.
             categoryPriorities = categoryPriorities.filter { it.task.isNotBlank() && it.relativeTo.isNotBlank() && it.share.isFinite() }

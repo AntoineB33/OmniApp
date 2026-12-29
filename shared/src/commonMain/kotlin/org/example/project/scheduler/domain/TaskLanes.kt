@@ -14,10 +14,12 @@ data class CategoryPriority(val task: TaskId, val relativeTo: TaskId, val share:
  * **The tasks that are on the line at the same time** (`docs/general/DAG.md`): what the categories and the category sub-lists of an
  * account's tasks say of its plan. Null ([of]) for an account whose tasks have neither: its plan is one task after another.
  *
- * What follows from them alone, with `docs/general/defaults.md` read per sub-list:
+ * What follows from them alone, with `docs/general/Task trees.md` read per sub-list:
  * - the tasks of one sub-list keep each other out, and share their parent's time among themselves ([priorityByCategories],
- *   [sameGroup]); children in no sub-list are one group;
- * - a parent needs one of the tasks of each group: the first group is planned as its parent always was, each other one is a
+ *   [sameGroup]);
+ * - children in no sub-list share it among themselves too, and may be there together (user 2026-12-28: *"they can overlap"*):
+ *   they are planned one after another where their parts fit in their parent's time, those that do not in a lane more;
+ * - a parent needs one of the tasks of each sub-list: the first group is planned as its parent always was, each other one is a
  *   LANE laid over it, where one of the first is ([Lane.under]);
  * - a task needs every one of its categories ([Lanes.needs]): it is laid over them, where they all are.
  *
@@ -28,7 +30,7 @@ object TaskLanes {
     /** A line of tasks one after another, laid over those before it. [under]: one of them is there wherever this one is (none: anywhere). */
     class Lane(val id: String, val tasks: List<TaskId>, val under: Set<TaskId>)
 
-    class Lanes(
+    class Lanes internal constructor(
         /** The tasks planned by their categories, though no cell gives them time. */
         val planned: Set<TaskId>,
         val groupings: Set<TaskId>,
@@ -37,8 +39,10 @@ object TaskLanes {
         /** The tasks that are there wherever a task is. */
         val needs: Map<TaskId, Set<TaskId>>,
         private val laneOf: Map<TaskId, String>,
-        private val kids: Map<TaskId, Set<TaskId>>,
+        private val under: Under,
     ) {
+        private val kids: Map<TaskId, Set<TaskId>> get() = under.kids
+
         /** The lane [task] is planned in ([MAIN] or one of [over]); null where it is not planned. */
         fun laneOf(task: TaskId): String? = laneOf[task]
 
@@ -60,14 +64,16 @@ object TaskLanes {
             return out
         }
 
-        /** Whether [a] and [b] cannot be on the line together: neither is under the other, and in some lane each has its own. */
+        /**
+         * Whether [a] and [b] cannot be on the line together: neither is under the other, and whatever way up the tree each is there
+         * by, two of what is there with them are of one sub-list. A task that is nowhere is kept from all others.
+         */
         fun apart(a: TaskId, b: TaskId): Boolean {
             if (a == b || b in subtree(a) || a in subtree(b)) return false
-            fun byLane(task: TaskId): Map<String, Set<TaskId>> =
-                (if (task in laneOf) withNeeds(task) else subtree(task)).filter { it in laneOf }.groupBy({ laneOf.getValue(it) }, { it }).mapValues { it.value.toSet() }
-            val (x, y) = byLane(a) to byLane(b)
+            val (x, y) = under.waysWith(a) to under.waysWith(b)
             if (x.isEmpty() || y.isEmpty()) return true
-            return x.any { (lane, mine) -> y[lane]?.none { it in mine } == true }
+            // (a sub-list may hold a task and one it is under: what is there with both keeps neither out)
+            return x.all { mine -> y.all { its -> mine.any { (list, tasks) -> its[list]?.let { of -> tasks.any { it !in of } && of.any { it !in tasks } } == true } } }
         }
 
         /** What the lane [lane] is asked for where [task] is: itself, or what it needs there; null where it asks nothing of it. */
@@ -116,6 +122,10 @@ object TaskLanes {
         return cells.filter { group(it) == own }
     }
 
+    /** The row under the root of all trees of a task created as no one's child: it gives it none of its time. */
+    internal fun isTimelessRow(state: SchedulerState, cell: org.example.project.scheduler.model.Cell): Boolean =
+        cell.parentListId == state.rootListId && cell.weightFormula.isBlank() && cell.priorityWeights.isNotEmpty() && cell.priorityWeights.all { it <= 0.0 }
+
     // ----- What is under what -------------------------------------------------------------------------
 
     /** The tasks and what they are under, by the tree and by the categories. */
@@ -124,6 +134,7 @@ object TaskLanes {
 
         /** The tasks each is under in the tree: not the root of all trees for one that holds none of its time (created as no one's child). */
         val inTree = HashMap<TaskId, LinkedHashSet<TaskId>>()
+        private val timeless = HashSet<TaskId>()
         val categories = HashMap<TaskId, LinkedHashSet<TaskId>>()
         val kids = HashMap<TaskId, LinkedHashSet<TaskId>>()
 
@@ -136,7 +147,7 @@ object TaskLanes {
                 val task = cell.taskId ?: continue
                 if (!SchedulerDomain.isPopulatedCell(state, cell.id) || SchedulerDomain.isRootTask(task)) continue
                 val parent = SchedulerDomain.parentTaskIdOfList(state, cell.parentListId) ?: continue
-                if (cell.parentListId == state.rootListId && cell.weightFormula.isBlank() && cell.priorityWeights.isNotEmpty() && cell.priorityWeights.all { it <= 0.0 }) continue
+                if (isTimelessRow(state, cell)) { timeless += task; continue }
                 inTree.getOrPut(task) { LinkedHashSet() } += parent
                 kids.getOrPut(parent) { LinkedHashSet() } += task
             }
@@ -148,6 +159,31 @@ object TaskLanes {
             }
             val open = ArrayDeque(listOf(WellKnownIds.ROOT_TASK))
             while (open.isNotEmpty()) for (kid in kids[open.removeLast()].orEmpty()) if (reached.add(kid)) open.addLast(kid)
+        }
+
+        /**
+         * What is there with [task], itself included, by sub-list: one map for each way up the tree (*"T needs one of its parents"*,
+         * and all its categories), [WAYS] at most. None for a task that is nowhere.
+         */
+        fun waysWith(task: TaskId): List<Map<String, Set<TaskId>>> = ways[task].orEmpty()
+
+        private val ways: Map<TaskId, List<Map<String, Set<TaskId>>>> by lazy {
+            val known = HashMap<TaskId, List<Set<TaskId>>>()
+            fun up(t: TaskId, below: Set<TaskId>): List<Set<TaskId>> {
+                if (t == WellKnownIds.ROOT_TASK) return listOf(emptySet())
+                known[t]?.let { return it }
+                var out = inTree[t].orEmpty().filter { it !in below }.flatMap { up(it, below + t) }.distinct().take(WAYS).ifEmpty { listOf(emptySet()) }
+                for (c in categories[t].orEmpty()) if (c !in below) {
+                    val theirs = up(c, below + t)
+                    out = out.flatMap { mine -> theirs.map { mine + it } }.distinct().take(WAYS)
+                }
+                return out.map { it + t }.also { if (below.isEmpty()) known[t] = it }
+            }
+            // (a tree under the root that holds none of its time is somewhere all the same; one that is under nothing is not)
+            val somewhere = LinkedHashSet(reached + timeless)
+            val open = ArrayDeque(somewhere)
+            while (open.isNotEmpty()) for (kid in kids[open.removeLast()].orEmpty()) if (somewhere.add(kid)) open.addLast(kid)
+            somewhere.associateWith { t -> up(t, emptySet()).map { there -> there.filter { it in group }.groupBy(group::getValue).mapValues { it.value.toSet() } } }
         }
 
         /** Whether its categories alone give [task] its time. */
@@ -289,29 +325,50 @@ object TaskLanes {
         }
         fun parentOf(t: TaskId): TaskId? = under.group[t]?.let { parentOfList[it] } ?: under.above(t).firstOrNull { stoodFor(it) }
         val first = HashMap<TaskId, String?>()
+        // (a parent needs one of each sub-list, and none of those in no sub-list)
         fun firstGroup(p: TaskId): String? = first.getOrPut(p) {
             val groups = under.kids[p].orEmpty().filter { k -> needsOf(k).isEmpty() && parentOf(k) == p }.map { under.group[it] }.distinct()
-            if (null in groups) null else groups.filterNotNull().sortedWith(compareBy({ !filled(p, it) }, { it })).firstOrNull()
+            groups.filterNotNull().sortedWith(compareBy({ !filled(p, it) }, { it })).firstOrNull()
         }
+        // Those of [tasks], in no sub-list, whose parts do not fit in the time they share: which lane more each is in.
+        fun beyond(tasks: List<TaskId>, room: (TaskId) -> Map<TaskId, Double>): Map<TaskId, Int> {
+            val used = ArrayList<HashMap<TaskId, Double>>()
+            val out = HashMap<TaskId, Int>()
+            for (t in tasks.sortedBy { it.value }) {
+                val of = room(t)
+                val at = used.indexOfFirst { there -> of.all { (p, whole) -> (there[p] ?: 0.0) + priority(t) <= whole * (1.0 + EPS) } }
+                    .let { if (it >= 0) it else { used += HashMap(); used.size - 1 } }
+                for (p in of.keys) used[at][p] = (used[at][p] ?: 0.0) + priority(t)
+                if (at > 0) out[t] = at
+            }
+            return out
+        }
+        val more = HashMap<TaskId, Map<TaskId, Int>>()
+        fun moreOf(p: TaskId): Map<TaskId, Int> = more.getOrPut(p) {
+            beyond(under.groupOf(p, null).filter { needsOf(it).isEmpty() && parentOf(it) == p }) { mapOf(p to priority(p)) }
+        }
+        fun suffix(n: Int?): String = if (n == null) "" else "#$n"
         fun laneOf(t: TaskId, below: Set<TaskId> = emptySet()): String {
             val p = parentOf(t)
             if (t == root || p == null || t in below) return MAIN
             val list = under.group[t]
-            return if (list == firstGroup(p)) laneOf(p, below + t) else "list/" + (list ?: p.value)
+            val beyond = if (list == null) moreOf(p)[t] else null
+            return if (list == firstGroup(p) && beyond == null) laneOf(p, below + t) else "list/" + (list ?: p.value) + suffix(beyond)
         }
 
         val lane = HashMap<TaskId, String>()
-        // Those laid over what they need: siblings by one of those keep each other out.
+        // Those laid over what they need: siblings by one of those go one after another where their parts fit.
         val over = leaves.filter { needsOf(it).isNotEmpty() }
         val with = HashMap<TaskId, TaskId>()
         fun lead(t: TaskId): TaskId { var x = t; while (with[x] != null && with[x] != x) x = with.getValue(x); return x }
         for (of in over.filter { it !in under.group }.flatMap { t -> needsOf(t).map { it to t } }.groupBy({ it.first }, { it.second }).values) {
             for (t in of) { val (a, b) = lead(of.first()) to lead(t); if (a != b) with[maxOf(a, b, compareBy { it.value })] = minOf(a, b, compareBy { it.value }) }
         }
-        for (t in leaves) lane[t] = if (needsOf(t).isEmpty()) laneOf(t) else under.group[t]?.let { "list/$it" } ?: ("with/" + lead(t).value)
+        val overMore = HashMap<TaskId, Int>()
+        for (of in over.filter { it !in under.group }.groupBy(::lead).values) overMore += beyond(of) { t -> needsOf(t).associateWith(::priority) }
+        for (t in leaves) lane[t] = if (needsOf(t).isEmpty()) laneOf(t) else under.group[t]?.let { "list/$it" } ?: ("with/" + lead(t).value + suffix(overMore[t]))
 
-        val kids: Map<TaskId, Set<TaskId>> = under.kids
-        val all = Lanes(leaves.filterTo(HashSet()) { it in under.reached }, groupings, emptyList(), needs.filterKeys { it in lane }, lane, kids)
+        val all = Lanes(leaves.filterTo(HashSet()) { it in under.reached }, groupings, emptyList(), needs.filterKeys { it in lane }, lane, under)
         val byLane = leaves.groupBy { lane.getValue(it) }.filterKeys { it != MAIN }.map { (id, tasks) ->
             // One of the first group of the parent whose other group this is.
             val p = parentOf(tasks.first()).takeIf { tasks.any { t -> needsOf(t).isEmpty() } }
@@ -327,8 +384,11 @@ object TaskLanes {
             ordered += next
             left -= next
         }
-        return Lanes(all.planned, groupings, ordered, all.needs, lane, kids)
+        return Lanes(all.planned, groupings, ordered, all.needs, lane, under)
     }
 
     private const val EPS = 1e-6
+
+    /** How many ways up the tree a task is read on ([Under.waysWith]). */
+    private const val WAYS = 8
 }

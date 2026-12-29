@@ -712,6 +712,10 @@ internal fun CellListSection(
                         // User 2026-11-28: the tree's own edits, named. Not the root row's: it is no task to rename or delete.
                         onRename = if (isRootRow) null else ({ onIntent(SchedulerIntent.BeginEdit(cellId, mode = CellEditMode.Rename)) }),
                         onAddSubTask = { onIntent(SchedulerIntent.AddSubTask(cellId)) },
+                        oneAtATime = if (isRootRow) null else ({
+                            val targets = SchedulerDomain.contextMenuCopyTargets(currentState, currentState.selection, cellId)
+                            org.example.project.scheduler.domain.ElementCategories.oneAtATime(currentState, targets)?.let { put -> { onIntent(put) } }
+                        }),
                         // Delete's own intent where the row is one of the selected ones, else this row alone: its right-click selected nothing.
                         onDelete = if (isRootRow) null else ({
                             val inSelection = SchedulerDomain.isInActiveSelection(currentState.selection, cellId)
@@ -3618,6 +3622,11 @@ internal fun taskCellMenuActions(cellMenu: TaskCellMenuActions): List<org.exampl
         // User 2026-11-28: what a new user right-clicks a task for first, each naming the key that does it in the tree.
         cellMenu.onRename?.let { add(org.example.project.ui.MenuAction(RENAME_LABEL, onClick = it)) }
         cellMenu.onAddSubTask?.let { add(org.example.project.ui.MenuAction(ADD_SUB_TASK_LABEL, onClick = it)) }
+        // User 2026-12-28: tasks are kept apart by a category sub-list alone, made here of the selected ones or of the row and those beside it.
+        cellMenu.oneAtATime?.let { of ->
+            val put = of()
+            add(org.example.project.ui.MenuAction(org.example.project.scheduler.domain.ContextDomain.ONE_AT_A_TIME_ENTRY, enabled = put != null) { put?.invoke() })
+        }
         cellMenu.onDelete?.let { add(org.example.project.ui.MenuAction(DELETE_LABEL, onClick = it)) }
         // PRD §13: named "edit task" — the calendar's panel menu offers the very same window beside its own panel "Edit"
         // (PRD §8), so the two surfaces must not call it two things.
@@ -3727,6 +3736,11 @@ internal class TaskCellMenuActions(
     val onRename: (() -> Unit)? = null,
     /** User 2026-11-28 **"add a sub-task"** ([SchedulerIntent.AddSubTask]). Null (absent) where the row has none. */
     val onAddSubTask: (() -> Unit)? = null,
+    /**
+     * User 2026-12-28 **"one at a time (category sub-list)"**: what it does to the tasks selected, or to the row's and those beside it, asked as the
+     * menu opens ([org.example.project.scheduler.domain.ElementCategories.oneAtATime]); null, greyed, where nothing is to do.
+     */
+    val oneAtATime: (() -> (() -> Unit)?)? = null,
     /** User 2026-11-28 **"remove from this list (del)"** (was "delete", user rule 2026-12-01): what Delete does to the selection ([SchedulerIntent.EmptySelectedCells]) — the rows go, their tasks stay. */
     val onDelete: (() -> Unit)? = null,
 )

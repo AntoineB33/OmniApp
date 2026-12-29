@@ -464,7 +464,7 @@ object MdDomain {
         val titles = SearchDomain.categoryTitlesOf(state, state.mdElements.flatMapTo(LinkedHashSet()) { categoriesOf(keyOf(it.id)) })
         // With the sub-lists the user made (`docs/general/DAG.md`): in one, its siblings are the others of it, and only them.
         val nodes = CategoryLayout.of(
-            state.mdElements.map { keyOf(it.id) }, categoriesOf, ElementCategories.subListIndex(state), titles, work = CategoryDag.workFor(state.planQ()),
+            state.mdElements.map { keyOf(it.id) }, categoriesOf, ElementCategories.inCategoryTree(state), titles, work = CategoryDag.workFor(state.planQ()),
         ).nodes
         val associated = HashMap<String, MutableList<String>>()
         fun pair(a: String, b: String) { associated.getOrPut(a, ::ArrayList).add(b); associated.getOrPut(b, ::ArrayList).add(a) }

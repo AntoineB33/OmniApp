@@ -26,7 +26,7 @@ class CalendarAddFilterTest {
 
     private fun at(hour: Double) = DAY + (hour * HOUR).toLong()
 
-    /** Two tasks, "Work" with a panel 10–11. */
+    /** Two tasks of one category sub-list, which keeps them apart (user 2026-12-28), "Work" with a panel 10–11. */
     private fun state(): Triple<SchedulerState, TaskId, TaskId> {
         var s = SchedulerState.empty()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[0], "Work"))
@@ -35,7 +35,7 @@ class CalendarAddFilterTest {
         val work = s.tasks.values.single { it.title == "Work" }.id
         val read = s.tasks.values.single { it.title == "Read" }.id
         s = SchedulerReducer.reduce(s, SchedulerIntent.AddTaskPanel(work, "Work", at(10.0), at(11.0), PanelPins(existence = true)))
-        return Triple(s, work, read)
+        return Triple(org.example.project.scheduler.domain.SiblingsAsSubLists.of(s), work, read)
     }
 
     private val kinds = setOf(SearchDomain.Kind.Task, SearchDomain.Kind.RestrictivePeriod)

@@ -42,6 +42,33 @@ object ElementCategories {
     /** The sub-list each element is in. */
     fun subListIndex(state: SchedulerState): Map<String, String> = state.categorySubLists.associate { it.element to it.list }
 
+    /** [subListIndex] for the category tree: not the sub-lists made of siblings of the task tree ([SiblingsAsSubLists]), which say nothing of categories. */
+    fun inCategoryTree(state: SchedulerState): Map<String, String> = subListIndex(state).filterValues { !it.startsWith(SiblingsAsSubLists.PREFIX) }
+
+    /**
+     * What makes the tasks of [cells] never there at the same time, null where nothing is left to do or two of them are in two
+     * sub-lists: the sub-list one of them is in taken by the others, or a new one. Of one cell alone, with the tasks beside it: it
+     * joins the sub-list most of them are in, or makes one of those in none.
+     */
+    fun oneAtATime(state: SchedulerState, cells: List<org.example.project.scheduler.model.CellId>): org.example.project.scheduler.state.SchedulerIntent.SetCategorySubList? {
+        val index = subListIndex(state)
+        fun keysOf(ids: List<org.example.project.scheduler.model.CellId>) =
+            ids.filter { SchedulerDomain.isPopulatedCell(state, it) }.mapNotNull { state.cells[it]?.taskId }.filterNot(SchedulerDomain::isRootTask).map(SearchDomain::taskKey).distinct()
+        val chosen = keysOf(cells)
+        val own = chosen.mapNotNull { index[it] }.distinct()
+        if (chosen.isEmpty() || own.size > 1) return null
+        var list = own.firstOrNull()
+        var members = chosen
+        if (chosen.size == 1) {
+            val beside = keysOf(state.cells[cells.first()]?.let { state.lists[it.parentListId] }?.cellIds.orEmpty()) - chosen.toSet()
+            if (list == null) list = beside.mapNotNull { index[it] }.groupingBy { it }.eachCount().entries.sortedWith(compareBy({ -it.value }, { it.key })).firstOrNull()?.key
+            if (list == null || own.isNotEmpty()) members = chosen + beside.filter { it !in index }
+        }
+        val whole = (state.categorySubLists.filter { it.list == list }.map { it.element } + members).distinct()
+        if (whole.size < 2 || whole.all { it in index }) return null
+        return org.example.project.scheduler.state.SchedulerIntent.SetCategorySubList(whole.filter { it in index }.take(1).ifEmpty { chosen.take(1) }, whole)
+    }
+
     /** The other elements of the sub-list [key] is in; none where it is in none. */
     fun besides(state: SchedulerState, key: String): List<String> {
         val list = state.categorySubLists.firstOrNull { it.element == key }?.list ?: return emptyList()
