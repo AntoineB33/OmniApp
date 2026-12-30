@@ -485,8 +485,15 @@ class ScheduleOptimizer(
         }
         var runs = built
         var cost: DoubleArray? = null
-        for ((k, cand) in candidates.withIndex().sortedWith { a, b -> Scores.ORDER.compare(a.value.second, b.value.second).let { if (it != 0) it else a.index.compareTo(b.index) } }.take(IMPROVED_CANDIDATES).withIndex()) {
-            val improved = improve(start, cand.value.first, untilU, pinFirst, budget)
+        // The two best, and the one fitted to the blocks ahead ([BlockRhythm]) whatever it costs as it stands.
+        val improvable = candidates.withIndex()
+            .sortedWith { a, b -> Scores.ORDER.compare(a.value.second, b.value.second).let { if (it != 0) it else a.index.compareTo(b.index) } }
+            .take(IMPROVED_CANDIDATES).mapTo(ArrayList()) { it.value.first }
+        BlockRhythm(model, untilU, ::windowPlan).continuation(start).takeIf { it.isNotEmpty() }
+            ?.let { complete(start, it, untilU, forcedFirst, refusedFirst, firstAmong, built, budget) }
+            ?.let { improvable += it }
+        for ((k, candidate) in improvable.withIndex()) {
+            val improved = improve(start, candidate, untilU, pinFirst, budget)
             val c = scoreOf(start, improved)
             if (k == 0 || Scores.better(c, cost)) {
                 runs = improved
@@ -539,7 +546,8 @@ class ScheduleOptimizer(
                 val forced = plan(start, untilU, forcedFirst = tieFirst, alternatives = false, seeds = seeds).runs
                 val c = scoreOf(start, forced)
                 val best = cost ?: scoreOf(start, runs)
-                val tol = minOf(END_EFFECT_TOLERANCE, model.theta / (untilU - start.u).coerceAtLeast(model.theta))
+                // (a block ahead says where the phases are: the opening is the tie order only where it costs no more)
+                val tol = if (model.nextFixedStart(start.u) < untilU - ScoreModel.EPS) 0.0 else minOf(END_EFFECT_TOLERANCE, model.theta / (untilU - start.u).coerceAtLeast(model.theta))
                 if (forced.isNotEmpty() && Scores.withinRelative(c, best, tol)) {
                     runs = forced
                     cost = c

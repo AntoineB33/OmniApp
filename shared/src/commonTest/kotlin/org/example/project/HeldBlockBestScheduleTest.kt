@@ -203,10 +203,10 @@ class HeldBlockBestScheduleTest {
 
     private fun assertWithin(most: Double, what: String, judged: List<Judged>) {
         fun text(v: Double) = ((v * 10_000).roundToLong() / 10_000.0).toString()
-        val lines = judged.joinToString("\n") { "  block at ${it.minutes} min: +${text(it.over)}  ${it.runs}, best ${it.best} then 1h each" }
-        println("$what: worst +${text(judged.maxOf { it.over })}, mean +${text(judged.map { it.over }.average())}\n$lines")
+        fun lines(of: List<Judged>) = of.joinToString("\n") { "  block at ${it.minutes} min: +${text(it.over)}  ${it.runs}, best ${it.best} then 1h each" }
+        println("$what: ${judged.size} positions, worst +${text(judged.maxOf { it.over })}, mean +${text(judged.map { it.over }.average())}\n${lines(judged.sortedByDescending { it.over }.take(3))}")
         val missed = judged.filter { it.over > most }
-        assertTrue(missed.isEmpty(), "$what: ${missed.size} of ${judged.size} positions cost over $most more than the best schedule\n$lines")
+        assertTrue(missed.isEmpty(), "$what: ${missed.size} of ${judged.size} positions cost over $most more than the best schedule\n${lines(missed.take(20))}")
     }
 
     /** With no block held, the example is an endless 1h/1h alternation. */
@@ -219,15 +219,30 @@ class HeldBlockBestScheduleTest {
         assertTrue(cost(runs) <= VERY_GOOD, "costs ${cost(runs)} more than 1h each: $runs")
     }
 
-    @Test
-    fun the_plan_at_each_position_of_the_block_is_the_best_one() {
+    /** What the plan costs over the best one at each of [positions], in minutes, planned to eight hours past the block. */
+    private fun planned(positions: List<Long>): List<Judged> {
         val s = account(NOW)
-        val judged = (0L..240L step 10).map { x ->
+        return positions.map { x ->
             val held = heldAt(s, NOW, x)
-            val until = NOW + 12 * HOUR
+            val until = NOW + (x + 9 * 60) * MIN
             judge(x, runsOf(held, SchedulerDomain.fillSchedule(held, NOW, TimeZone.UTC, until), NOW, until, "block at $x min"))
         }
-        assertWithin(BEST, "a plan from scratch", judged)
+    }
+
+    /**
+     * Every minute: the best schedule has one run more just before each whole hour, where a search that lays its runs from the line
+     * is the furthest from it — the block's own run is cut short there, and every run between the two would have to move for it.
+     */
+    @Test
+    fun the_plan_at_each_minute_of_six_hours_is_the_best_one() {
+        assertWithin(BEST, "a plan from scratch", planned((0L..360L).toList()))
+    }
+
+    /** The further the block, the more runs share the difference: a day and a half away, still the best. */
+    @Test
+    fun the_plan_is_the_best_one_however_far_the_block() {
+        val aroundTheHours = (7L..36L).flatMap { h -> listOf(h * 60 - 1, h * 60) }
+        assertWithin(BEST, "a plan from scratch, far", planned((aroundTheHours + (360L..2_160L step 37)).sorted()))
     }
 
     /** The drag itself, through the engine: the press [pressed] minutes ahead, its run let to plan its whole reach, then the hand moves. */

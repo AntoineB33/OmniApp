@@ -155,6 +155,13 @@ matched as much as possible in any windows. That means here starting with 10min 
 * **The search's seeds.** The window rules' own continuations (`ScheduleOptimizer.windowSeeds`: the task furthest behind
   its virtual time $(e_j + \phi_j M_j)/f_j$, fixed or dwelling) compete with the rollout's. The rollout's trials look one
   window of minimums ahead, too short to see a whole cycle's windows.
+* **The seed fitted to the blocks ahead** *(2026-12-30, `BlockRhythm`)*. Every rule that lays runs from the line learns of a
+  pre-placed task when it reaches it, and cuts the run before it short. A window's error reads the same both ways in time, so what
+  goes best before a block is what the window rule lays going back from it. The two rhythms meet: a few runs of the line's, then the
+  block's, every one a little longer than by itself or, with one run more, a little shorter. With two equal tasks and a block of
+  one of them, the best schedule is of that form at every position, one minute apart, up to a day and a half away
+  (`HeldBlockBestScheduleTest`). On 270 made-up accounts of 2 to 21 tasks and 1 to 8 blocks, the plan costs 1.6 to 5.3 % less on
+  average, once 1 % more, and takes about 15 % longer to find.
 
 ## The past: the join *(2026-12-19)*
 
@@ -369,12 +376,14 @@ bound stays one.
   1. a **rollout policy** builds the continuation one decision at a time: every candidate task, and nobody, with
      every candidate length, looked into two runs deep, each trial completed by a simple base policy over a common
      window and closed with a lower bound of every lag;
-  2. **seeds compete**: the continuation the re-plan replaces, and another device's continuation for the same
+  2. **seeds compete**: the window rules' continuations, the one fitted to the blocks ahead (§ *Criterion 1*), the
+     continuation the re-plan replaces, and another device's continuation for the same
      rules, are cut to their longest prefix that still keeps every hard constraint, completed by the rollout
      policy, re-scored under the rule state and environment in force, and kept when they score lower — so a
      re-plan never returns a continuation worse than one it was shown;
   3. a **whole-continuation improvement** then shifts boundaries between neighbouring runs, swaps neighbouring
-     runs and reassigns runs to other permitted tasks or to nobody, keeping a change only when it lowers $(D, J)$ of the WHOLE
+     runs, reassigns runs to other permitted tasks or to nobody and, once none of that helps, lengthens or shortens the first run after
+     a block with those after it moved along, keeping a change only when it lowers $(D, J)$ of the WHOLE
      continuation. It can therefore only move the result closer to the best score, never away from it. (A search
      that judged each decision over its own window was tried and rejected: it made $J$ worse, because what is
      best for a window can cost more over the continuation.)

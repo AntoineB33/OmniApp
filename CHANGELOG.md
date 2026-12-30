@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### Around a placed block, the best schedule at every position — 2026-12-30
+
+`scheduler requirements.md` § *Anticipating changes* gives an example: two equal tasks, a 1 h block of one of them dragged, the best schedule wherever
+it is. Measured every minute instead of every ten, the app missed it at 108 of 241 positions, most just before a whole hour.
+- **The search** has one more starting point where a placed block is ahead: runs laid back from the block, all stretched or shortened alike to meet
+  those of the now line (`BlockRhythm`). And one more move: the first run after a block longer or shorter, those after it moved along.
+- `HeldBlockBestScheduleTest` holds the example to the best schedule at every minute of six hours, and around every hour up to a day and a half ahead.
+- On 270 made-up accounts of 2 to 21 tasks and 1 to 8 blocks: 1.6 to 5.3 % better on average, once 1 % worse, about 15 % longer to find. Without a placed
+  block ahead nothing changes.
+- Plans change around the blocks placed by hand, on every account. Client rebuild; no Supabase deploy.
+
 ### Associations one way, lists with any title, six lists in the md files — 2026-12-30
 
 User: *"I updated the docs"* (`DAG.md`, `md files.md`, `window_row.md` § *Elements*, `calendar requirements.md`, `scheduler requirements.md`).

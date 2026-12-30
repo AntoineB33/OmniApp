@@ -1146,6 +1146,9 @@ class ScoreModel(
         return if (jumped || u > pieceUStart[p] + EPS) at else at + jumpAt(i, p)
     }
 
+    /** What task [i] is wanted over `[fromU, toU)`: its target's integral, forgetting ignored ([estimateLag]'s). */
+    fun targetOver(i: Int, fromU: Double, toU: Double): Double = shareIntegralAt(i, toU) - shareIntegralAt(i, fromU, jumped = false)
+
     /**
      * Advance task [i]'s lag from where it stands to [toU], served or not throughout — or, with [credit] given, served
      * through another task's set of tasks at that rate, with [stopsAtShare] only up to its share ([integrateCredit]).

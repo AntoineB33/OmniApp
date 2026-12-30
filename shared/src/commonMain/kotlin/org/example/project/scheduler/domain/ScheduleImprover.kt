@@ -66,7 +66,8 @@ internal class ScheduleImprover(
             // The improver is step-bounded, not time-bounded, so this is where it hears that the fill it is
             // polishing is one nobody is waiting for any more.
             if (scored % ABANDON_CHECK_MOVES == 0) search.checkAbandoned()
-            scored++
+            // (a move of more than two tasks' runs costs as many terms more)
+            scored += maxOf(1, affected.size / 2)
             val merged = coalesce(candidate)
             var next = shortfalls(merged)
             val fresh = arrayOfNulls<DoubleArray>(affected.size)
@@ -123,6 +124,10 @@ internal class ScheduleImprover(
                         break
                     }
                 }
+            }
+            // Only then, where nothing else helps: it moves many tasks' runs at once.
+            if (!changed) {
+                changed = segs.indices.any { k -> k > 0 && segs[k - 1].fixed && !segs[k].fixed && movedAlong(segs, k).any { tryMove(it, affectedIn(segs, k)) } }
             }
             if (!changed) {
                 converged = scored < budget
@@ -190,6 +195,40 @@ internal class ScheduleImprover(
             yield(out)
         }
     }
+
+    /**
+     * Run [k], the first after a block, longer by each step or shorter, and those after it moved along, to the next block or the
+     * end: the one move that gives a run time without taking it from its neighbour.
+     */
+    private fun movedAlong(segs: List<Seg>, k: Int): Sequence<List<Seg>> = sequence {
+        val end = lastBeforeFixed(segs, k)
+        if (end == k) return@sequence
+        for (step in SHIFT_STEPS_MILLIS) for (d in doubleArrayOf(step, -step)) {
+            if (segs[k].length + d <= ScoreModel.EPS) continue
+            val out = ArrayList<Seg>(segs.size)
+            out.addAll(segs.subList(0, k))
+            var from = segs[k].from
+            for (i in k..end) {
+                val to = if (i == end) segs[end].to else minOf(segs[i].to + d, segs[end].to)
+                if (to <= from + ScoreModel.EPS) break
+                out += Seg(segs[i].task, from, to, false)
+                from = to
+            }
+            if ((k until out.size).any { !model.permitted(out[it].task, out[it].from) || model.runLimit(out[it].task, out[it].from) < out[it].to - ScoreModel.EPS }) continue
+            out.addAll(segs.subList(end + 1, segs.size))
+            yield(out)
+        }
+    }
+
+    private fun lastBeforeFixed(segs: List<Seg>, k: Int): Int {
+        var end = k
+        while (end + 1 < segs.size && !segs[end + 1].fixed) end++
+        return end
+    }
+
+    /** The tasks whose term [movedAlong] changes. */
+    private fun affectedIn(segs: List<Seg>, k: Int): IntArray =
+        (k..lastBeforeFixed(segs, k)).map { segs[it].task }.distinct().flatMap { listOf(it) + model.creditTargetsOf(it).toList() }.distinct().toIntArray()
 
     /** Runs [k] and `k+1` exchanged, each keeping its own length; null where either may not run in its new place. */
     private fun swap(segs: List<Seg>, k: Int): List<Seg>? {

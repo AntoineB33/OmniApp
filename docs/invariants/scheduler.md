@@ -154,6 +154,8 @@ kept head on an extension) and **restrictive periods**. Nothing else, by any oth
   for more than 8 h (`ScoreModel.countedOfBlock`; `longTest` is red without it, and with a bound that grows with the task's period). The task may run on into its block or out of it
   (`ScheduleImprover.besideFixed`), and where a block is in sight of a bare line the instantaneous scheduler compares the
   tasks that may open (`InstantSchedule.bestOpening`): its ten seconds are definitive, so a wrong one costs the whole plan.
+  **What comes before a block is laid back from it** (`BlockRhythm`; `docs/scheduler_score.md` § *Criterion 1*): the search from the
+  line alone cut the run before it short.
 - **A pre-placed block is a block OWNED BY A TASK, and a period reaches the walk by its KIND** — the two
   slots are not interchangeable, and a panel must never take both. `isSchedulerFixed` (= `TaskPanel.pinned`)
   is what fills the first; `fillSchedule` keeps every `isRestrictivePeriod` panel whatever its pins, which is
@@ -537,7 +539,9 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   completed, re-scored); `ScheduleImprover` lowers `J` of the whole continuation within `DEFAULT_IMPROVE_BUDGET`
   scored moves — of the **two** best continuations so far (`IMPROVED_CANDIDATES`), the lowest improved one kept:
   the best as it stands is not always the best improved (2026-11-28, the real account: the plan on screen won the
-  seeds and lost improved, by 1.4 %; do not go back to improving one); then, **only while the fill's `SearchBudget` lasts**, the exhaustive search and the platform solver;
+  seeds and lost improved, by 1.4 %; do not go back to improving one) — **and of the one fitted to the blocks ahead** (`BlockRhythm`,
+  only where there is one), whatever it costs as it stands: taking its place among the two best made 15 accounts of 90 worse, by up to
+  18 % (2026-12-30); then, **only while the fill's `SearchBudget` lasts**, the exhaustive search and the platform solver;
   the alternatives are named on the result. No pass can move the plan away from the best score
   (`ScheduleImproverTest.the_improvement_never_worsens_the_score_and_keeps_every_constraint`,
   `ScheduleScoreTest.a_seed_that_scores_better_than_the_search_is_what_the_plan_returns`).
