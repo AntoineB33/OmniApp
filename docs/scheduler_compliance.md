@@ -15,7 +15,7 @@ A verdict rests on the user's text and on a test named here. **Read** means that
 | "sleep", "relaxing without screen", no task in either | `BeforeBedPeriodTest`, `SchedulerSleepTest`, `TreeRulesInUserRulesTest`, the same judge |
 | *""screen on" (but can be edited later by the user)"* | `ScreenOnEditsTest`, `ModesInTheEngineTest` |
 | The five modes, their defaults | `LineModeSwitchTest`, `ModesInTheEngineTest`, `PlanInEachModeTest`, `EyesRulesOracleTest` |
-| Least time with no task, then the presence ratios and minimum times | `RulesLeaveNoHoleTest`, `TasksThatNeedNoScreenTest`, `RandomAccountsTest`, `docs/scheduler_score.md` |
+| Least time with no task, then the presence ratios and minimum times | `RulesLeaveNoHoleTest`, `TasksThatNeedNoScreenTest`, `RandomAccountsTest`, `docs/scheduler_score.md`; where the breaks move, `NoStrayPieceTest` |
 
 Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt`, so that the user can overrule them.
 
@@ -78,9 +78,9 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
   and not per device; nothing where the platform tells nothing of it.
 - **The generated script during a lock** says what comes at the return, tasks and breaks alike: it is not made again as the lock goes on, so
   a break that begins in a lock can differ from the one it puts there. The line has the right one (`BreakMachine`).
-- **A few accounts in a thousand** of `RandomAccountsTest`'s kind (tasks off the screen that refuse breaks, or a rule that asks for a task
-  because of a break) get a plan whose breaks do not settle: 2 of 1,862 new ones, 2026-12-26.
-- **A stray piece of a task done away from the screen**: who filled a break stays there, 5 minutes in the middle of another task's run, once that
-  break has moved (`SchedulerDomain.heldToItsBreaks` lays the last plan again wherever it is still allowed). On a made-up account of three tasks, one
-  done away from the screen, with the default breaks: 154 plans of 181 around a block placed by hand, and without one 14 of 60 with nights, none of 60
-  without (2026-12-30; as before `BlockRhythm`). An account with no such task has none.
+- **A few accounts in a hundred whose own rules ask for a task because of a break** have a line that is wrong somewhere, planned at once
+  (`RandomAccountsTest`'s kind, 2026-12-30): 12 of 493. In 7 nobody is there where a task may be — in those read, the rule asks in the break for a
+  task whose settings refuse breaks; in 5 the rule leaves an evening no place for a break. Of 500 where a rule or a setting refuses a task, 2. None of
+  323 others. All of them settle.
+- **Runs shorter than their minimum**, on 240 accounts of that kind without rules: one a plan of two days, beside a night or where nobody may be, and
+  0.1 elsewhere. The big scheduler weighs them against the presence ratios (`docs/scheduler_score.md`).

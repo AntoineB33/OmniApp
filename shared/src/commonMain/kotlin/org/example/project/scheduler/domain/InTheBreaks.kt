@@ -10,13 +10,16 @@ import org.example.project.scheduler.model.TaskTimeRange
  * The plan goes around them, whoever it plans: a run goes on after one. Each is then given to one of those tasks — the one whose
  * run it touches ([laid]), else the one that has had the least of its share ([chosen]). What they have there counts for the rest of the
  * plan ([ScoreModel]'s `given`).
+ *
+ * Who is given one and nothing beside it is there as long as the break is, and no longer: the break moves, and they with it. No plan is
+ * made of what they had there ([Filler.alone]), or five minutes of a task would be left in the middle of another one's run.
  */
 internal object InTheBreaks {
 
     /** A stretch of one, and who may be there, each with what it weighs; [passing]: of a 20s break alone. */
     class Stretch(val startMillis: Long, val endMillis: Long, val may: List<Pair<TaskId, Double>>, val passing: Boolean = true)
 
-    /** A task in a stretch; [alone]: it is there for the length of a 20s break, and in no run of the plan. */
+    /** A task in a stretch; [alone]: it is there for the length of the break, and in no run of the plan. */
     class Filler(val taskId: TaskId, val startMillis: Long, val endMillis: Long, val alone: Boolean)
 
     /** How far back what the tasks had is read. */
@@ -107,19 +110,48 @@ internal object InTheBreaks {
         }
     }
 
-    /** Who is in each of [stretches] once the plan is made: who runs right before it, or right after ([runs]), else whom [chosen] gave it to. */
-    fun laid(stretches: List<Stretch>, chosen: List<PlanBlock>, runs: List<PlanBlock>): List<Filler> {
+    /**
+     * Who is in each of [stretches] once the plan is made: who runs right before it, or right after ([runs]) — of the two, who has the less
+     * of their [minimum]; else that one where it is whom [chosen] gave it to: a break that comes where they were leaves them there —, else
+     * whom [chosen] gave it to.
+     */
+    fun laid(stretches: List<Stretch>, chosen: List<PlanBlock>, runs: List<PlanBlock>, minimum: Map<TaskId, Long> = emptyMap()): List<Filler> {
         if (stretches.isEmpty()) return emptyList()
-        val before = runs.groupBy({ it.endMillis }, { it.taskId })
-        val after = runs.groupBy({ it.startMillis }, { it.taskId })
+        val before = runs.groupBy { it.endMillis }
+        val after = runs.groupBy { it.startMillis }
         val out = ArrayList<Filler>()
+        val laidAt = HashMap<Long, Filler>()
+        val startingAt = stretches.associateBy { it.startMillis }
+        // What part of its minimum the run of [id] that ends at [at], or begins there, is short of, with what it has of the breaks before.
+        fun short(id: TaskId, at: Long, ahead: Boolean): Double {
+            val least = minimum[id]?.takeIf { it > 0L } ?: return 0.0
+            var had = 0L
+            var x = at
+            while (had < least) {
+                val part = (if (ahead) after else before)[x]?.firstOrNull { it.taskId == id }
+                if (part != null) {
+                    had += part.endMillis - part.startMillis
+                    x = if (ahead) part.endMillis else part.startMillis
+                } else if (ahead) {
+                    x = startingAt[x]?.endMillis ?: break
+                } else {
+                    val filler = laidAt[x] ?: break
+                    if (filler.taskId == id) had += filler.endMillis - filler.startMillis
+                    x = filler.startMillis
+                }
+            }
+            return (1.0 - had.toDouble() / least).coerceAtLeast(0.0)
+        }
         for ((k, s) in stretches.withIndex()) {
             fun may(id: TaskId?) = id != null && s.may.any { it.first == id }
             val last = out.lastOrNull()?.takeIf { it.endMillis == s.startMillis }
-            val left = before[s.startMillis]?.firstOrNull(::may) ?: last?.takeIf { !it.alone && may(it.taskId) }?.taskId
-            val right = after[s.endMillis]?.firstOrNull(::may)
-            val id = left ?: right ?: last?.taskId?.takeIf(::may) ?: chosen[k].taskId!!
-            out += Filler(id, s.startMillis, s.endMillis, alone = left == null && right == null && s.passing)
+            val left = before[s.startMillis]?.firstOrNull { may(it.taskId) }?.taskId ?: last?.takeIf { !it.alone && may(it.taskId) }?.taskId
+            val right = after[s.endMillis]?.firstOrNull { may(it.taskId) }?.taskId
+            val shorter =
+                if (left == null || right == null || left == right) null
+                else (short(right, s.endMillis, ahead = true) - short(left, s.startMillis, ahead = false)).let { if (it > 0.0) right else if (it < 0.0) left else null }
+            val id = shorter ?: chosen[k].taskId?.takeIf { it == right } ?: left ?: right ?: last?.taskId?.takeIf(::may) ?: chosen[k].taskId!!
+            out += Filler(id, s.startMillis, s.endMillis, alone = left == null && right == null).also { laidAt[s.endMillis] = it }
         }
         return out
     }

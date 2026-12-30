@@ -403,7 +403,9 @@ model exists to prevent.
   demands keeps them out (`keptOut`), as a block placed by hand does, and what it asks because of a run of the plan never does — the run
   draws back (what is proposed for the goals is ignored there). A break whose own demand cannot be begins
   later (`unfit` → `PeriodKinds.breakNotFromKind` → `Spec.notFrom`, a mark that refuses the START only: the rest a break is moved back
-  to goes through it); of two breaks, the later moves.
+  to goes through it); of two breaks, the later moves. Right after something is the next millisecond: from that very position on, it went
+  back by one at each reading. And whom a break asks for AROUND it is no rest it could be put in (`breakPausedKind`), or it would follow
+  its own demand from place to place; in its own place, they are a rest like any (2026-12-30, `RandomAccountsTest`).
 - **Read once, told once**: a pass is no plan the app shows; the sinks (the run's report, `idleSink`) hear of the last one alone.
 - **A rule that can never hold is refused when it is written** (R71, `UserRules.check`), and an edit whose rules cannot be read in
   time is refused with it (R96, `SchedulerDomain.userRulesComputeInTime`, `EditRefusal`).
@@ -756,8 +758,12 @@ mode switched on last holds. A plan is made as if the mode lasted.
   the instant fill is `InstantSchedule.repair`: the old runs laid as they are wherever the task is still permitted and
   no other task's pre-placed block is entered (`ScoreModel.runLimit`), the rest given by the instant schedule's ruled
   policy up to where the old script holds again, on a model from the fill's start: no past replayed, nothing scored.
+  **Where the breaks have moved** (2026-12-30; *"Reach the minimum time targets as much as possible"*), a gap no longer than a
+  break is where one was: it goes to the one of its two neighbours that has the less of its minimum, never to a run of its own. And
+  a run a break has come over goes on for as long as that took, as far as its minimum and as the next run has more than its own
+  (`ScheduleFill.wholeAgain`) — not at the user's own edit of the script, which ends where they wrote it (`asWritten`). `NoStrayPieceTest`.
   The replay of every task's past and the offsets `InstantSchedule.plan` scores per part were most of its cost (67–400
-  ms on account 3). With quantities, or nothing in force, the instant schedule plans it as before.. A warm-up of this code at launch was tried and dropped
+  ms on account 3). With quantities, or nothing in force, the instant schedule plans it as before. A warm-up of this code at launch was tried and dropped
   (2026-12-11): run beside the walk through the stretch the app was closed, it made the walk 3.5× slower for ~50 ms
   gained; the one kept (`InstantWarmUp`) runs on a made-up account while the account is read from disk, before that
   walk (`display-hot-path.md`). Timed step by step by `:shared:scriptsProbe` through `perf.InstantTrace`.

@@ -79,9 +79,15 @@ needs the eyes.
   `keptForDrawn` says who is kept out of where so that the breaks a plan was made for are those it draws.
 - **What the plan leaves empty** is kept in memory (`state.plannedIdle`), never stored: `breakEnvironment` reads it with the
   user's removals (`script.leftEmpty`) and the last plan's own gaps.
-- **Who is in a break** (`InTheBreaks`): whoever may be there by its resilience, the task whose run it touches, else the one
-  furthest under its share. It is a run like any other (`auto/`). What they have there counts for the rest of the plan
-  (`ScoreModel`'s `given`).
+- **Who is in a break** (`InTheBreaks`): whoever may be there by its resilience, the task whose run it touches — of two, the
+  one that has the less of its minimum —, else the one furthest under its share. On the calendar it is a run like any other.
+  What they have there counts for the rest of the plan (`ScoreModel`'s `given`).
+- **Who is there for a break alone is in no run of the plan** (2026-12-30; `auto/break/`, `isBreakFiller`): they go with the
+  break, wherever it goes. No plan is made of them (`placementsOf`), none is sent to another device with them; the breaks read
+  them like the rest of the plan (`eyesRests`). Kept as a run they stayed where the break had been: 5 minutes of a task in the
+  middle of another one's run, against *"Reach the minimum time targets as much as possible"*. `NoStrayPieceTest`.
+- **A break that keeps turning as the plan is laid again leaves a rest in its place**, whether it is there or not
+  (`keptAsRest`): one due for the few minutes before a block of the user's, say, is no longer once who rests the eyes is there.
 - **A pause of one run at a break is part of that run's rest** (`underPauses`, `breakPausedKind`).
 - **Where the user's rules and the breaks turn in circles** (a rule that empties the time before the very break it reads), the
   break's own time is left without screen tasks (`BreakEnvironment.paused`).

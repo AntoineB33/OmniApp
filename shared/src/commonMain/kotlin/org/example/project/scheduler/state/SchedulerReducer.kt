@@ -4612,6 +4612,7 @@ object SchedulerReducer {
                 instant = true,
                 adoptedPlacements = runs,
                 sameRules = true,
+                asWritten = !placed.isEmpty,
             )
         // (the rules repeat as they did: the cycle is theirs, not the breaks')
         return if (edited === state && filled == state.panels && idle == state.plannedIdle) state else edited.copy(panels = filled, plannedIdle = idle)

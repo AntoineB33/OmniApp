@@ -457,8 +457,7 @@ class HeldScriptTest : HeldBlockExample() {
             }
         }
         assertTrue(overs.size >= 20)
-        // (what the breaks leave of who was in one makes two schedules of the scheduler's own, seconds apart, differ by whole runs)
-        if (!breaks) assertVeryGood("with nights, ${maker.plans} plans, from ${from / MIN} to ${to / MIN} min", overs, fewOf = 5)
+        assertVeryGood("with nights${if (breaks) " and breaks" else ""}, ${maker.plans} plans, from ${from / MIN} to ${to / MIN} min", overs, fewOf = 5)
     }
 
     @Test

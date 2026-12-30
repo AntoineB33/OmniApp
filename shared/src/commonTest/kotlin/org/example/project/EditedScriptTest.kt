@@ -173,6 +173,25 @@ class EditedScriptTest {
         assertSame(e, e.edited { it }, "its own text says it")
     }
 
+    /** A run a break has come over goes on for as long as that took where the plan is laid again; not past where the user has just had it end. */
+    @Test
+    fun a_task_put_over_a_break_ends_where_the_user_wrote_it() {
+        val s = planned(
+            account(listOf("Read", "Walk")).let { SchedulerReducer.reduce(it, SchedulerIntent.SetTaskMinimumTime(it.task("Walk"), 60)) }
+                .let { SchedulerReducer.reduce(it, SchedulerIntent.SetTaskMinimumTime(it.task("Read"), 5)) },
+        )
+        // A break in the middle of a run of the other task, which has more than its minimum.
+        val rest = s.panels.filter { it.screenBreak && it.startEpochMillis > now }.sortedBy { it.startEpochMillis }
+            .first { s.runs("Walk", it.startEpochMillis - 10 * MIN, it.endEpochMillis + 25 * MIN).isEmpty() }
+        val from = rest.startEpochMillis / 1000 * 1000 - 10 * MIN
+        val to = rest.endEpochMillis / 1000 * 1000 + 10 * MIN
+        val line = s.text().lines().single { it.trimStart().startsWith("put \"Read\" on ") && "(${at(rest.endEpochMillis)}, " in it }
+        val e = s.edited { it.replace(line, line + "\n  put \"Walk\" on (${at(from)}, ${at(to)}];") }.accepted()
+        val walk = e.runs("Walk", from - 10 * MIN, to + 10 * MIN)
+        assertTrue(walk.any { it.first < rest.startEpochMillis } && walk.any { it.second > rest.endEpochMillis }, "it is on both sides of the break: $walk")
+        assertTrue(abs(walk.maxOf { it.second } - to) <= 1000, "it ends where they had it end: ${(walk.maxOf { it.second } - to) / 1000} s later")
+    }
+
     @Test
     fun a_task_taken_off_leaves_its_place_empty_until_a_generator_plans_again() {
         val s = planned()

@@ -3689,7 +3689,7 @@ class SchedulerEngine(
     /** The runs of the plan [state] holds from [now] on, as the wire carries them (at most [MAX_PUBLISHED_PLACEMENTS]). */
     private fun futurePlacements(state: SchedulerState, now: Long): List<PeerPlacement> =
         state.panels.asSequence()
-            // (who is in a 20s break alone is each device's to lay, with the breaks it has)
+            // (who is there for a break alone is each device's to lay, with the breaks it has)
             .filter { SchedulerDomain.isPlanRun(it) && !SchedulerDomain.isBreakFiller(it) && it.endEpochMillis > now }
             .sortedBy { it.startEpochMillis }
             .take(MAX_PUBLISHED_PLACEMENTS)

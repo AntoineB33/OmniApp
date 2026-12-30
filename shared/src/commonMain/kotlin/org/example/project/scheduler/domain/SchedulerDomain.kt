@@ -1659,7 +1659,8 @@ object SchedulerDomain {
      * **and** the same [TaskPanel.pinned] flag into one panel spanning both. A null taskId (a calendar-
      * only "New task") is never "the same task" as anything, so it is left alone. The surviving panel
      * keeps the earlier one's id/title/pin and stays `auto` only when both fused panels were auto (a
-     * user-authored panel makes the result user-authored). Panels whose pin state differs are never
+     * user-authored panel makes the result user-authored); a run of the plan with who is in the break before it
+     * ([isBreakFiller]) is that run. Panels whose pin state differs are never
      * fused, so a pinned and a non-pinned panel of the same task can sit side by side; nor is one that repeats, or
      * an occurrence of it, which is no part of what it touches. Returns the
      * input unchanged (same order, same instance content) when nothing merges.
@@ -1704,6 +1705,7 @@ object SchedulerDomain {
                         keep.alternativeSpans
                     }
                 result[into] = keep.copy(
+                    id = if (isBreakFiller(keep)) panel.id else keep.id,
                     // Where either held only at the line, the fused run does.
                     heldAtLine =
                         if (keep.heldAtLine.isEmpty() && panel.heldAtLine.isEmpty()) keep.heldAtLine
@@ -3089,12 +3091,13 @@ object SchedulerDomain {
             for (k in read.under.keptAround) {
                 read.keeps += RestrictivePeriod(nowMillis, seenUntil, PeriodKinds.breakKeepsKind(breakLabelOfKind(k.by) ?: continue, breakLabelOfKind(k.kind) ?: continue, k.fromMillis, k.toMillis), "the rules")
             }
-            // (whom a break itself asks for is no rest it could be put in: it would follow its own demand)
+            // (whom a break itself asks for around it is no rest it could be put in: it would follow its own demand, from place to place)
             val itsOwn =
                 if (read.ruled.underTheBreaks == null) emptyList()
                 else {
                     fun only(of: UserRules.Outputs) = mergeOccupied(of.periods.filter { it.kind == PeriodKinds.ONLY_TASKS }.map { TaskTimeRange(it.startMillis, it.endMillis) })
-                    subtractRegions(only(read.ruled), only(read.under)).flatMap { t ->
+                    val inThem = mergeOccupied(read.breaks.map { TaskTimeRange(it.startEpochMillis - UserRules.EDGE_MILLIS, it.endEpochMillis + UserRules.EDGE_MILLIS) })
+                    subtractRegions(only(read.ruled), mergeOccupied(only(read.under) + inThem)).flatMap { t ->
                         dynamicPeriodSpecs(state.screenBreaks).map { RestrictivePeriod(t.startEpochMillis, t.endEpochMillis, PeriodKinds.breakPausedKind(it.label), "the rules") }
                     }
                 }
@@ -3133,7 +3136,7 @@ object SchedulerDomain {
             // the other until they agree, from the breaks known — a reading settles at least the first one that moved. Breaks read
             // before would come back for ever: nobody is left where the first of them turns.
             var on = if (readsBreaks) ahead else emptyList()
-            val out = RuledBreaks(read(on), lived)
+            val out = RuledBreaks(read(on), lived + on)
             if (readsBreaks) {
                 val seen = HashSet<List<Triple<String, Long, Long>>>()
                 var left = BREAKS_READ_AGAIN
@@ -3151,6 +3154,7 @@ object SchedulerDomain {
                         }
                         on = next
                         out.ruled = read(on)
+                        out.breaks = lived + on
                     }
                     if (--left == 0) {
                         org.example.project.scheduler.platform.Diagnostics.log("user rules: they and the breaks did not agree in $BREAKS_READ_AGAIN readings")
@@ -3158,7 +3162,6 @@ object SchedulerDomain {
                     }
                 }
             }
-            out.breaks = lived + on
             return out
         }
         val settled = panels.filterNot { (isScheduledRun(it) || it.screenBreak) && it.endEpochMillis > nowMillis }
@@ -3299,7 +3302,7 @@ object SchedulerDomain {
                     }
                 // (who may be where is a function of the resilience alone, but where a period names tasks)
                 val asked = if (asking.any { PeriodKinds.namesTasks(it.kind) || PeriodKinds.refusedTaskOf(it.kind) != null }) leaves else leaves.distinctBy { it.resilience }
-                val plan = (planned?.filterNot(::isBreakFiller) ?: panels).filter { isPlanRun(it) && it.endEpochMillis > nowMillis }
+                val plan = (planned ?: panels).filter { isPlanRun(it) && it.endEpochMillis > nowMillis }
                 val whereOneMayBe = HashMap<List<PlanTask>, List<TaskTimeRange>>()
                 fun whereOneMayBe(may: List<PlanTask>): List<TaskTimeRange> =
                     whereOneMayBe.getOrPut(may) {
@@ -6070,6 +6073,8 @@ object SchedulerDomain {
         instant: Boolean = false,
         /** [adoptedPlacements] are the plan in force, for the rules in force ([ScheduleFill.Input.sameRules]). */
         sameRules: Boolean = false,
+        /** The user has just edited [adoptedPlacements] ([ScheduleFill.Input.asWritten]). */
+        asWritten: Boolean = false,
         // `docs/scheduler_score.md` § *Degradation*: the wall time this fill may spend past its step-bounded passes —
         // the exhaustive search that certifies the best continuation, and the platform's solver. NONE for every fill
         // that answers a display or a press.
@@ -6141,7 +6146,7 @@ object SchedulerDomain {
                                 },
                                 unrollOnly = unrollOnly, instant = instant || atOnce || again != null, sameRules = sameRules || again != null,
                                 noPast = noPast, userRulesPlanned = planned,
-                                userRulesHeld = held, userRulesSink = read, leftEmpty = if (sameRules) state.script.leftEmpty else emptyList(),
+                                userRulesHeld = held, userRulesSink = read, leftEmpty = if (sameRules) state.script.leftEmpty else emptyList(), asWritten = asWritten,
                                 checked = checked.takeIf { again == null }, found = found,
                                 // (of several passes, the plan returned is not the one the search found: it is told of that one alone)
                                 overSink = overSink.takeIf { found != null || !byItsRules && !breaksFollow },
@@ -6373,7 +6378,7 @@ object SchedulerDomain {
     fun planInForce(state: SchedulerState, nowMillis: Long): List<org.example.project.scheduler.model.RulePlacement> =
         placementsOf(state.panels.filter { it.endEpochMillis > nowMillis })
 
-    /** The runs of the plan among [panels], as another plan is made of them: who is in a 20s break alone is laid again with it. */
+    /** The runs of the plan among [panels], as another plan is made of them: who is there for a break alone ([isBreakFiller]) is laid again with it. */
     fun placementsOf(panels: List<TaskPanel>): List<org.example.project.scheduler.model.RulePlacement> =
         placements(panels.filter { isPlanRun(it) && !isBreakFiller(it) })
 
@@ -6595,12 +6600,12 @@ object SchedulerDomain {
     fun isScheduledRun(panel: TaskPanel): Boolean =
         panel.auto && !panel.pinned && !panel.chore && panel.taskId != null && !panel.isRestrictivePeriod
 
-    /** Id prefix of a run that is only who is in a 20s break ([InTheBreaks]), and no run of the plan's own. */
+    /** Id prefix of a run that is only who is in a break ([InTheBreaks]), and no run of the plan's own. */
     const val BREAK_FILLER_ID_PREFIX: String = "auto/break/"
 
     /**
-     * Whether [panel] is there for the length of a 20s break alone: laid again with the breaks, wherever they are, so no plan is
-     * handed on with it ([planInForce], [placementsAhead]).
+     * Whether [panel] is there for the length of a break alone: laid again with the breaks, wherever they are, so no plan is
+     * handed on with it ([planInForce], [placementsAhead]). On the calendar, and for the breaks that read the plan, it is a run like any other.
      */
     fun isBreakFiller(panel: TaskPanel): Boolean = panel.id.startsWith(BREAK_FILLER_ID_PREFIX) && isPlanRun(panel)
 
@@ -6860,7 +6865,9 @@ object SchedulerDomain {
      * do, and only who runs around them changes. One still turns where a task that refuses it rests the eyes right before it is due:
      * it goes back to where that rest began, the task has to leave, and nothing takes it back there any more. As soon as it is seen
      * back where it was, that task is kept out of there; and so it is where the plan settled on such a break, and the
-     * calendar, which finds nobody there, would draw it later ([Making.drawn]). One after the other they settle from the chip on, so
+     * calendar, which finds nobody there, would draw it later ([Making.drawn]). Another turns where it is due for the few minutes left before
+     * a block of the user's: with a task that rests the eyes there it is no longer, and without it is again. One that keeps
+     * turning, whoever is in its place does not need the eyes ([keptAsRest]). One after the other they settle from the chip on, so
      * the passes go on as long as they get further, [BREAKS_PASSES_MOST] at most.
      */
     private fun heldToItsBreaks(state: SchedulerState, nowMillis: Long, horizonMillis: Long, instant: Boolean, budget: SearchBudget, making: Making): Filled {
@@ -6887,7 +6894,9 @@ object SchedulerDomain {
                     else made?.let { was ->
                         val changed = firstChange(was, asked)
                         if (changed > until) { until = changed; last = maxOf(last, minOf(pass + BREAKS_PASSES_AGAIN, BREAKS_PASSES_MOST)) }
-                        if (pass > free && (pass > free + BREAKS_KEPT_FROM || before.any { firstChange(it, asked) > changed })) held += keptOutOfTurning(state, was, asked).filter { it !in held }
+                        val turning = before.any { firstChange(it, asked) > changed }
+                        val long = pass > free + BREAKS_KEPT_FROM
+                        if (pass > free && (long || turning)) held += keptOutOfTurning(state, was, asked).ifEmpty { if (long && turning) keptAsRest(state, was, asked) else emptyList() }.filter { it !in held }
                         before += was
                         if (before.size > BREAKS_KEPT_FROM) before.removeAt(0)
                     }
@@ -6935,6 +6944,12 @@ object SchedulerDomain {
         val until = minOf(maxOf(gone.startMillis, came.startMillis), from + DynamicPeriods.STRETCH_LONG_MILLIS)
         return leavesByScreen(state).offScreen.filter { t -> state.periodKindConfig.kindsOf(gone.kind).any { t.resilienceFor(it) <= 0.0 } }
             .map { RestrictivePeriod(from, until, PeriodKinds.noTaskKind(it.id)) }
+    }
+
+    /** Out of the place of the first break that turned from [was] to [now]: whoever needs the eyes. A rest it stays, with a break there or without. */
+    private fun keptAsRest(state: SchedulerState, was: Set<RestrictivePeriod>, now: Set<RestrictivePeriod>): List<RestrictivePeriod> {
+        val first = (was.filter { it !in now } + now.filter { it !in was }).filter { it.kind in PeriodKinds.BREAK_KINDS }.minByOrNull { it.startMillis } ?: return emptyList()
+        return listOf(RestrictivePeriod(first.startMillis, first.endMillis, PeriodKinds.NO_TASKS, "the breaks", without = leavesOnScreen(state).mapTo(LinkedHashSet()) { it.id }))
     }
 
     /**
@@ -7353,6 +7368,7 @@ object SchedulerDomain {
         userRulesSink: ((UserRules.Outputs, List<RestrictivePeriod>) -> Boolean)? = null,
         /** Where the user left the plan in force empty, when this one goes on with it. */
         leftEmpty: List<TaskTimeRange> = emptyList(),
+        asWritten: Boolean = false,
         /** Only how far each total of time can go ([quantityMost]): handed here, and the fill searches nothing. */
         quantityMostSink: ((List<Pair<PlanQuantity, Long>>) -> Unit)? = null,
         /** Those of [userRulesPlanned] this fill lays over, whatever it makes. */
@@ -7773,6 +7789,10 @@ object SchedulerDomain {
                     instant = instant,
                     sameRules = sameRules,
                     leftEmpty = leftEmpty,
+                    asWritten = asWritten,
+                    // (with what is rounding beside one, or kept free there by a rule of the user's)
+                    breakMillis = state.screenBreaks.maxOfOrNull { it.durationMillis + InTheBreaks.LEAST_MILLIS + 2 * UserRules.EDGE_MILLIS } ?: 0L,
+                    mayBeInTheBreaks = stretches.flatMapTo(HashSet()) { s -> s.may.map { it.first } },
                     given = if (stretches.isEmpty()) emptyList() else offScreenHead.filter { it.endMillis > nowMillis } + inThem,
                 )
         // Asked only how far the totals of time can go ([quantityMost]): the model the search builds, and no search.
@@ -7840,6 +7860,7 @@ object SchedulerDomain {
             InTheBreaks.laid(
                 stretches, inThem,
                 offScreenHead + placements.filter { it.taskId in offScreenIds }.map { PlanBlock(it.taskId, it.startMillis, it.endMillis) },
+                minimum = offScreen.associate { it.id to it.minimumMillis },
             ).filter { it.startMillis < horizon }
         var fillerCounter = 0
         fun nextFillerId(): String {

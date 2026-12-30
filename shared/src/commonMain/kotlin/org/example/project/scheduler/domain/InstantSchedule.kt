@@ -136,6 +136,9 @@ class InstantSchedule(val model: ScoreModel) {
      * from [start] to [untilU]. A run of [previous] to nobody ([ScoreModel.IDLE]) is a stretch the user left empty in the
      * script ([GeneratedScript.leftEmpty]): it stays empty ([ScoreModel.emptyLimit]).
      *
+     * A gap of [previous] no longer than a break ([breakMillis]) is where one was that has moved: too short for a run of its own, it goes
+     * to one of the two beside it, the one that has the less of its minimum (*"Reach the minimum time targets as much as possible."*).
+     *
      * Cheap by construction: no past replayed (the caller hands a cursor at the repair's start, every lag at zero) and
      * nothing scored but which task opens a bare line with a pre-placed task in sight ([bestOpening]) — the offsets [plan] tries, each settled and scored per part, and the replay of every task's past
      * before them were most of an instant fill's cost (67–400 ms on a 336-task account, 2026-12-11). The big scheduler's
@@ -148,13 +151,23 @@ class InstantSchedule(val model: ScoreModel) {
         forcedFirst: Int = -1,
         refusedFirst: Int = -1,
         among: Set<Int> = emptySet(),
+        breakMillis: Double = 0.0,
     ): List<ScheduleOptimizer.Run> {
         val cursor = start.copy()
         // The line's first run is the one [ScheduleOptimizer.firstOptions] allows (§7/§13, a restriction at the line): a run
         // of [previous] it does not allow is no run here, and [ruled] decides it.
         var decided = false
+        fun mayBeNext(task: Int): Boolean = decided || task in ScheduleOptimizer.firstOptions(model.choicesAt(cursor.u), forcedFirst, refusedFirst, among)
         val out = ArrayList<ScheduleOptimizer.Run>()
         val sorted = previous.filter { it.toU > cursor.u + ScoreModel.EPS }.sortedBy { it.fromU }
+        // How long the run of [previous] that begins with the [i]th goes on.
+        fun lengthFrom(i: Int): Double {
+            var k = i
+            while (k + 1 < sorted.size && sorted[k + 1].task == sorted[i].task && sorted[k + 1].fromU <= sorted[k].toU + breakMillis) k++
+            return sorted[k].toU - sorted[i].fromU
+        }
+        // What part of its minimum a run of [task] of this length is short of.
+        fun short(task: Int, length: Double): Double = if (model.minimum[task] <= 0.0) 0.0 else (1.0 - length / model.minimum[task]).coerceAtLeast(0.0)
         var idx = 0
         var guard = 0
         while (cursor.u < untilU - ScoreModel.EPS && guard++ < MAX_DECISIONS) {
@@ -163,15 +176,28 @@ class InstantSchedule(val model: ScoreModel) {
             val r = sorted.getOrNull(idx)
             if (model.fixedAt(u) >= 0) decided = true
             val empty = r != null && r.task == ScoreModel.IDLE
-            if (r != null && r.fromU <= u + ScoreModel.EPS && model.fixedAt(u) < 0 && (empty || model.permitted(r.task, u) &&
-                    (decided || r.task in ScheduleOptimizer.firstOptions(model.choicesAt(u), forcedFirst, refusedFirst, among)))
-            ) {
+            if (r != null && r.fromU <= u + ScoreModel.EPS && model.fixedAt(u) < 0 && (empty || model.permitted(r.task, u) && mayBeNext(r.task))) {
                 val e = minOf(r.toU, untilU, if (empty) model.emptyLimit(cursor) else model.runLimit(r.task, cursor))
                 if (e > u + ScoreModel.EPS) {
                     model.serve(cursor, r.task, e)
                     out += ScheduleOptimizer.Run(r.task, u, e, r.alternative)
                     decided = true
                     continue
+                }
+            }
+            if (r != null && r.fromU > u + ScoreModel.EPS && model.fixedAt(u) < 0) {
+                val end = minOf(r.fromU, model.nextFixedStart(u), untilU)
+                if (end - u <= breakMillis) {
+                    fun mayGoOver(task: Int) = task >= 0 && mayBeNext(task) && model.runLimit(task, cursor) >= end - ScoreModel.EPS
+                    val before = cursor.run.takeIf(::mayGoOver)
+                    val after = r.task.takeIf { end >= r.fromU - ScoreModel.EPS && mayGoOver(it) }
+                    val next = if (before != null && (after == null || short(before, cursor.runLen) >= short(after, lengthFrom(idx)))) before else after
+                    if (next != null) {
+                        model.serve(cursor, next, end)
+                        out += ScheduleOptimizer.Run(next, u, end, if (next == before) out.lastOrNull()?.alternative ?: -1 else r.alternative)
+                        decided = true
+                        continue
+                    }
                 }
             }
             // A gap of [previous], or a stretch its run may no longer hold: the policy, up to where [previous] may hold

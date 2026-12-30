@@ -26,6 +26,9 @@ class RandomAccountsTest {
     /** And those whose plan turned between two sets of breaks, or left to nobody what it had kept somebody out of for a break that has moved since. */
     private val turned = listOf<Long>(300009, 300089, 300212, 300307, 300344, 302190, 302249, 304192)
 
+    /** And those where the task a rule asks for at each break had the break leave its place, or go back by a millisecond at each reading. */
+    private val drivenOut = listOf<Long>(15, 43, 59, 101, 109, 156, 365, 380, 395, 414, 446)
+
     @BeforeTest
     fun utc() {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
@@ -46,7 +49,7 @@ class RandomAccountsTest {
             val v = RandomAccounts(family).verdict(seed, atOnceOnly, dump = one != null)
             if (v != null) judged++
             if (one != null) println("$family: ${v ?: "refused"}\n${v?.dump}")
-            v?.takeIf { it.wrong.isNotEmpty() }
+            v?.takeIf { it.wrong.isNotEmpty() || it.unsettled }
         }
         assertEquals(emptyList(), wrong.map { it.toString() }, "$family")
         if (one == null) assertTrue(judged >= seeds.size / 4, "$family: only $judged of ${seeds.size} accounts were judged")
@@ -62,5 +65,5 @@ class RandomAccountsTest {
     fun with_rules_that_ask_for_something_around_what_the_user_placed() = holds(RandomAccounts.Family.Asking, 40, listOf(400007, 400245, 400332, 400563), atOnceOnly = true)
 
     @Test
-    fun with_a_rule_that_asks_for_a_task_because_of_a_break() = holds(RandomAccounts.Family.AskingOfABreak, 25, listOf(7, 9, 63, 103, 107, 119, 168, 400035, 400044, 400080, 400141, 400146, 400157, 400169), atOnceOnly = true)
+    fun with_a_rule_that_asks_for_a_task_because_of_a_break() = holds(RandomAccounts.Family.AskingOfABreak, 25, listOf<Long>(7, 9, 63, 103, 107, 119, 168, 400035, 400044, 400080, 400141, 400146, 400157, 400169) + drivenOut, atOnceOnly = true)
 }

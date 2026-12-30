@@ -145,7 +145,9 @@ class HeldScript(
             head?.let { out += if (it.id in taken) it.copy(id = nextId()) else it }
             for (i in a.others.indices) {
                 val at = between(TaskTimeRange(a.others[i].startEpochMillis, a.others[i].endEpochMillis), TaskTimeRange(b.others[i].startEpochMillis, b.others[i].endEpochMillis), f)
-                out += a.others[i].copy(startEpochMillis = at.startEpochMillis, endEpochMillis = at.endEpochMillis)
+                // (who is in a break is not laid over what is held either)
+                val laid = if (SchedulerDomain.isBreakFiller(a.others[i])) SchedulerDomain.subtractRegions(listOf(at), ranges).firstOrNull() ?: continue else at
+                out += a.others[i].copy(startEpochMillis = laid.startEpochMillis, endEpochMillis = laid.endEpochMillis)
             }
             out.sortBy { it.startEpochMillis }
             return held.copy(

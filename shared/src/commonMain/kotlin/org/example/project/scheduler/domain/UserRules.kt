@@ -1499,6 +1499,8 @@ object UserRules {
             for ((who, where) in asks.standing) for ((a, b) in on(where)) periods += RestrictivePeriod(a, b, PeriodKinds.ONLY_TASKS, "the rules", only = OnlyTasks(who))
             periods += naming(asks.edges, "the rules")
             val withdrawn = naming(asks.withdrawn, "the rules")
+            // (right after a position: from the next millisecond on. Begun at that position itself, a break would go back by one at each reading)
+            fun from(p: Pos) = millis(p, nowMillis, untilMillis) + if (p.k > 0L && p >= Pos.ZERO) 1L else 0L
             // (asked of the line the breaks are placed on; what they ask themselves, of the one they are on)
             val readForThem = breaksAside || breaks.all.isEmpty()
             return Outputs(
@@ -1509,7 +1511,7 @@ object UserRules {
                     else asks.firm.flatMap { f -> asks.around(f)?.let { (from, to) -> kinds.filter { tasks.against(it, f.ask) }.map { KeptAround(f.cause!!.kind, it, from, to) } }.orEmpty() }.distinct(),
                 unfit =
                     if (readForThem) emptyList()
-                    else asks.firm.mapNotNull { f -> breaks.unfit(f, asks)?.let { Unfit(it.kind, millis(it.lo, nowMillis, untilMillis), millis(it.hi, nowMillis, untilMillis), beforeIt = lengthMillis(f.lost) == 0L) } }
+                    else asks.firm.mapNotNull { f -> breaks.unfit(f, asks)?.let { Unfit(it.kind, from(it.lo), millis(it.hi, nowMillis, untilMillis), beforeIt = lengthMillis(f.lost) == 0L) } }
                         .filter { it.endMillis > it.startMillis },
             )
         }

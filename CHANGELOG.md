@@ -8,6 +8,27 @@ Newest first within each section.
 
 ---
 
+### No piece of a task where a break was — 2026-12-30
+
+User, of the 5 minutes of a task a plan kept in the middle of another one's run: *"fix it, if you think it contradicts with the docs I wrote."* It
+does: *"Reach the minimum time targets as much as possible"* (`default constraints and optimization goals.md`). The same accounts have schedules
+without them: as good for the eyes, no more time with no task, and as close to the presence ratios.
+- **Who is there for a break alone goes with it**: they are in no run of the plan, as was so of a 20 s break already. Kept as a run, they
+  stayed where the break had been.
+- **Where a break was**, the time goes to the one of its two neighbours that has the less of its minimum; so does a break both may be in. **Where
+  one comes over a run**, the run goes on for as long as that took, if the next has the time to spare. Any account had this one, those of screen tasks
+  included: after an action in a break, until the big scheduler had planned again. The user's own edit of the script ends where they wrote it.
+- **While a block is dragged**, the schedule is as good with breaks as without: `HeldScriptTest` holds it to that now.
+- **Two faults in how the user's rules and the breaks answer each other**, which those pieces hid: a break followed the task it asked for around it from
+  place to place, and one that may not begin right after something went back by a millisecond at each reading. A plan of such an account took up to 31 s, now 7.
+- Before → after, short pieces between two runs: around a placed block, in 159 plans of 181 → none; after an action in a break, in 146 of 240 → none (on a copy
+  of the release account, 15 of 42 → none); of 240 random accounts planned by the big scheduler, in 84 → 8. Runs short of their minimum: 3.8 a plan → 0,
+  2.0 → 0.05 (that account: 1.83 → 0.88, as before the action), 2.8 → 1.1. The breaks for the eyes are where they
+  must be in all of them, the time with no task is the same (but one account of 840: 5 min more in two days), and the tasks are as close to their shares (55 min off in all
+  over two days, 53 before). No slower.
+- `NoStrayPieceTest`; `RandomAccountsTest` and `EditedScriptTest` have more, and the former now asks that every plan settles. Nothing new is saved or synced. Client
+  rebuild; no Supabase deploy.
+
 ### A dragged block has its best schedule in the frame that draws it — 2026-12-30
 
 `scheduler requirements.md` § *Anticipating changes*: *"The app would easily end up with a generated script that guarantees the best possible

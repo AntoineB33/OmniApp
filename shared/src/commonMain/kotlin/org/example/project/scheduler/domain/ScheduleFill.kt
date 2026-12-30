@@ -132,6 +132,12 @@ internal object ScheduleFill {
         val sameRules: Boolean = false,
         /** Where the user left the plan in force empty ([GeneratedScript.leftEmpty]): [sameRules] keeps it so. */
         val leftEmpty: List<TaskTimeRange> = emptyList(),
+        /** Whether [adopted] is what the user has just made of it: no run goes past where they had it end ([wholeAgain]). */
+        val asWritten: Boolean = false,
+        /** How long the longest of the breaks [adopted] was made around is: a gap of it no longer is where one was ([InstantSchedule.repair]). */
+        val breakMillis: Long = 0L,
+        /** Who may be in the breaks: one that comes over a run of theirs takes nothing from it ([wholeAgain]). */
+        val mayBeInTheBreaks: Set<TaskId> = emptySet(),
         /** Who is in the stretches of [periods] nobody is scheduled in ([ScoreModel], [InTheBreaks]). */
         val given: List<PlanBlock> = emptyList(),
         /**
@@ -404,14 +410,17 @@ internal object ScheduleFill {
                 val b = model.uAt(r.endEpochMillis)
                 if (b <= a + ScoreModel.EPS) null else ScheduleOptimizer.Run(ScoreModel.IDLE, a, b, -1)
             }
+            val lost = ArrayList<Double>()
+            val before = adoptedRuns(model, repairable, input.startMillis, alternatives = true, pulledBack = empty.isEmpty(), lost = lost)
             val runs =
                 InstantSchedule(model).repair(
                     model.cursor(model.uAt(input.startMillis)),
-                    adoptedRuns(model, repairable, input.startMillis, alternatives = true, pulledBack = empty.isEmpty()) + empty,
+                    wholeAgain(model, input, before, lost, empty) + empty,
                     emitU,
                     forcedFirst = input.forcedFirst?.let { model.indexOf[it] } ?: -1,
                     refusedFirst = input.refusedFirst?.let { model.indexOf[it] } ?: -1,
                     among = firstAmong(input, model),
+                    breakMillis = input.breakMillis.toDouble(),
                 )
             emit(model, runs, raw, emitU)
             val laid = group(raw)
@@ -538,7 +547,7 @@ internal object ScheduleFill {
     /**
      * [adopted] as runs on [model]'s clock, read exactly as [layAdopted] lays them (the first run pulled back onto the
      * line within [ADOPT_SKEW_MILLIS] — not where the user left some of it empty), so the legality asked of them is the
-     * legality of what would be laid.
+     * legality of what would be laid. [lost] is told how long of each is not on that clock: under a break there is now.
      */
     private fun adoptedRuns(
         model: ScoreModel,
@@ -546,6 +555,7 @@ internal object ScheduleFill {
         startMillis: Long,
         alternatives: Boolean = false,
         pulledBack: Boolean = true,
+        lost: MutableList<Double>? = null,
     ): List<ScheduleOptimizer.Run> {
         val sorted = adopted.filter { model.indexOf.containsKey(it.taskId) && it.endMillis > startMillis }.sortedBy { it.startMillis }
         return sorted.mapIndexedNotNull { k, p ->
@@ -556,8 +566,47 @@ internal object ScheduleFill {
             val a = model.uAt(start)
             val b = model.uAt(p.endMillis)
             if (b <= a + ScoreModel.EPS) null
-            else ScheduleOptimizer.Run(task, a, b, if (alternatives) p.alternativeTaskId?.let { model.indexOf[it] } ?: -1 else -1)
+            else {
+                lost?.add(p.endMillis - start - (b - a))
+                ScheduleOptimizer.Run(task, a, b, if (alternatives) p.alternativeTaskId?.let { model.indexOf[it] } ?: -1 else -1)
+            }
         }
+    }
+
+    /**
+     * [runs], those of the plan laid again, on the clock of the breaks there are now: one that a break has come over goes on for as long
+     * as it [lost] there — as far as its minimum, and as the one after it has more than its own. Not into what is left [empty].
+     */
+    private fun wholeAgain(
+        model: ScoreModel, input: Input, runs: List<ScheduleOptimizer.Run>, lost: List<Double>, empty: List<ScheduleOptimizer.Run>,
+    ): List<ScheduleOptimizer.Run> {
+        fun lostBy(k: Int): Double = if (model.tasks[runs[k].task].id in input.mayBeInTheBreaks) 0.0 else lost[k]
+        if (input.asWritten || runs.indices.none { lostBy(it) > ScoreModel.EPS }) return runs
+        // The pieces from the [i]th on are one run up to this one: those a break is between, or was.
+        fun lastOf(i: Int): Int {
+            var k = i
+            while (k + 1 < runs.size && runs[k + 1].task == runs[i].task && runs[k + 1].fromU <= runs[k].toU + input.breakMillis) k++
+            return k
+        }
+        val out = ArrayList(runs)
+        var reached = Double.NEGATIVE_INFINITY
+        var i = 0
+        while (i < runs.size) {
+            val k = lastOf(i)
+            val task = runs[i].task
+            val end = runs[k].toU
+            val missing = minOf((i..k).sumOf(::lostBy), model.minimum[task] - (end - maxOf(runs[i].fromU, reached)))
+            val next = runs.getOrNull(k + 1)
+            reached = end
+            if (missing > ScoreModel.EPS && next != null && model.fixedAt(end) < 0) {
+                val spare = (runs[lastOf(k + 1)].toU - next.fromU - model.minimum[next.task]).coerceAtLeast(0.0)
+                val most = minOf(model.runLimit(task, end), model.nextFixedStart(end), empty.filter { it.fromU >= end - ScoreModel.EPS }.minOfOrNull { it.fromU } ?: model.uEnd)
+                reached = minOf(end + missing, maxOf(next.fromU, end) + spare, most).coerceAtLeast(end)
+                if (reached > end + ScoreModel.EPS) out[k] = runs[k].copy(toU = reached)
+            }
+            i = k + 1
+        }
+        return out
     }
 
     /** A seed's placements as runs on [model]'s clock from [startMillis]; tasks the model does not know are dropped. */
