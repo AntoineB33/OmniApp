@@ -8,6 +8,24 @@ Newest first within each section.
 
 ---
 
+### A dragged block has its best schedule in the frame that draws it — 2026-12-30
+
+`scheduler requirements.md` § *Anticipating changes*: *"The app would easily end up with a generated script that guarantees the best possible
+schedule and doesn't call the schedulers as long as the user just keeps dragging the block."*
+- **While a block or one of its bounds is held, the app makes a script of it** (`HeldScript`): over each stretch of the hand's positions, one
+  schedule whose bounds move with the hand. The calendar reads it as it draws the move. Until now each position was planned once the hand
+  had come to it: the schedule was drawn a moment later, and a fast hand saw none until it rested.
+- On the example: at 660 positions no scheduler is called after the press, and the worst costs over the best schedule what an hour's
+  run three seconds short does. In a live drag, a week shown, 605 moves of 607 are answered at once (none before), for less processor time.
+- With nights and breaks, what the script says keeps those the scheduler has there. A hand that turns back waits for one plan: "no A" is
+  left where the block went, so it is another state.
+- **Only where it is easy** (*"it must not be an excuse to increase the cpu usage for little gain"*): one plan within 0.2 s, and all of them within
+  what they save. On a large account (141 tasks) a plan takes 0.2 to 0.3 s: a drag goes on as before, unless `q` is 0.5 or more.
+- **Schedules are found faster, and are the same**: on that account a day takes 0.5 s instead of 0.95, a week 6.9 s instead of 10.4; for a
+  held block, whose plans name no alternative, 0.2 s and 2.2 s.
+- `HeldScriptTest`; `CalendarElementDragTest`, `HeldDragPreviewTest` and `ScheduleImproverTest` have more. Nothing new is saved or synced.
+  Client rebuild; no Supabase deploy.
+
 ### Around a placed block, the best schedule at every position — 2026-12-30
 
 `scheduler requirements.md` § *Anticipating changes* gives an example: two equal tasks, a 1 h block of one of them dragged, the best schedule wherever

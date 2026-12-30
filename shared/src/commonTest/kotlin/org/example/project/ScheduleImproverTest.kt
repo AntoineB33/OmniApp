@@ -1,13 +1,16 @@
 package org.example.project
 
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.PlanBlock
 import org.example.project.scheduler.domain.PlanTask
 import org.example.project.scheduler.domain.PlanWindow
+import org.example.project.scheduler.domain.ScheduleImprover
 import org.example.project.scheduler.domain.ScheduleOptimizer
 import org.example.project.scheduler.domain.ScoreModel
+import org.example.project.scheduler.domain.Stretch
 import org.example.project.scheduler.model.TaskId
 
 /**
@@ -108,5 +111,65 @@ class ScheduleImproverTest {
             assertEquals(s * (2.0 * m.minimum[i] + s), m.shortfallCost(i, s) / (unit * m.tau[i]), 1e-6 * s * m.minimum[i])
         }
         assertEquals(0.0, m.shortfallCost(0, 0.0))
+    }
+
+    /**
+     * A move is judged without walking what comes after it again: what that costs is a formula of what the move leaves
+     * ([Stretch]) — the same as the walk, whatever it is entered with, in one piece or put together from several.
+     */
+    @Test
+    fun what_a_stretch_costs_is_what_walking_it_costs_whatever_it_is_entered_with() {
+        val random = Random(20261230)
+        for (n in listOf(3, 8)) {
+            val m = busyModel(n)
+            repeat(300) {
+                val i = random.nextInt(n)
+                assertTrue(m.hasStretches(i))
+                val cuts = List(2 + random.nextInt(8)) { random.nextDouble(24.0 * HOUR) }.sorted()
+                val c = m.cursor()
+                m.advance(c, i, cuts[0] / 2, served = random.nextBoolean())
+                m.advance(c, i, cuts[0], served = random.nextBoolean())
+                val (error, sum, squares) = Triple(c.lag[i], c.m1[i], c.m2[i])
+                val before = c.cost
+                val walked = Stretch()
+                val joined = Stretch()
+                for ((a, b) in cuts.zipWithNext()) {
+                    val served = random.nextBoolean()
+                    m.stretch(i, a, b, served, walked)
+                    joined.then(Stretch().also { m.stretch(i, a, b, served, it) })
+                    m.advance(c, i, b, served)
+                }
+                val cost = c.cost - before
+                for (s in listOf(walked, joined)) {
+                    assertEquals(cost, m.costOf(i, s, c, cuts[0], error, sum, squares), 1e-7 * maxOf(cost, 1e-3), "task $i over $cuts")
+                    assertEquals(c.lag[i] - error, s.moved, 1e-3)
+                }
+            }
+        }
+    }
+
+    /** From any continuation, not only the ones the rollout builds: judged by the walk, what comes out never costs more. */
+    @Test
+    fun any_continuation_comes_out_no_worse_and_as_legal() {
+        val random = Random(7)
+        val until = 24.0 * HOUR
+        for (n in listOf(3, 8)) {
+            val m = busyModel(n)
+            repeat(20) {
+                val runs = ArrayList<ScheduleOptimizer.Run>()
+                var u = 0.0
+                while (u < until - 1e-3) {
+                    val fixed = m.fixedAt(u)
+                    val task = if (fixed >= 0) fixed else (0 until n).filter { m.permitted(it, u) }.random(random)
+                    val end = if (fixed >= 0) m.fixedEnd(u) else minOf(u + random.nextInt(5, 90) * MIN, m.runLimit(task, u), m.nextFixedStart(u))
+                    runs += ScheduleOptimizer.Run(task, u, minOf(end, until), -1)
+                    u = runs.last().toU
+                }
+                val improved = ScheduleImprover(m, m.cursor(), until, pinFirstTask = false, budget = 5_000).improve(runs)
+                assertValid(m, improved, until)
+                val scores = ScheduleOptimizer(m)
+                assertTrue(scores.score(m.cursor(), improved) < scores.score(m.cursor(), runs), "n=$n")
+            }
+        }
     }
 }

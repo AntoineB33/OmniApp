@@ -130,7 +130,26 @@ class CalendarElementDrag {
         private set
 
     /** A block a day column holds by its own gesture: exactly where the hand has it, as its release would put it. */
-    data class Held(val block: PlacedRecord, val range: TaskTimeRange, val allowOverlap: Boolean)
+    data class Held(val block: PlacedRecord, val range: TaskTimeRange, val allowOverlap: Boolean) {
+        /** The edge the hand has it by — the one bound that is not where it stood —, or null for the whole block. */
+        val edge: CalendarEdge?
+            get() {
+                val start = range.startEpochMillis != block.fullStartMillis
+                val end = range.endEpochMillis != block.fullEndMillis
+                return if (start == end) null else if (start) CalendarEdge.Start else CalendarEdge.End
+            }
+
+        /** How far the hand has it from where it stood. */
+        val deltaMillis: Long
+            get() = if (edge == CalendarEdge.End) range.endEpochMillis - block.fullEndMillis else range.startEpochMillis - block.fullStartMillis
+    }
+
+    /**
+     * What is held with the hand [deltaMillis] from its press, as the release puts it ([puts]) — and with the hand anywhere
+     * else ([at]): the calendar as it was drawn when this was read, so it may be asked off the UI thread. [at] is null if it is
+     * not known where the hand would have it.
+     */
+    class Hold(val deltaMillis: Long, val puts: List<Held>, val at: ((deltaMillis: Long) -> List<Held>)?)
 
     /** The block a day column holds by its own gesture, or null. */
     var heldInCalendar: Held?
@@ -207,7 +226,7 @@ class CalendarElementDrag {
 
     /** Every block the elements [targets] have on the columns on screen — what the action's field lists. */
     fun blocksOf(targets: SearchDomain.CalendarDragTargets): List<PlacedRecord> =
-        calendarDragBlocks(columns.values.flatMap { it.records() }, targets, atMillis = null)
+        calendarDragBlocks(drawn(), targets, atMillis = null)
 
     /**
      * The press: hold [held], chosen at [atMillis] — the instant the pointer stands for. False where there is none.
@@ -260,41 +279,81 @@ class CalendarElementDrag {
      * Where each held block is put: moved by [deltaMillis], and — a period — over what the line leaves of it
      * there. A period the line leaves nothing of is not in the list: it stays where it was.
      */
-    fun targets(): List<Pair<PlacedRecord, TaskTimeRange>> {
-        val held = drag ?: return emptyList()
-        val delta = deltaMillis
-        if (delta == 0L) return emptyList()
-        val drawn = columns.values.flatMap { it.records() }
-        val breaks = drawn.filter { it.screenBreak }
+    fun targets(): List<Pair<PlacedRecord, TaskTimeRange>> = hold()?.puts.orEmpty().map { it.block to it.range }
+
+    /** What the drag holds, and where the hand has it ([targets]); null while it has it where it stood. */
+    fun hold(): Hold? {
+        val held = drag ?: return null
+        if (deltaMillis == 0L) return null
+        val at = placing(held)
+        val puts = at(deltaMillis)
+        for (put in puts) if (put != null) sweep(put.block, put.range)
+        return Hold(deltaMillis, puts.filterNotNull(), if (null in puts) null else { delta -> at(delta).mapIndexed { i, put -> put ?: puts[i]!! } })
+    }
+
+    /** Where each block of [held] is put with the pointer having moved it by a time (null: nothing of it is left there). */
+    private fun placing(held: Drag): (deltaMillis: Long) -> List<Held?> {
         val blocks = held.blocks
-        val heldKeys = blocks.mapTo(HashSet()) { calendarBlockKey(it) }
+        val edges = blocks.map { held.edges[calendarDragKey(it)] }
+        val drawn = drawn()
+        val breaks = drawn.filter { it.screenBreak }
+        // A task panel keeps its length across the breaks that refuse it, as under the column's own gesture; an
+        // edge is where the hand puts it (Overlap-Mode free: the release is the one to settle what it covers).
+        val refused = blocks.mapIndexed { i, block -> if (edges[i] == null) refusingBreaks(block, breaks, refuses) else emptyList() }
         // What a bound that sticks may land on: the bounds of every other block drawn ([stickOffset]).
-        val others: List<Long> by lazy {
-            drawn.filter { calendarBlockKey(it) !in heldKeys && it.layer == null }.flatMap { listOf(it.fullStartMillis, it.fullEndMillis) }
-        }
-        return blocks.mapNotNull { block ->
-            val kind = calendarPeriodKindOf(block)
-            val key = calendarDragKey(block)
-            val edge = held.edges[key]
-            fun bounds(d: Long): TaskTimeRange =
-                // A task panel keeps its length across the breaks that refuse it, as under the column's own gesture; an
-                // edge is where the hand puts it (Overlap-Mode free: the release is the one to settle what it covers).
-                if (edge == null) draggedBlockBounds(block, edge = null, d, armed = false, others = emptyList(), refusingBreaks(block, breaks, refuses))
-                else draggedBlockBounds(block, edge, d, armed = true, others = emptyList())
+        val stickMillis = held.stickMillis
+        val sticks = blocks.map { stickMillis > 0L && calendarDragKey(it) in held.sticks }
+        val heldKeys = blocks.mapTo(HashSet()) { calendarBlockKey(it) }
+        val others: List<Long> =
+            if (true !in sticks) emptyList()
+            else drawn.filter { calendarBlockKey(it) !in heldKeys && it.layer == null }.flatMap { listOf(it.fullStartMillis, it.fullEndMillis) }
+        val shares = held.shares
+        val atLine = atLine
+        fun put(i: Int, delta: Long): Held? {
+            val block = blocks[i]
+            val edge = edges[i]
+            fun bounds(d: Long): TaskTimeRange = draggedBlockBounds(block, edge, d, armed = edge != null, others = emptyList(), refused[i])
             var moved = bounds(delta)
-            if (key in held.sticks && held.stickMillis > 0L) {
+            if (sticks[i]) {
                 val ends = when (edge) {
                     CalendarEdge.Start -> listOf(moved.startEpochMillis)
                     CalendarEdge.End -> listOf(moved.endEpochMillis)
                     null -> listOf(moved.startEpochMillis, moved.endEpochMillis)
                 }
-                val off = stickOffset(ends, others, held.stickMillis)
+                val off = stickOffset(ends, others, stickMillis)
                 if (off != 0L) moved = bounds(delta + off)
             }
+            val kind = calendarPeriodKindOf(block)
             val at = if (kind == null) moved else atLine(kind, moved)
-            at?.let { block to it }
-        }.onEach { (block, at) -> sweep(block, at) }
+            // (a period is free to overlap anything; a task panel keeps the width it had)
+            return at?.let { Held(block, it, shares || !isTaskPanelRecord(block)) }
+        }
+        return { delta -> blocks.indices.map { put(it, delta) } }
     }
+
+    /** What a day column holds by its own gesture ([heldInCalendar]), and where that gesture would have it elsewhere. */
+    fun ownHold(held: Held): Hold {
+        val block = held.block
+        val edge = held.edge
+        val kind = calendarPeriodKindOf(block)
+        // (the columns draw what is at rest under the press: a change of it is not one of what is held)
+        val drawn = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { drawn() }
+        val refused = refusingBreaks(block, drawn.filter { it.screenBreak }, refuses)
+        // What a resize stops at: every other block, as the column's gesture has them.
+        val others =
+            if (edge == null || held.allowOverlap) emptyList()
+            else drawn.filterNot { it.reminder || it.screenBreak || it.alarm || it.sleep || it.inactivity || it.layer != null || calendarBlockKey(it) == calendarBlockKey(block) }
+                .map { TaskTimeRange(it.fullStartMillis, it.fullEndMillis) }
+        val atLine = atLine
+        fun bounds(delta: Long): TaskTimeRange? =
+            if (kind != null) periodDragBounds(block, edge, delta)?.let { atLine(kind, it) }
+            else draggedBlockBounds(block, edge, delta, armed = held.allowOverlap, others, refused)
+        // (the gesture is the column's: what is said here holds only while it says where the hand has it now)
+        val known = bounds(held.deltaMillis) == held.range
+        return Hold(held.deltaMillis, listOf(held), if (known) { delta -> listOf(bounds(delta)?.let { held.copy(range = it) } ?: held) } else null)
+    }
+
+    private fun drawn(): List<PlacedRecord> = columns.values.flatMap { it.records() }
 
     /**
      * The release: every held block is committed where it is put ([targets]) and the side's widths with them, in the
@@ -302,8 +361,7 @@ class CalendarElementDrag {
      */
     fun release() {
         val d = drag ?: return
-        // (a period is free to overlap anything; a task panel keeps the width it had)
-        val puts = targets().map { (block, at) -> Held(block, at, d.shares || !isTaskPanelRecord(block)) }
+        val puts = hold()?.puts.orEmpty()
         val widths = d.side?.takeIf { d.movedX != 0f }?.widthsFor?.invoke(d.movedX)
         letGo()
         val into = record

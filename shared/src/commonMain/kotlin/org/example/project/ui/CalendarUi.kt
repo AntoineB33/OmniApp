@@ -7219,13 +7219,8 @@ private fun DayColumn(
                 elementDrag.drag != null || releasedDrag != null -> null
                 handle != null -> CalendarElementDrag.Own(emptyList(), null, false, 0L, sideOf(listOf(handle.first)), handle.second, ::dropOwnDrag)
                 moved.isNotEmpty() -> {
-                    val (block, range) = moved.first()
-                    val top = range.startEpochMillis - block.fullStartMillis
-                    val bottom = range.endEpochMillis - block.fullEndMillis
-                    val edge = if (top == 0L && bottom != 0L) CalendarEdge.End else if (bottom == 0L && top != 0L) CalendarEdge.Start else null
-                    CalendarElementDrag.Own(
-                        moved.map { it.first }, edge, one?.allowOverlap == true, if (edge == CalendarEdge.End) bottom else top, null, 0f, ::dropOwnDrag,
-                    )
+                    val first = moved.first().let { (block, range) -> CalendarElementDrag.Held(block, range, one?.allowOverlap == true) }
+                    CalendarElementDrag.Own(moved.map { it.first }, first.edge, first.allowOverlap, first.deltaMillis, null, 0f, ::dropOwnDrag)
                 }
                 else -> null
             }

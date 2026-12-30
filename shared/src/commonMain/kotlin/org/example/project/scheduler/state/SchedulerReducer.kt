@@ -4465,6 +4465,11 @@ object SchedulerReducer {
         kind: SchedulerRunEntry.Kind = SchedulerRunEntry.Kind.Replan,
         keepPrevious: Boolean = false,
         bank: Boolean = true,
+        /** How far, instead of what the calendar and the run ask for ([planOfHeld]). */
+        untilMillis: Long? = null,
+        checked: List<RulePlacement>? = null,
+        overSink: ((Double?) -> Unit)? = null,
+        giveUp: () -> Boolean = { false },
     ): SchedulerState {
         // Superseded before it even got the CPU (a burst of edits, a stage queued behind a longer one):
         // stop before the advance rather than at the first checkpoint inside the search.
@@ -4473,7 +4478,7 @@ object SchedulerReducer {
         val advanced = if (bank) commitRecordChanges(state, advanceSchedule(state, nowMillis)) else state
         if (instant) org.example.project.perf.InstantTrace.mark("banked")
         if (!advanced.automaticSchedule) return advanced
-        val horizon = cappedHorizon(nowMillis, horizonCapMillis)
+        val horizon = untilMillis ?: cappedHorizon(nowMillis, horizonCapMillis)
         val mode = tpMode()
         var rules = SchedulerRunRules.EMPTY
         var cycle: ScheduleCycle? = null
@@ -4491,7 +4496,7 @@ object SchedulerReducer {
                 rulesSink = { rules = it },
                 cycleSink = { cycle = it },
                 idleSink = { idle = it },
-                searchBudget = SearchBudget.paced(searchMillis, advanced.planQ()) { abandoned(generation) },
+                searchBudget = SearchBudget.paced(searchMillis, advanced.planQ()) { abandoned(generation) || giveUp() },
                 repeatBeyondMillis = repeatBeyondMillis(nowMillis),
                 extraSeeds = seeds,
                 instant = instant,
@@ -4501,6 +4506,9 @@ object SchedulerReducer {
                     search = report
                     score = cost
                 },
+                checked = checked,
+                overSink = overSink,
+                alternatives = generation >= 0L, // (a run on a held input, below)
             )
         if (instant) org.example.project.perf.InstantTrace.mark("fill done")
         // A run asked for whole is its series and its last script at once; one asked for up to a cap goes on.
@@ -4513,6 +4521,44 @@ object SchedulerReducer {
         // A run on a HELD input (a negative generation, `SchedulerEngine.planHeld`) is nobody's set of rules yet.
         if (generation >= 0L) recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
         return result
+    }
+
+    /**
+     * `docs/scheduler/scheduler requirements.md` § *Anticipating changes*: the plan of [held], the state the hand would leave at a
+     * position of what it holds, up to [untilMillis] — one of those the script of the held block is made of
+     * ([org.example.project.scheduler.domain.HeldScriptMaker]). [checked] is what that script says the plan is there: it competes
+     * with the search, which answers what it costs over the plan found. Where the rules repeat, nothing is searched past
+     * [repeatsFromMillis]: the repetition is carried on from there. Null once [generation] is not the held input any more, or
+     * once [giveUp] says that it takes too long.
+     */
+    fun planOfHeld(
+        held: SchedulerState,
+        nowMillis: Long,
+        untilMillis: Long,
+        seeds: List<List<RulePlacement>>,
+        checked: List<RulePlacement>?,
+        generation: Long,
+        repeatsFromMillis: Long? = null,
+        giveUp: () -> Boolean = { false },
+    ): org.example.project.scheduler.domain.HeldScriptMaker.Planned? {
+        var over: Double? = null
+        // (the run of the press goes on far past what is shown: only what this plan can lay competes with it)
+        fun upTo(millis: Long, rules: List<RulePlacement>) = rules.filter { it.startMillis < millis }
+        fun plannedUntil(millis: Long) =
+            reduceRefreshSchedule(
+                held, nowMillis, seeds = seeds.map { upTo(millis, it) }, generation = generation, untilMillis = millis,
+                checked = checked?.let { upTo(millis, it) }, overSink = { over = it }, giveUp = giveUp,
+            )
+        val planned =
+            try {
+                repeatsFromMillis?.takeIf { it < untilMillis }?.let { plannedUntil(it) }?.takeIf { it.scheduleCycle != null }
+                    ?.let { reduceExtendSchedule(it, nowMillis, generation = generation, unrollOnly = true, untilMillis = untilMillis) }
+                    ?.takeIf { SchedulerDomain.planFrontMillis(it, nowMillis) >= untilMillis - 1_000L }
+                    ?: plannedUntil(untilMillis)
+            } catch (e: PlanAbandoned) {
+                return null
+            }
+        return org.example.project.scheduler.domain.HeldScriptMaker.Planned(planned, over)
     }
 
     /**
@@ -4934,12 +4980,13 @@ object SchedulerReducer {
         seeds: List<List<RulePlacement>> = emptyList(),
         unrollOnly: Boolean = false,
         line: SchedulerIntent.PlanLine? = null,
+        untilMillis: Long? = null,
     ): SchedulerState {
         if (abandoned(generation)) throw PlanAbandoned()
         val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis))
         if (!advanced.automaticSchedule) return advanced
         val materializedUntil = SchedulerDomain.planFrontMillis(advanced, nowMillis)
-        val horizon = cappedHorizon(nowMillis, horizonCapMillis)
+        val horizon = untilMillis ?: cappedHorizon(nowMillis, horizonCapMillis)
         val mode = line?.tpMode ?: tpMode()
         var rules = SchedulerRunRules.EMPTY
         var cycle: ScheduleCycle? = null
@@ -4965,6 +5012,7 @@ object SchedulerReducer {
                     search = report
                     score = cost
                 },
+                alternatives = generation >= 0L, // (a run on a held input, `SchedulerEngine.planHeld`)
             )
         val script = advanced.script
         val result =

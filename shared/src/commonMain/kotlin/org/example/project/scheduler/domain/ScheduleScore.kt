@@ -269,6 +269,8 @@ class ScoreModel(
     private val pieceNeed: Array<DoubleArray>
     /** The pre-placed task a piece belongs to, or -1 when the scheduler decides it. */
     val pieceFixed: IntArray
+    /** Who may run in each piece ([candidatesAt]): asked at every step of every trial, so read off the piece once. */
+    private val pieceMay: Array<List<Int>>
     /** `q_i` per piece. */
     private val pieceShare: Array<DoubleArray>
     /** Compensation coefficients: `c_i(v) = A·e^(−v/λ) + B·e^(−(len−v)/λ)` inside the piece. */
@@ -447,6 +449,11 @@ class ScoreModel(
         pieceULen = pLen.toDoubleArray()
         pieceMult = pMult.toTypedArray()
         pieceFixed = pFixed.toIntArray()
+        var before: List<Int> = emptyList()
+        pieceMay = Array(pieceCount) { p ->
+            val may = if (pieceFixed[p] >= 0) listOf(pieceFixed[p]) else (0 until n).filter { pieceMult[p][it] > 0.0 }
+            if (may == before) before else may.also { before = it }
+        }
         pieceNeed = Array(pieceCount) { p -> needOf(pWanted[p]) }
         pieceShare = Array(pieceCount) { p -> localShares(pieceNeed[p], pPriority[p]) }
         saturateLongBlocks()
@@ -761,10 +768,7 @@ class ScoreModel(
     /** The tasks the scheduler may choose from at [u], in tie-break order; the pre-placed task alone inside one. */
     fun candidatesAt(u: Double): List<Int> {
         val p = pieceAt(u)
-        if (p < 0) return emptyList()
-        val fixed = pieceFixed[p]
-        if (fixed >= 0) return listOf(fixed)
-        return (0 until n).filter { pieceMult[p][it] > 0.0 }
+        return if (p < 0) emptyList() else pieceMay[p]
     }
 
     /**
@@ -1019,6 +1023,9 @@ class ScoreModel(
         DoubleArray(pieceCount) { p -> if (pieceHasComp[p]) minOf(pieceULen[p], COMPENSATION_LENGTH_MILLIS / COMP_STEPS_PER_LENGTH).coerceAtLeast(1.0) else Double.POSITIVE_INFINITY }
     private val cellTotal = arrayOfNulls<DoubleArray>(pieceCount)
 
+    /** Each task's target in the cells of each piece, computed once ([targetOf]). */
+    private val cellTarget = arrayOfNulls<Array<DoubleArray?>>(pieceCount)
+
     /** `∫ q_i` from the model's start to each piece's start, less what [given] gave there — what the base policy's quick lag estimate reads. */
     private val shareIntegral: Array<DoubleArray> = Array(pieceCount + 1) { DoubleArray(n) }.also { acc ->
         for (i in 0 until n) acc[0][i] = -jumpAt(i, 0)
@@ -1052,13 +1059,17 @@ class ScoreModel(
         return c
     }
 
-    /** `f_i` at the midpoint [v] of cell [k] of piece [p]. */
-    private fun targetOf(i: Int, p: Int, k: Int, v: Double): Double {
-        val q = pieceShare[p][i]
-        if (!pieceHasComp[p]) return q
+    /** `f_i` at the midpoint of cell [k] of piece [p], which has compensation. */
+    private fun targetOf(i: Int, p: Int, k: Int): Double {
+        val ofPiece = cellTarget[p] ?: arrayOfNulls<DoubleArray>(n).also { cellTarget[p] = it }
+        val known = ofPiece[i] ?: DoubleArray(cellCount(p)) { Double.NaN }.also { ofPiece[i] = it }
+        if (k < known.size && !known[k].isNaN()) return known[k]
+        val v = minOf(pieceULen[p], (k + 0.5) * cellLen[p])
         val total = totalComp(p, k, v)
         val c = compOf(i, p, v)
-        return if (total <= 1.0) q * (1.0 - total) + c else c / total
+        val f = if (total <= 1.0) pieceShare[p][i] * (1.0 - total) + c else c / total
+        if (k < known.size) known[k] = f
+        return f
     }
 
     /**
@@ -1116,8 +1127,30 @@ class ScoreModel(
     }
 
     /** Task [i]'s lag at [u] without integrating it — a quick estimate for the base policy (forgetting ignored). */
-    fun estimateLag(cursor: ScoreCursor, i: Int, u: Double): Double =
-        cursor.lag[i] - (shareIntegralAt(i, u) - shareIntegralAt(i, cursor.lagU[i], jumped = false))
+    fun estimateLag(cursor: ScoreCursor, i: Int, u: Double): Double = estimateLag(cursor, i, u, pieceAt(u), pieceAt(cursor.lagU[i]))
+
+    /** [estimateLag], the pieces of [u] ([at]) and of the instant the lag stands at ([since]) known. */
+    @PublishedApi
+    internal fun estimateLag(cursor: ScoreCursor, i: Int, u: Double, at: Int, since: Int): Double =
+        cursor.lag[i] - (shareIntegralIn(at, i, u) - shareIntegralIn(since, i, cursor.lagU[i], jumped = false))
+
+    /** [estimateLag] at [u] for each of [among], in order — their pieces looked up once for all that share them, not once each. */
+    inline fun eachLag(cursor: ScoreCursor, among: List<Int>, u: Double, take: (task: Int, lag: Double) -> Unit) {
+        val at = pieceAt(u)
+        var sinceU = Double.NaN
+        var since = -1
+        for (j in among) {
+            val from = cursor.lagU[j]
+            if (from != sinceU) {
+                sinceU = from
+                since = pieceAt(from)
+            }
+            take(j, estimateLag(cursor, j, u, at, since))
+        }
+    }
+
+    /** Whether another task's set serves task `i`. */
+    private val credited: BooleanArray = BooleanArray(n).also { c -> for (targets in creditTargets) for (j in targets) c[j] = true }
 
     /** Whether a goal of the user's names any task: the base policies read [goalTierOfTask] only then. */
     val hasGoals: Boolean get() = goalSlots > 0
@@ -1139,8 +1172,10 @@ class ScoreModel(
     }
 
     /** [jumped]: where a piece begins, with what [given] gave there — an error integrated up to there ([advance]) is without it. */
-    private fun shareIntegralAt(i: Int, u: Double, jumped: Boolean = true): Double {
-        val p = pieceAt(u)
+    private fun shareIntegralAt(i: Int, u: Double, jumped: Boolean = true): Double = shareIntegralIn(pieceAt(u), i, u, jumped)
+
+    /** [shareIntegralAt], [u] in piece [p]. */
+    private fun shareIntegralIn(p: Int, i: Int, u: Double, jumped: Boolean = true): Double {
         if (p < 0) return 0.0
         val at = shareIntegral[p][i] + pieceShare[p][i] * (u - pieceUStart[p])
         return if (jumped || u > pieceUStart[p] + EPS) at else at + jumpAt(i, p)
@@ -1156,21 +1191,49 @@ class ScoreModel(
     fun advance(cursor: ScoreCursor, i: Int, toU: Double, served: Boolean, credit: Double = NO_CREDIT, stopsAtShare: Boolean = false) {
         // A goal counts the task's own presence only, never what another task's set gives it.
         if (credit == NO_CREDIT && goalTierOf[i] >= 0) advanceGoal(cursor, i, toU, served)
-        var u = cursor.lagU[i]
-        if (toU <= u + EPS) return
-        if (!scored[i]) {
-            // No target of its own: its lag stays at zero and costs nothing (§ *Sets of tasks*).
-            cursor.lagU[i] = toU
-            return
+        val from = cursor.lagU[i]
+        if (toU <= from + EPS) return
+        // (without a target of its own, its lag stays at zero and costs nothing: § *Sets of tasks*)
+        if (scored[i]) {
+            val x = if (served) 1.0 else 0.0
+            eachTarget(i, from, toU, { cursor.lag[i] += it }) { p, f, u, h ->
+                when {
+                    credit == NO_CREDIT -> integrateOne(cursor, i, x, f, u, h)
+                    // Where [i] itself is refused, the credit is all it gets there: counted whole, past its share too.
+                    !stopsAtShare || (p in 0 until pieceCount && pieceMult[p][i] <= 0.0) -> integrateOne(cursor, i, credit, f, u, h)
+                    else -> integrateCredit(cursor, i, credit, f, u, h)
+                }
+            }
         }
+        cursor.lagU[i] = toU
+    }
+
+    /**
+     * Whether what task [i]'s criterion 1 costs from an instant on is a formula of its error there ([Stretch]): not with a goal of
+     * the user's, whose lag forgets, nor where another task's set serves it, up to its share.
+     */
+    fun hasStretches(i: Int): Boolean = goalTierOf[i] < 0 && !credited[i]
+
+    /** Adds to [into] how task [i]'s error moves over `[fromU, toU)`, [served] or not throughout. */
+    fun stretch(i: Int, fromU: Double, toU: Double, served: Boolean, into: Stretch) {
+        if (!scored[i] || toU <= fromU + EPS) return
         val x = if (served) 1.0 else 0.0
+        eachTarget(i, fromU, toU, { into.moved += it }) { _, f, _, h -> into.add(x - f, h) }
+    }
+
+    /** What task [i]'s criterion 1 costs over [s], entered at [u] with [error], its integral and its square's since [cursor]'s windows began. */
+    fun costOf(i: Int, s: Stretch, cursor: ScoreCursor, u: Double, error: Double, sum: Double, squares: Double): Double =
+        lagWeight[i] * s.costFrom(error, sum, squares, windowsAge(cursor, u))
+
+    /**
+     * Every part of `[fromU, toU)` over which task [i]'s target is one number, in order: [step] is given its piece, its target, its
+     * start and its length, and [jump] what the task's error jumps by where a piece begins.
+     */
+    private inline fun eachTarget(
+        i: Int, fromU: Double, toU: Double, jump: (Double) -> Unit, step: (p: Int, f: Double, u: Double, h: Double) -> Unit,
+    ) {
+        var u = fromU
         var p = pieceAt(u)
-        fun step(f: Double, from: Double, h: Double) = when {
-            credit == NO_CREDIT -> integrateOne(cursor, i, x, f, from, h)
-            // Where [i] itself is refused, the credit is all it gets there: counted whole, past its share too.
-            !stopsAtShare || (p in 0 until pieceCount && pieceMult[p][i] <= 0.0) -> integrateOne(cursor, i, credit, f, from, h)
-            else -> integrateCredit(cursor, i, credit, f, from, h)
-        }
         while (u < toU - EPS && p >= 0 && p < pieceCount) {
             val pStart = pieceUStart[p]
             val stop = if (p == pieceCount - 1) toU else minOf(toU, pStart + pieceULen[p])
@@ -1179,9 +1242,9 @@ class ScoreModel(
                 continue
             }
             // (once: what an error is integrated from is past a piece's start from then on)
-            if (pieceJump != null && u <= pStart + EPS) cursor.lag[i] += jumpAt(i, p)
+            if (pieceJump != null && u <= pStart + EPS) jump(jumpAt(i, p))
             if (!pieceHasComp[p]) {
-                step(pieceShare[p][i], u, stop - u)
+                step(p, pieceShare[p][i], u, stop - u)
                 u = stop
             } else {
                 val h = cellLen[p]
@@ -1196,8 +1259,7 @@ class ScoreModel(
                         continue
                     }
                     val s = minOf(stop, cellEnd)
-                    val mid = minOf(pieceULen[p], (k + 0.5) * h)
-                    step(targetOf(i, p, k, mid), u, s - u)
+                    step(p, targetOf(i, p, k), u, s - u)
                     u = s
                     k++
                 }
@@ -1207,9 +1269,8 @@ class ScoreModel(
         if (u < toU - EPS) {
             // past the model's last piece nothing is schedulable to reason about; hold the target of the last one
             val last = pieceCount - 1
-            if (last >= 0) step(pieceShare[last][i], u, toU - u)
+            if (last >= 0) step(pieceCount, pieceShare[last][i], u, toU - u)
         }
-        cursor.lagU[i] = toU
     }
 
     private fun integrateOne(
@@ -1523,6 +1584,64 @@ class ScoreCursor(
 ) {
     fun copy(): ScoreCursor =
         ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU, qServed.copyOf(), tiers.copyOf(), windowsU, m1.copyOf(), m2.copyOf())
+}
+
+/**
+ * A stretch of the timeline as criterion 1 reads it for one task, its service there given. The task's error is never forgotten, so
+ * whatever it is where the stretch begins, it moves the same way over it ([ScoreModel.stretch]): what the stretch costs is a formula of
+ * what it is entered with ([costFrom]), and a change of the runs before it never makes it walked again ([ScheduleImprover]).
+ */
+class Stretch {
+    var length: Double = 0.0
+        private set
+
+    /** By how much the error has moved at its end; the integral of what it has moved by, and of that squared. */
+    var moved: Double = 0.0
+    private var sum = 0.0
+    private var squares = 0.0
+
+    /** What it costs entered with no error, where the windows begin. */
+    private var cost = 0.0
+
+    fun clear() {
+        length = 0.0
+        moved = 0.0
+        sum = 0.0
+        squares = 0.0
+        cost = 0.0
+    }
+
+    /** The error then moves at [rate] for [h]. */
+    fun add(rate: Double, h: Double) {
+        val squares = rate * rate * h * h * h / 3.0
+        then(h, rate * h, rate * h * h / 2.0, squares, squares * h / 4.0)
+    }
+
+    /** [next] comes after it. */
+    fun then(next: Stretch) = then(next.length, next.moved, next.sum, next.squares, next.cost)
+
+    private fun then(h: Double, by: Double, s: Double, q: Double, c: Double) {
+        cost += costFrom(h, s, q, moved, sum, squares, length) + c
+        squares += moved * moved * h + 2.0 * moved * s + q
+        sum += moved * h + s
+        moved += by
+        length += h
+    }
+
+    /** What it costs entered with [error], [errors] and [squared] being its integral and its square's since the windows began, [age] ago. */
+    fun costFrom(error: Double, errors: Double, squared: Double, age: Double): Double =
+        costFrom(length, sum, squares, error, errors, squared, age) + cost
+
+    /** The error's integral, and its square's, at the end of it, entered with [error] and [errors] or [squared]. */
+    fun sumFrom(error: Double, errors: Double): Double = errors + error * length + sum
+    fun squaresFrom(error: Double, squared: Double): Double = squared + error * error * length + 2.0 * error * sum + squares
+
+    /**
+     * `∫(T·e² − 2e·S₁ + S₂)` over [h] ([ScoreModel] criterion 1) less what it is entered with nothing: the error moves over it by
+     * what integrates to [sum], and its square to [squares].
+     */
+    private fun costFrom(h: Double, sum: Double, squares: Double, error: Double, errors: Double, squared: Double, age: Double): Double =
+        h * squared - 2.0 * errors * (h * error + sum) + age * (h * error * error + 2.0 * error * sum + squares)
 }
 
 /**

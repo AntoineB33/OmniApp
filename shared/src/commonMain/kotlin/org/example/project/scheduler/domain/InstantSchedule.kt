@@ -257,8 +257,8 @@ class InstantSchedule(val model: ScoreModel) {
             var best = -1
             var bestKey = Double.POSITIVE_INFINITY
             if (!m.hasGoals) {
-                for (j in pick) {
-                    val key = (m.estimateLag(cursor, j, u) + offset * m.minimum[j]) / maxOf(target[j], 1e-12)
+                m.eachLag(cursor, pick, u) { j, lag ->
+                    val key = (lag + offset * m.minimum[j]) / maxOf(target[j], 1e-12)
                     if (best < 0 || key < bestKey) {
                         best = j
                         bestKey = key

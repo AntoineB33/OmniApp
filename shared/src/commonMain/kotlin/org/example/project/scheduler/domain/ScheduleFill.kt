@@ -91,6 +91,12 @@ internal object ScheduleFill {
          * environment and kept only if it scores better.
          */
         val seeds: List<List<RulePlacement>> = emptyList(),
+        /** What a generated script says is the best schedule here ([HeldScript]), held against the one found: [Result.over]. */
+        val checked: List<RulePlacement>? = null,
+        /** The one found already: [checked] is held against it, and nothing is planned. */
+        val found: List<RulePlacement>? = null,
+        /** Whether each run names who would be there if its own task could not ([ScheduleOptimizer.plan]). */
+        val alternatives: Boolean = true,
         /** Wall time the search may spend past its step-bounded passes (the exhaustive search, the platform solver). */
         val budget: SearchBudget = SearchBudget.NONE,
         /**
@@ -245,6 +251,8 @@ internal object ScheduleFill {
         val report: SearchReport = SearchReport(),
         val cost: Double? = null,
         val idle: List<TaskTimeRange> = emptyList(),
+        /** What [Input.checked] costs over the schedule found ([ScheduleOptimizer.over]); null where it may not be laid, or none was given. */
+        val over: Double? = null,
     )
 
     /**
@@ -298,7 +306,7 @@ internal object ScheduleFill {
         val result = runSegment(
             input.copy(ruleState = tasks, evolution = evolution, cycle = input.cycle.takeIf { !changesAhead }),
         )
-        return if (changesAhead) Result(result.placements, null, result.report, result.cost, result.idle) else result
+        return if (changesAhead) Result(result.placements, null, result.report, result.cost, result.idle, result.over) else result
     }
 
     /**
@@ -468,6 +476,8 @@ internal object ScheduleFill {
         val engineSeed = ruleEngineSeed(input, among)
         val seeds = (listOf(joinSeed) + (input.seeds + listOfNotNull(adoptedSeed, engineSeed)).map { seedRuns(model, it, input.startMillis) })
             .filter { it.isNotEmpty() }
+        val checked = input.checked?.let { seedRuns(model, it, input.startMillis) }.orEmpty()
+        if (input.found != null) return Result(emptyList(), null, over = ScheduleOptimizer(model).over(cursor, checked, seedRuns(model, input.found, input.startMillis), among))
         // § *Two paces*, the instant schedule: the score's policy, ruled and rolled by parts, nothing searched.
         if (input.instant) {
             val runs = InstantSchedule(model).plan(cursor, emitU, forcedFirst, refusedFirst, among)
@@ -478,16 +488,17 @@ internal object ScheduleFill {
         // The platform solver is resolved only for a fill given search time: on the desktop, resolving it loads
         // OR-Tools' native library (~1 s once), which a display fill on the UI thread must never pay.
         val optimizer = ScheduleOptimizer(model, solver = if (input.budget.granted()) platformScheduleSolver() else null)
-        var plan = optimizer.plan(cursor, searchUntil, forcedFirst, refusedFirst, seeds = seeds, budget = input.budget, firstAmong = among)
+        var plan = optimizer.plan(cursor, searchUntil, forcedFirst, refusedFirst, input.alternatives, seeds, input.budget, among, checked)
         var settled = settle(model, plan.runs, ruleStateHash, approximate, emitU)
         if (settled.second == null && searchUntil < model.uEnd - ScoreModel.EPS) {
             // Nothing repeats here (the environment ahead is not uniform): the search has to reach the horizon itself.
-            plan = optimizer.plan(cursor, model.uEnd, forcedFirst, refusedFirst, seeds = seeds + listOf(plan.runs), budget = input.budget, firstAmong = among)
+            plan = optimizer.plan(cursor, model.uEnd, forcedFirst, refusedFirst, input.alternatives, seeds + listOf(plan.runs), input.budget, among, checked)
             settled = plan.runs to null
         }
         emit(model, settled.first, raw, emitU)
         val laid = group(raw)
-        return Result(laid, settled.second, plan.report, plan.cost, idleSpans(model, laid, input.startMillis, emitEnd))
+        val over = input.checked?.let { optimizer.over(cursor, checked, plan.runs, among) }
+        return Result(laid, settled.second, plan.report, plan.cost, idleSpans(model, laid, input.startMillis, emitEnd), over)
     }
 
     /** The score of [input] over `[fromMillis, toMillis)`. */

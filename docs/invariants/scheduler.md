@@ -541,10 +541,15 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   the best as it stands is not always the best improved (2026-11-28, the real account: the plan on screen won the
   seeds and lost improved, by 1.4 %; do not go back to improving one) — **and of the one fitted to the blocks ahead** (`BlockRhythm`,
   only where there is one), whatever it costs as it stands: taking its place among the two best made 15 accounts of 90 worse, by up to
-  18 % (2026-12-30); then, **only while the fill's `SearchBudget` lasts**, the exhaustive search and the platform solver;
+  18 % (2026-12-30), and of what a held block's script says there (`Input.checked`), in nobody's place either; then, **only while
+  the fill's `SearchBudget` lasts**, the exhaustive search and the platform solver;
   the alternatives are named on the result. No pass can move the plan away from the best score
   (`ScheduleImproverTest.the_improvement_never_worsens_the_score_and_keeps_every_constraint`,
   `ScheduleScoreTest.a_seed_that_scores_better_than_the_search_is_what_the_plan_returns`).
+- **A move of the improver is not walked again** (2026-12-30): what a stretch of the timeline costs a task is a formula of the error
+  it is entered with (`Stretch`, `ScoreModel.stretch`), so a move reads the stretches it leaves alone. Only a task with a goal of the
+  user's, whose lag forgets, or one served by another's set is still walked (`hasStretches`). It changes no plan: the two are held
+  equal by `ScheduleImproverTest.what_a_stretch_costs_is_what_walking_it_costs_whatever_it_is_entered_with`.
 - **"If the best score is reachable in the time, it must be reached" is answered by `ScheduleOptimizer.certify`
   given wall time.** It starts from the best continuation so far and, when it finishes, the plan is **certified**
   (`Plan.certified`, `SearchReport`, shown on the History window's scheduler row as `SchedulerRunEntry.search`). On a
@@ -800,20 +805,41 @@ mode switched on last holds. A plan is made as if the mode lasted.
     abandons the held run in flight (a negative `generation`) and starts one from scratch, at once. Its sets of
     rules go to a COPY through the reducer's own plan intents; nothing is saved — the stored state is what
     remembers what the held block removed. Local: no election, nothing published, no run recorded.
-  - **A press that ANTICIPATES keeps its run and lays it at every new position** (requirements § *anticipating
-    changes*, 2026-12-20; `SchedulerEngine.Anticipation`, `anticipatesHeldMoves`). The generated script parameterized
-    by the held block's position is: one fill of the state the hand now makes, the rules the press's run has found competing in it
-    as a seed (`RefreshSchedule` with a negative `generation`: no granted search, nothing recorded or published), up to the
+  - **A press that ANTICIPATES keeps its run, and the moves are answered by a script** (requirements § *anticipating
+    changes* and its example, 2026-12-30: *"a generated script that guarantees the best possible schedule and doesn't call the
+    schedulers as long as the user just keeps dragging the block"*; `SchedulerEngine.Anticipation`, `HeldScript`, `HeldScriptTest`).
+    - **What it is**: a list of cases, each over a stretch of the hand's positions one schedule whose bounds are straight lines
+      of the position, between the plans of both schedulers at two of them. Reading it is arithmetic: the calendar does so in the
+      frame that draws the move (`heldAnswer`), and no scheduler is called.
+    - **How it is made** (`HeldScriptMaker`): beside the press's run, around the hand and the nearest first, one plan of the state
+      the hand would make (`SchedulerReducer.planOfHeld`) at a time. A line is kept where, at the plan it is held against, it costs no
+      more than a run five seconds short of its minimum over it (`ScheduleFill.Result.over`); if not it is halved, down to ten
+      seconds of the hand's way, where another schedule becomes the best one.
+    - **It is held against the plan RETURNED, on that plan's own breaks** (`fillSchedule`'s `overSink`): where the breaks follow the
+      rests or the user's rules read the line, that is not the plan the search found, and a plan given back as it is cost
+      thousands over itself (`a_plan_given_back_costs_nothing_over_itself`).
+    - **Where the hand went counts**: "no A" is left there, so a hand that turns back makes another state, and is met by one plan
+      (`HeldPlace.carried`). A schedule is the best one from where the chip was: a script answers for ten seconds, and the next
+      one is begun after seven.
+    - **Where it does not answer**, the move is planned (`HeldScriptMaker.meet`) and the script made four steps ahead of there; a
+      hand that rests meanwhile is answered first.
+    - **It is only an option** (*"it must not be an excuse to increase the cpu usage for little gain"*; `easy`): made whatever it takes
+      with `q ≥ ANTICIPATION_MIN_Q` (0.5, above every automatic `q`) on a device whose automatic `q` would be the highest;
+      otherwise only while one plan takes 200 ms at most, and all of them no more than 500 ms past what the re-lays of the moves it
+      answered would have taken. On the user's account (141 tasks, a day shown) a plan takes 0.2 to 0.3 s: no script there.
+  - **Without a script, a press that anticipates keeps its run and lays it at every new position** (2026-12-20;
+    `anticipatesHeldMoves`, `Anticipation.relay`): one fill of the state the hand now makes, the rules the press's run has found
+    competing in it as a seed (`RefreshSchedule` with a negative `generation`: no granted search, nothing recorded or published,
+    no alternative named, which nobody asks of a held block's plan and is half of what a plan costs with many tasks), up to the
     run's reach and no further than the calendar draws. Until 2026-12-29 those rules were laid as they were wherever they stayed
     legal, which is not the best schedule: a panel stretched for a block stayed so once the block had moved inside it. They still
     are after a fill that proved too costly on this device (`Anticipation.replans`). `HeldBlockBestScheduleTest` holds the
     requirements' example of two tasks to the best schedule at every position. The press's run is not abandoned by a move; its later stages
-    are laid at the hand's position as they come. Re-lays are latest-wins, one fill at a time. **It is only an option**
-    (*"it must not be an excuse to increase the cpu usage for little gain"*): decided after the press's first stage
-    and again after every re-lay — `q ≥ ANTICIPATION_MIN_Q` (0.5, above every automatic `q`) on a device whose
-    automatic `q` would be the highest, or a re-lay within `ANTICIPATION_EASY_RELAY_MILLIS` (the instantaneous
-    scheduler's own burst, so it never costs more than the burst of runs it replaces). Otherwise a move starts a run from
-    scratch, as above. `FirstTenSecondsTest`. The release is not seeded with the press's rules: it re-plans as any edit.
+    are laid at the hand's position as they come. Re-lays are latest-wins, one fill at a time. **It is an option too**, decided after
+    the press's first stage and again after every re-lay: a high `q` and high resources, as above, or a re-lay within
+    `ANTICIPATION_EASY_RELAY_MILLIS` (the instantaneous scheduler's own burst, so it never costs more than the burst of runs it
+    replaces). Otherwise a move starts a run from scratch. `FirstTenSecondsTest`. The release is not seeded with the press's
+    rules: it re-plans as any edit.
   - **The limits, and whose they are** (§ *Strict Requirements*, exception 2). They are the SERVER's
     (`server-quota.md`; `ServerQuotaTest` measured each: a run at every change on every device put the month's egress over
     its 512 MB budget; as shipped 507.75, before these changes 496): (1) where the next ten seconds are COVERED nothing is owed "almost instantly" — *"the calendar stays

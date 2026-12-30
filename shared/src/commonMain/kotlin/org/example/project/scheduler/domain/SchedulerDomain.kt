@@ -6090,6 +6090,13 @@ object SchedulerDomain {
         // front ([instantDisplayPlan]) starts at [nowMillis] with every lag at its target — no frozen past replayed, no
         // forced switch or start — so what it costs is bounded by the stretch, not by its distance from the line.
         noPast: Boolean = false,
+        // `docs/scheduler/scheduler requirements.md` § *Anticipating changes*: what the script of a held block says is the best
+        // schedule here ([HeldScript]), and who is told what it costs over the plan returned ([ScheduleFill.Result.over]).
+        checked: List<org.example.project.scheduler.model.RulePlacement>? = null,
+        overSink: ((Double?) -> Unit)? = null,
+        // Whether each run names who would be there if its own task could not ([alternativeTaskAt]). Nobody asks it of a held
+        // block's plans, and with many tasks naming them all is half the work of a plan.
+        alternatives: Boolean = true,
     ): List<TaskPanel> {
         fillObserver?.invoke()
         // What is laid over the plan ([TaskLanes]) is laid once the plan is made, which knows nothing of it.
@@ -6109,10 +6116,13 @@ object SchedulerDomain {
         // (docs/PERFORMANCE.md — the section is how the re-plan cost is checked rather than assumed).
         val filled =
             Perf.measure("scheduler.fillSchedule") {
+                val byItsRules = UserRules.readTheLine(state)
+                val breaksFollow = !unrollOnly && state.screenBreaks.isNotEmpty() && hasLeafOffScreen(state)
                 val making = object : Making() {
                     override fun plan(
                         budget: SearchBudget, planned: List<TaskPanel>, held: List<RestrictivePeriod>, atOnce: Boolean,
-                        again: List<org.example.project.scheduler.model.RulePlacement>?, read: ((UserRules.Outputs, List<RestrictivePeriod>) -> Boolean)?,
+                        again: List<org.example.project.scheduler.model.RulePlacement>?, found: List<org.example.project.scheduler.model.RulePlacement>?,
+                        read: ((UserRules.Outputs, List<RestrictivePeriod>) -> Boolean)?,
                     ): Filled {
                         val out = Filled()
                         val told = ArrayList<() -> Unit>()
@@ -6132,6 +6142,10 @@ object SchedulerDomain {
                                 unrollOnly = unrollOnly, instant = instant || atOnce || again != null, sameRules = sameRules || again != null,
                                 noPast = noPast, userRulesPlanned = planned,
                                 userRulesHeld = held, userRulesSink = read, leftEmpty = if (sameRules) state.script.leftEmpty else emptyList(),
+                                checked = checked.takeIf { again == null }, found = found,
+                                // (of several passes, the plan returned is not the one the search found: it is told of that one alone)
+                                overSink = overSink.takeIf { found != null || !byItsRules && !breaksFollow },
+                                alternatives = alternatives,
                             )
                         return out
                     }
@@ -6144,11 +6158,15 @@ object SchedulerDomain {
                         )
                     }
                 }
-                val breaksFollow = !unrollOnly && state.screenBreaks.isNotEmpty() && hasLeafOffScreen(state)
                 when {
-                    UserRules.readTheLine(state) -> heldToUserRules(state, nowMillis, horizonMillis, instant, searchBudget, making, breaksFollow)
+                    byItsRules -> heldToUserRules(state, nowMillis, horizonMillis, instant, searchBudget, making, breaksFollow)
                     breaksFollow -> heldToItsBreaks(state, nowMillis, horizonMillis, instant, searchBudget, making)
                     else -> making.plan(searchBudget)
+                }.also { plan ->
+                    if (checked != null && overSink != null && (byItsRules || breaksFollow)) {
+                        val runs = plan.panels.filter { (isPlanRun(it) || it.screenBreak) && it.endEpochMillis > nowMillis }
+                        making.plan(searchBudget.share(0L), runs, found = placementsOf(runs))
+                    }
                 }
             }
         // What the user's rules put on the line, read on the plan returned.
@@ -6817,10 +6835,12 @@ object SchedulerDomain {
          * The plan made in [budget]: the user's rules and the breaks read on the runs of [planned], what [held] says kept too; by the instant
          * schedule where [atOnce], or as it was asked for; [again]: those runs, laid again where they may stand. [read] is told
          * what the rules ask and what the breaks do; where it answers that this is what the plan at hand was made for, nothing is made.
+         * [found]: the plan at hand, which what a script says is held against, and nothing is made either.
          */
         abstract fun plan(
             budget: SearchBudget, planned: List<TaskPanel> = emptyList(), held: List<RestrictivePeriod> = emptyList(), atOnce: Boolean = false,
-            again: List<org.example.project.scheduler.model.RulePlacement>? = null, read: ((UserRules.Outputs, List<RestrictivePeriod>) -> Boolean)? = null,
+            again: List<org.example.project.scheduler.model.RulePlacement>? = null, found: List<org.example.project.scheduler.model.RulePlacement>? = null,
+            read: ((UserRules.Outputs, List<RestrictivePeriod>) -> Boolean)? = null,
         ): Filled
 
         /** What the calendar draws on [plan]: read of who is on it, where a plan in the making reads who might be. */
@@ -7339,6 +7359,12 @@ object SchedulerDomain {
         userRulesLaid: Set<String> = emptySet(),
         /** The lane laid over the plan already made ([laidOver]); null: the plan itself. */
         lane: LaneFill? = null,
+        /** What a generated script says is the best schedule here, and where what it costs over the one found goes ([fillSchedule]); [found]: that one, where it is known. */
+        checked: List<org.example.project.scheduler.model.RulePlacement>? = null,
+        found: List<org.example.project.scheduler.model.RulePlacement>? = null,
+        overSink: ((Double?) -> Unit)? = null,
+        /** Whether each run names who would be there if its own task could not ([fillSchedule]). */
+        alternatives: Boolean = true,
     ): List<TaskPanel> {
         val horizon = maxOf(horizonMillis, nowMillis)
         // `docs/scheduler/scheduler requirements.md`: the pre-placed tasks and restrictive periods can be in infinite patterns.
@@ -7727,6 +7753,9 @@ object SchedulerDomain {
                     repeatBeyondMillis = repeatBeyondMillis,
                     searchUntilMillis = searchEnd,
                     seeds = seeds,
+                    checked = checked,
+                    found = found,
+                    alternatives = alternatives,
                     budget = searchBudget,
                     ruleStates = timeline,
                     unrollOnly = unrollOnly,
@@ -7752,6 +7781,8 @@ object SchedulerDomain {
             return emptyList()
         }
         val filled = ScheduleFill.run(fillInput)
+        if (checked != null) overSink?.invoke(filled.over)
+        if (found != null) return emptyList()
         cycleSink?.invoke(filled.cycle)
         // An extension keeps its head, and with it what the head left to nobody.
         idleSink?.invoke {

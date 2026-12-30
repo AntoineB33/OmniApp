@@ -1,16 +1,28 @@
 package org.example.project
 
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.HeldPlace
 import org.example.project.scheduler.domain.PeriodKinds
+import org.example.project.scheduler.model.PanelPins
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.model.TaskPanel
+import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
+import org.example.project.time.AppClock
+import org.example.project.time.SystemAppClock
+import org.example.project.ui.CalendarElementDrag
 import org.example.project.ui.PlacedRecord
+import org.example.project.ui.draggedBlockBounds
 
 /**
  * The user's drag specification: *"When a block A is dragged … if C (a period or task) must disappear from the presence
@@ -27,6 +39,17 @@ class HeldDragPreviewTest {
     private val tz = TimeZone.currentSystemDefault()
 
     private fun at(hour: Double) = DAY + (hour * HOUR).toLong()
+
+    // (an edit is dated: two of the same are the same made at the same time)
+    @BeforeTest
+    fun stopTheClock() {
+        SchedulerReducer.clock = object : AppClock { override fun nowMillis(): Long = at(0.0) }
+    }
+
+    @AfterTest
+    fun letItGo() {
+        SchedulerReducer.clock = SystemAppClock
+    }
 
     private fun drawn(panel: TaskPanel) =
         PlacedRecord(
@@ -101,5 +124,54 @@ class HeldDragPreviewTest {
         val away = SchedulerReducer.reduce(released, (calendarMoveOf(released, drawn(moved), at(16.0), at(17.0), true, at(0.0), tz) as CalendarMove.Dispatch).intent)
         assertEquals(listOf(at(10.0) to at(11.0)), cOf(away), "released, C is back once A is made to leave")
         assertTrue(away.hiddenPanels.isEmpty())
+    }
+
+    /**
+     * What the script of a held block is asked of ([HeldPlace]): the state the hand would leave anywhere else, which is the one it
+     * leaves once it went straight there — by the whole block or by a bound, over what gives way, "no A" left behind it.
+     */
+    @Test
+    fun what_the_hand_would_leave_elsewhere_is_what_it_leaves_once_there() {
+        var s = SchedulerState.empty()
+        for (title in listOf("Work", "Read")) s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds.last(), title))
+        s = s.copy(sleep = SleepSchedule(sleepDurationMinutes = 0), automaticSchedule = false)
+        fun task(title: String) = s.tasks.values.single { it.title == title }.id
+        s = SchedulerReducer.reduce(s, SchedulerIntent.AddTaskPanel(task("Work"), "Work", at(10.0), at(11.0), PanelPins(existence = true)))
+        s = SchedulerReducer.reduce(s, SchedulerIntent.AddTaskPanel(task("Read"), "Read", at(14.0), at(15.0), PanelPins(existence = true)))
+        s = SchedulerReducer.reduce(s, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, at(17.0), at(18.0)))
+        fun record(panel: TaskPanel) = drawn(panel).copy(taskId = panel.taskId, pins = panel.pins)
+        val work = record(s.panels.single { it.taskId == task("Work") })
+
+        /** The hand gone to each of [to] in turn, from where the block stood: what is drawn at the last. */
+        fun previewed(edge: org.example.project.scheduler.state.CalendarEdge?, vararg to: Long, answer: (SchedulerState, HeldPlace) -> SchedulerState? = { _, _ -> null }): HeldPreview {
+            val drag = CalendarElementDrag().also { it.columns[0L] = CalendarElementDrag.Column(timeAt = { null }, records = { s.panels.map(::record) }) }
+            for (delta in to) drag.heldInCalendar = CalendarElementDrag.Held(work, draggedBlockBounds(work, edge, delta, armed = true, others = emptyList()), allowOverlap = true)
+            val held = drag.heldInCalendar!!
+            return heldPreviewOf(s, null, drag.ownHold(held), listOf(drag.sweptOf(work)), at(0.0), tz, answer)
+        }
+
+        for (edge in listOf(null) + org.example.project.scheduler.state.CalendarEdge.entries) {
+            val place = assertNotNull(previewed(edge, HOUR / 2).place)
+            assertEquals(HOUR / 2, place.position)
+            for (delta in listOf(-2 * HOUR, HOUR / 4, HOUR, 3 * HOUR + HOUR / 2, 7 * HOUR)) {
+                val there = previewed(edge, HOUR / 2, delta)
+                assertEquals(there.state, place.stateAt(delta), "$edge by $delta ms")
+                assertEquals(there.place!!.carried, place.carriedAt(delta))
+            }
+        }
+        // Gone further and back, it leaves more behind it than straight there.
+        val back = previewed(null, 2 * HOUR, HOUR)
+        assertEquals(listOf(TaskTimeRange(at(10.0), at(13.0))), back.place!!.carried)
+        assertTrue(back.state != previewed(null, HOUR).state)
+
+        // What the script says is what is drawn in that very frame; and where the way the hand went is not in one piece, it is not asked.
+        val said = previewed(null, HOUR) { held, place -> held.takeIf { place.position == HOUR } }
+        assertSame(said.state, said.said)
+        val held = CalendarElementDrag.Held(work, TaskTimeRange(at(12.0), at(13.0)), allowOverlap = true)
+        val apart = heldPreviewOf(
+            s, null, CalendarElementDrag().ownHold(held), listOf(listOf(TaskTimeRange(at(10.0), at(11.0)), TaskTimeRange(at(12.0), at(13.0)))), at(0.0), tz,
+        ) { _, _ -> error("the script is not asked") }
+        assertNull(apart.place)
+        assertEquals(listOf(at(12.0) to at(13.0)), apart.state.panels.filter { it.taskId == task("Work") }.map { it.startEpochMillis to it.endEpochMillis })
     }
 }

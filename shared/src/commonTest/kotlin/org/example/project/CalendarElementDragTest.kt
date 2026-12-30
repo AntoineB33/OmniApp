@@ -4,13 +4,17 @@ import androidx.compose.ui.geometry.Offset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.TaskId
+import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.ui.CalendarElementDrag
 import org.example.project.ui.PlacedRecord
 import org.example.project.ui.calendarDragBlocks
+import org.example.project.ui.calendarDragKey
 
 /**
  * User rule 2026-10-07, the Search window's "Drag on the calendar": *"period A 10h-11h, period B 9h-12h, the user
@@ -202,5 +206,73 @@ class CalendarElementDragTest {
         assertTrue(drag.sweptOf(periodB).isEmpty())
         drag.heldInCalendar = null
         assertTrue(drag.sweptOf(periodA).isEmpty(), "let go, nothing is remembered")
+    }
+
+    private fun span(from: Double, to: Double) = TaskTimeRange(at(from), at(to))
+
+    private val panel = record("p", 10.0, 11.0, taskId = TaskId("t"))
+    private val beside = record("n", 14.0, 15.0, taskId = TaskId("u"))
+    private val pause = record("side/1/1", 12.5, 12.625, screenBreak = true, breakKind = PeriodKinds.BREAK_5MIN)
+
+    /** What a mode-1 line at 9h leaves of a period: what is ahead of it. */
+    private val aheadOf9h = { _: String, range: TaskTimeRange -> range.copy(startEpochMillis = maxOf(range.startEpochMillis, at(9.0))).takeIf { it.endEpochMillis > it.startEpochMillis } }
+
+    /**
+     * What the script of a held block is made of (`HeldScript`): where the hand would have the blocks with the pointer
+     * elsewhere, said before it goes there — over the breaks that refuse them, stuck to their neighbours, cut at the line.
+     */
+    @Test
+    fun a_drag_knows_where_its_blocks_would_be_with_the_pointer_elsewhere() {
+        val drag = dragOver(listOf(panel, beside, pause, periodA), mutableListOf())
+        drag.atLine = aheadOf9h
+        drag.begin(listOf(panel, periodA), at(10.5), sticks = setOf(calendarDragKey(panel)), stickMillis = 5 * MIN)
+        assertNull(drag.hold(), "the hand has them where they stood")
+        drag.moveTo(Offset(100f, 1100f))
+        val held = drag.hold()!!
+        assertEquals(drag.deltaMillis, held.deltaMillis)
+        assertEquals(drag.targets(), held.puts.map { it.block to it.range })
+        val elsewhere = assertNotNull(held.at)
+        for (hour in listOf(9.0, 9.75, 11.9, 12.25, 13.45, 14.5, 16.0)) {
+            drag.moveTo(Offset(100f, (hour * 100).toFloat()))
+            assertEquals(drag.targets(), elsewhere(drag.deltaMillis).map { it.block to it.range }, "the pointer at $hour h")
+        }
+        fun panelWith(pointer: Double) = elsewhere(at(pointer) - at(10.5)).first().range
+        assertEquals(span(11.75, 12.875), panelWith(12.25), "over the break that refuses it, it keeps its length")
+        assertEquals(span(13.0, 14.0), panelWith(13.45), "three minutes from its neighbour, it sticks to it")
+        assertEquals(span(9.0, 9.25), elsewhere(at(8.75) - at(10.5)).last().range, "the line cuts the period")
+        // Where nothing is left of one of them, what the hand would have elsewhere is not known.
+        drag.moveTo(Offset(100f, 800f))
+        assertEquals(listOf("p"), drag.targets().map { it.first.entryId })
+        assertNull(drag.hold()!!.at)
+    }
+
+    /** The same of the block a day column holds by its own gesture. */
+    @Test
+    fun a_block_a_column_holds_would_be_elsewhere_where_its_own_gesture_has_it() {
+        val drag = dragOver(listOf(panel, beside, pause), mutableListOf())
+        drag.atLine = aheadOf9h
+        fun own(block: PlacedRecord, range: TaskTimeRange, allowOverlap: Boolean = false) = drag.ownHold(CalendarElementDrag.Held(block, range, allowOverlap))
+        fun CalendarElementDrag.Hold.after(hours: Double) = at!!((hours * HOUR).toLong()).single().range
+
+        val whole = own(panel, span(10.5, 11.5))
+        assertEquals(30 * MIN, whole.deltaMillis)
+        assertEquals(listOf(span(10.5, 11.5)), whole.puts.map { it.range })
+        assertEquals(span(15.0, 16.0), whole.after(5.0))
+        assertEquals(span(11.75, 12.875), whole.after(1.75), "over the break that refuses it, it keeps its length")
+
+        val end = own(panel, span(10.0, 12.0))
+        assertEquals(HOUR, end.deltaMillis)
+        assertEquals(span(10.0, 13.0), end.after(2.0))
+        assertEquals(span(10.0, 14.0), end.after(6.0), "a bound stops at the next block")
+        assertEquals(span(10.0, 17.0), own(panel, span(10.0, 12.0), allowOverlap = true).after(6.0), "unless they may share the width")
+        assertEquals(span(8.0, 11.0), own(panel, span(9.5, 11.0)).after(-2.0))
+
+        val period = own(periodA, span(10.5, 11.5))
+        assertEquals(span(14.0, 15.0), period.after(4.0), "a period goes over anything")
+        assertEquals(span(9.0, 9.5), period.after(-1.5), "and the line cuts it")
+        assertEquals(span(10.5, 11.5), period.after(-3.0), "where the line leaves nothing of it, it stays where the hand has it")
+
+        // The hand has it elsewhere than there: what its gesture does is not known.
+        assertNull(own(panel, span(11.75, 12.75)).at)
     }
 }

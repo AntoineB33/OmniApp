@@ -3979,51 +3979,34 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             calendarElementDrag.pointerPlace = pointerPlace
             calendarElementDrag.standing = { id -> SchedulerReducer.unitOf(vm.state.value, id)?.let { !it.undone } }
         }
-        val heldTargets = if (calendarElementDrag.blocks.isEmpty()) emptyList() else calendarElementDrag.targets()
+        val heldByDrag = if (calendarElementDrag.blocks.isEmpty()) null else calendarElementDrag.hold()
         val heldInCalendar = calendarElementDrag.heldInCalendar
-        fun previewOf(puts: List<org.example.project.ui.CalendarElementDrag.Held>): Pair<SchedulerState, org.example.project.scheduler.domain.FrozenScreenBreaks?> {
-            val at = clock.nowMillis()
-            return calendarMovePreview(
-                schedulerState,
-                frozenBreaks,
-                puts.mapNotNull { held ->
-                    calendarMoveOf(
-                        schedulerState, held.block, held.range.startEpochMillis, held.range.endEpochMillis, held.allowOverlap, at, tz,
-                        swept = calendarElementDrag.sweptOf(held.block),
-                    )
-                },
-                at,
+        fun previewOf(hold: org.example.project.ui.CalendarElementDrag.Hold): HeldPreview =
+            heldPreviewOf(
+                schedulerState, frozenBreaks, hold, hold.puts.map { calendarElementDrag.sweptOf(it.block) }, clock.nowMillis(), tz, engine::heldAnswer,
             )
-        }
         // The blocks the Search window's button holds: the calendar is the released one.
         val elementDragPreview =
-            remember(schedulerState, frozenBreaks, heldTargets) {
-                if (heldTargets.isEmpty()) null
-                else previewOf(
-                    heldTargets.map { (block, range) ->
-                        org.example.project.ui.CalendarElementDrag.Held(block, range, !org.example.project.ui.isTaskPanelRecord(block))
-                    },
-                )
-            }
+            remember(schedulerState, frozenBreaks, heldByDrag?.puts.orEmpty()) { heldByDrag?.takeIf { it.puts.isNotEmpty() }?.let(::previewOf) }
         // The block a day column holds by its own gesture: the released calendar again, drawn UNDER the columns that
         // hold the press ([org.example.project.ui.LocalHeldCalendarRecords]) — their nodes must not move under it.
         val heldCalendarPreview =
-            remember(schedulerState, frozenBreaks, heldInCalendar) { heldInCalendar?.let { previewOf(listOf(it)) } }
+            remember(schedulerState, frozenBreaks, heldInCalendar) { heldInCalendar?.let { previewOf(calendarElementDrag.ownHold(it)) } }
         // *New Schedule*: each manual edit of the
         // timeline triggers a run from scratch — and a held block is one.
         // So the state its release would leave is handed to the engine WHEN IT CHANGES ([SchedulerEngine.planHeld]),
         // and what the engine has found for it so far is what is drawn. The stored state is untouched: it remembers.
         val heldPreview = elementDragPreview ?: heldCalendarPreview
         androidx.compose.runtime.DisposableEffect(heldPreview) {
-            engine.planHeld(heldPreview?.first)
+            engine.planHeld(heldPreview?.state, heldPreview?.place, said = heldPreview?.said != null)
             onDispose { }
         }
         val heldPlan by engine.heldPlan.collectAsState()
-        fun plannedOf(preview: Pair<SchedulerState, org.example.project.scheduler.domain.FrozenScreenBreaks?>): SchedulerState =
-            heldPlan?.takeIf { it.source === preview.first }?.planned ?: preview.first
+        fun plannedOf(preview: HeldPreview): SchedulerState =
+            heldPlan?.takeIf { it.source === preview.state }?.planned ?: preview.said ?: preview.state
         // An edit of the calendar that was refused stays shown as made while its row is ([org.example.project.ui.EditRefusals]).
         val shownState = elementDragPreview?.let(::plannedOf) ?: editRefusals.displayedCalendar(schedulerState)
-        val shownFrozenBreaks = if (elementDragPreview != null) elementDragPreview.second else frozenBreaks
+        val shownFrozenBreaks = if (elementDragPreview != null) elementDragPreview.frozenBreaks else frozenBreaks
 
         // ---- The calendar's derivation, as a function of the now-line -----------------------------------
         //
@@ -4558,7 +4541,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // back as soon as it moves on.
         val heldCalendarRecords =
             remember(heldCalendarPreview, heldPlan, nowMillis) {
-                heldCalendarPreview?.let { deriveCalendarDisplay(nowMillis, plannedOf(it), it.second).records }
+                heldCalendarPreview?.let { deriveCalendarDisplay(nowMillis, plannedOf(it), it.frozenBreaks).records }
             }
         // Diagnostics timeline: the bands the calendar is about to render, logged once per change of their
         // interior-edge signature (see where [CalendarDisplay.bandSignature] is built).
@@ -6506,6 +6489,50 @@ internal fun calendarMovePreview(
     }
     // Nothing is PLANNED here: this state is an input, and the scheduler runs on it ([SchedulerEngine.planHeld]).
     return shown.copy(automaticSchedule = state.automaticSchedule) to breaks
+}
+
+/**
+ * The calendar as releasing what is held would leave it: its [state], which is the scheduler's input
+ * ([SchedulerEngine.planHeld]), and the break record; where the hand has what it holds, and what it would leave elsewhere
+ * ([place]); and what the generated script of the press [said] the plan is there, in the frame that draws the move.
+ */
+internal class HeldPreview(
+    val state: SchedulerState,
+    val frozenBreaks: org.example.project.scheduler.domain.FrozenScreenBreaks?,
+    val place: org.example.project.scheduler.domain.HeldPlace?,
+    val said: SchedulerState?,
+)
+
+/** The [HeldPreview] of [hold], each of its blocks having been carried over its [swept] since the press. */
+internal fun heldPreviewOf(
+    state: SchedulerState,
+    frozen: org.example.project.scheduler.domain.FrozenScreenBreaks?,
+    hold: org.example.project.ui.CalendarElementDrag.Hold,
+    swept: List<List<TaskTimeRange>>,
+    nowMillis: Long,
+    tz: TimeZone,
+    answer: (SchedulerState, org.example.project.scheduler.domain.HeldPlace) -> SchedulerState?,
+): HeldPreview {
+    fun left(puts: List<org.example.project.ui.CalendarElementDrag.Held>, swept: List<List<TaskTimeRange>>) =
+        calendarMovePreview(
+            state, frozen,
+            puts.mapIndexedNotNull { i, held ->
+                calendarMoveOf(state, held.block, held.range.startEpochMillis, held.range.endEpochMillis, held.allowOverlap, nowMillis, tz, swept[i])
+            },
+            nowMillis,
+        )
+    val at = hold.at
+    // (what was swept is in one piece: the pointer went through it)
+    val carried = swept.mapNotNull { spans -> SchedulerDomain.mergeOccupied(spans).singleOrNull() }
+    if (at == null || carried.size != hold.puts.size) return left(hold.puts, swept).let { (left, breaks) -> HeldPreview(left, breaks, null, null) }
+    val place =
+        org.example.project.scheduler.domain.HeldPlace(
+            hold.deltaMillis, carried,
+            rangesAt = { delta -> at(delta).map { it.range } },
+            stateWith = { delta, over -> left(at(delta), over.map(::listOf)).first },
+        )
+    val here = place.stateAt(place.position)
+    return HeldPreview(here, frozen, place, answer(here, place))
 }
 
 /**

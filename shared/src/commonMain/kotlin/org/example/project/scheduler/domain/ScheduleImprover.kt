@@ -28,6 +28,10 @@ import kotlin.math.exp
  * every other task's term is reused. Re-scoring only the two moved tasks once let a move that took a task fulfilling
  * every other one off the calendar look like a gain (2026-10-03).
  *
+ * And of those terms, only the runs the move changes are walked *(2026-12-30)*: what comes before them stands, and what comes
+ * after them costs a formula of what they leave ([Stretch], [Term]). Walked to the end at every move, the terms were nine tenths of
+ * what a plan took.
+ *
  * Deterministic, and the budget is counted in scored moves, so every device reaches the same plan.
  */
 internal class ScheduleImprover(
@@ -50,45 +54,51 @@ internal class ScheduleImprover(
     var converged: Boolean = false
         private set
 
+    /** Runs [first] to [last] laid as [by] over the same time, everything else staying where it is. */
+    private class Move(val first: Int, val last: Int, val by: List<Seg>) {
+        /** Every run of [segs] once it is made, in order. */
+        inline fun each(segs: List<Seg>, run: (Seg) -> Unit) {
+            for (k in 0 until first) run(segs[k])
+            for (s in by) run(s)
+            for (k in last + 1 until segs.size) run(segs[k])
+        }
+    }
+
     fun improve(runs: List<ScheduleOptimizer.Run>): List<ScheduleOptimizer.Run> {
         var segs = runs.map { Seg(it.task, it.fromU, it.toU, fixed = model.fixedAt(it.fromU) >= 0) }
         if (segs.size < 2 && segs.none { !it.fixed }) return runs
+        val asIs = Move(0, -1, emptyList())
         // Each task's term tier by tier ([Scores]): its lag's in the presence's, its goal's in the goal's.
-        val taskCost = Array(model.n) { taskCost(segs, it) }
-        var total = taskCost.fold(shortfalls(segs)) { acc, c -> Scores.plus(acc, c) }
+        val taskCost = Array(model.n) { taskCost(segs, asIs, it) }
+        var panels = Panels(segs)
+        var total = taskCost.fold(panels.shortfalls(asIs)) { acc, c -> Scores.plus(acc, c) }
         // § *Quantities by a date* comes before the score: a move that leaves a quantity shorter is never taken, and one
         // that brings it closer is, whatever it costs.
-        fun deficitOf(s: List<Seg>) = model.quantityDeficit(start, s.map { Triple(it.task, it.from, it.to) }, untilU)
-        var deficit = if (model.qCount > 0) deficitOf(segs) else 0.0
+        fun deficitOf(m: Move) = model.quantityDeficit(start, buildList { m.each(segs) { add(Triple(it.task, it.from, it.to)) } }, untilU)
+        var deficit = if (model.qCount > 0) deficitOf(asIs) else 0.0
 
-        fun tryMove(candidate: List<Seg>, affected: IntArray): Boolean {
+        fun tryMove(m: Move, affected: IntArray): Boolean {
             if (scored >= budget) return false
             // The improver is step-bounded, not time-bounded, so this is where it hears that the fill it is
             // polishing is one nobody is waiting for any more.
             if (scored % ABANDON_CHECK_MOVES == 0) search.checkAbandoned()
             // (a move of more than two tasks' runs costs as many terms more)
             scored += maxOf(1, affected.size / 2)
-            val merged = coalesce(candidate)
-            var next = shortfalls(merged)
+            val next = panels.shortfalls(m)
             val fresh = arrayOfNulls<DoubleArray>(affected.size)
             for (i in 0 until model.n) {
                 val a = affected.indexOf(i)
-                if (a >= 0) {
-                    val c = taskCost(merged, i)
-                    fresh[a] = c
-                    for (t in next.indices) next[t] += c[t]
-                } else {
-                    val c = taskCost[i]
-                    for (t in next.indices) next[t] += c[t]
-                }
+                val c = if (a >= 0) taskCost(segs, m, i).also { fresh[a] = it } else taskCost[i]
+                for (t in next.indices) next[t] += c[t]
             }
-            val nextDeficit = if (model.qCount > 0) deficitOf(merged) else 0.0
+            val nextDeficit = if (model.qCount > 0) deficitOf(m) else 0.0
             if (nextDeficit > deficit + ScoreModel.EPS) return false
             if (nextDeficit >= deficit - DEFICIT_TIE_MILLIS && !Scores.better(next, total)) return false
             deficit = nextDeficit
             for ((a, i) in affected.withIndex()) if (i >= 0) taskCost[i] = fresh[a]!!
             total = next
-            segs = merged
+            segs = coalesced(segs, m)
+            panels = Panels(segs)
             return true
         }
 
@@ -118,8 +128,7 @@ internal class ScheduleImprover(
                 if (s.fixed || (pinFirstTask && k2 == 0)) continue
                 for (j in (0 until model.n) + ScoreModel.IDLE) {
                     if (j == s.task || model.runLimit(j, s.from) < s.to - ScoreModel.EPS || !model.permitted(j, s.from)) continue
-                    val candidate = segs.toMutableList().also { it[k2] = s.copy(task = j) }
-                    if (tryMove(candidate, affectedBy(s.task, j))) {
+                    if (tryMove(Move(k2, k2, listOf(s.copy(task = j))), affectedBy(s.task, j))) {
                         changed = true
                         break
                     }
@@ -138,7 +147,7 @@ internal class ScheduleImprover(
     }
 
     /** The boundary between free runs [k] and `k+1` moved to every position worth trying. */
-    private fun shiftMoves(segs: List<Seg>, k: Int, firstLocked: Boolean): Sequence<List<Seg>> = sequence {
+    private fun shiftMoves(segs: List<Seg>, k: Int, firstLocked: Boolean): Sequence<Move> = sequence {
         val a = segs[k]
         val b = segs[k + 1]
         val boundary = a.to
@@ -156,10 +165,7 @@ internal class ScheduleImprover(
             if (firstLocked && p <= a.from + ScoreModel.EPS) continue
             if (p > boundary && model.runLimit(a.task, boundary) < p - ScoreModel.EPS) continue
             if (p < boundary && model.runLimit(b.task, p) < boundary - ScoreModel.EPS) continue
-            val out = segs.toMutableList()
-            out[k] = a.copy(to = p)
-            out[k + 1] = b.copy(from = p)
-            yield(out)
+            yield(Move(k, k + 1, listOf(a.copy(to = p), b.copy(from = p))))
         }
     }
 
@@ -167,7 +173,7 @@ internal class ScheduleImprover(
      * One of the runs [k] and `k+1` is pre-placed: its task takes the end of the free one beside it, so the block's own
      * panel starts before the block, or goes on after it, wherever the score wants it (`HeldBlockBestScheduleTest`).
      */
-    private fun besideFixed(segs: List<Seg>, k: Int, firstLocked: Boolean): Sequence<List<Seg>> = sequence {
+    private fun besideFixed(segs: List<Seg>, k: Int, firstLocked: Boolean): Sequence<Move> = sequence {
         val a = segs[k]
         val b = segs[k + 1]
         val block = if (a.fixed) a else b
@@ -183,16 +189,8 @@ internal class ScheduleImprover(
             val from = if (before) free.to - d else free.from
             val to = from + d
             if (!model.permitted(block.task, from) || model.runLimit(block.task, from) < to - ScoreModel.EPS) continue
-            val out = segs.toMutableList()
             val given = Seg(block.task, from, to, false)
-            if (before) {
-                out[k] = free.copy(to = from)
-                out.add(k + 1, given)
-            } else {
-                out[k + 1] = free.copy(from = to)
-                out.add(k + 1, given)
-            }
-            yield(out)
+            yield(Move(k, k + 1, if (before) listOf(free.copy(to = from), given, b) else listOf(a, given, free.copy(from = to))))
         }
     }
 
@@ -200,13 +198,12 @@ internal class ScheduleImprover(
      * Run [k], the first after a block, longer by each step or shorter, and those after it moved along, to the next block or the
      * end: the one move that gives a run time without taking it from its neighbour.
      */
-    private fun movedAlong(segs: List<Seg>, k: Int): Sequence<List<Seg>> = sequence {
+    private fun movedAlong(segs: List<Seg>, k: Int): Sequence<Move> = sequence {
         val end = lastBeforeFixed(segs, k)
         if (end == k) return@sequence
         for (step in SHIFT_STEPS_MILLIS) for (d in doubleArrayOf(step, -step)) {
             if (segs[k].length + d <= ScoreModel.EPS) continue
-            val out = ArrayList<Seg>(segs.size)
-            out.addAll(segs.subList(0, k))
+            val out = ArrayList<Seg>(end - k + 1)
             var from = segs[k].from
             for (i in k..end) {
                 val to = if (i == end) segs[end].to else minOf(segs[i].to + d, segs[end].to)
@@ -214,9 +211,8 @@ internal class ScheduleImprover(
                 out += Seg(segs[i].task, from, to, false)
                 from = to
             }
-            if ((k until out.size).any { !model.permitted(out[it].task, out[it].from) || model.runLimit(out[it].task, out[it].from) < out[it].to - ScoreModel.EPS }) continue
-            out.addAll(segs.subList(end + 1, segs.size))
-            yield(out)
+            if (out.any { !model.permitted(it.task, it.from) || model.runLimit(it.task, it.from) < it.to - ScoreModel.EPS }) continue
+            yield(Move(k, end, out))
         }
     }
 
@@ -231,22 +227,20 @@ internal class ScheduleImprover(
         (k..lastBeforeFixed(segs, k)).map { segs[it].task }.distinct().flatMap { listOf(it) + model.creditTargetsOf(it).toList() }.distinct().toIntArray()
 
     /** Runs [k] and `k+1` exchanged, each keeping its own length; null where either may not run in its new place. */
-    private fun swap(segs: List<Seg>, k: Int): List<Seg>? {
+    private fun swap(segs: List<Seg>, k: Int): Move? {
         val a = segs[k]
         val b = segs[k + 1]
         val mid = a.from + b.length
         if (!model.permitted(b.task, a.from) || model.runLimit(b.task, a.from) < mid - ScoreModel.EPS) return null
         if (!model.permitted(a.task, mid) || model.runLimit(a.task, mid) < b.to - ScoreModel.EPS) return null
-        val out = segs.toMutableList()
-        out[k] = Seg(b.task, a.from, mid, false)
-        out[k + 1] = Seg(a.task, mid, b.to, false)
-        return out
+        return Move(k, k + 1, listOf(Seg(b.task, a.from, mid, false), Seg(a.task, mid, b.to, false)))
     }
 
-    private fun coalesce(segs: List<Seg>): List<Seg> {
-        val out = ArrayList<Seg>(segs.size)
-        for (s in segs) {
-            if (s.length <= ScoreModel.EPS) continue
+    /** [segs] with [m] made. */
+    private fun coalesced(segs: List<Seg>, m: Move): List<Seg> {
+        val out = ArrayList<Seg>(segs.size + 1)
+        m.each(segs) { s ->
+            if (s.length <= ScoreModel.EPS) return@each
             val last = out.lastOrNull()
             if (last != null && !last.fixed && !s.fixed && last.task == s.task) out[out.size - 1] = last.copy(to = s.to)
             else out += s
@@ -259,17 +253,21 @@ internal class ScheduleImprover(
         if (!model.hasCredits) intArrayOf(a, b)
         else (listOf(a, b) + model.creditTargetsOf(a).toList() + model.creditTargetsOf(b).toList()).distinct().toIntArray()
 
-    /** Task [i]'s criterion-1 term over the continuation, from the start's lag — its own runs and the runs that serve it. */
-    private fun taskCost(segs: List<Seg>, i: Int): DoubleArray {
+    /** Task [i]'s criterion-1 term over [segs] with [m] made, from the start's lag — its own runs and the runs that serve it. */
+    private fun taskCost(segs: List<Seg>, m: Move, i: Int): DoubleArray {
+        if (segs.isNotEmpty() && model.hasStretches(i)) {
+            val term = terms[i] ?: Term(i).also { terms[i] = it }
+            return DoubleArray(model.tierCount).also { it[model.presenceTier] = term.cost(segs, m) }
+        }
         val c = ScoreCursor(start.lag.copyOf(), start.lagU.copyOf(), start.u, start.run, start.runLen, 0.0, start.originU, tiers = DoubleArray(start.tiers.size), windowsU = start.windowsU, m1 = start.m1.copyOf(), m2 = start.m2.copyOf())
-        for (s in segs) {
+        m.each(segs) { s ->
             if (s.task == i) {
                 model.advance(c, i, s.from, served = false)
                 model.advance(c, i, s.to, served = true)
             } else {
                 // § *Sets of tasks*: a run of a task whose set holds [i] serves it too, at its rate.
                 val rate = model.creditRate(s.task, i)
-                if (rate <= 0.0) continue
+                if (rate <= 0.0) return@each
                 model.advance(c, i, s.from, served = false)
                 model.advance(c, i, s.to, served = false, credit = rate, stopsAtShare = model.creditStopsAtShare(s.task))
             }
@@ -278,30 +276,137 @@ internal class ScheduleImprover(
         return model.scoreOf(c)
     }
 
+    private val terms = arrayOfNulls<Term>(model.n)
+
+    /** Task [i]'s criterion-1 term ([ScoreModel.hasStretches]), kept at every run of the continuation it was last asked for. */
+    private inner class Term(private val i: Int) {
+        private var of: List<Seg>? = null
+
+        /** Where each run starts: the task's error, its integral and its square's since the windows began, and what it has cost. */
+        private var error = DoubleArray(0)
+        private var errors = DoubleArray(0)
+        private var squared = DoubleArray(0)
+        private var cost = DoubleArray(0)
+
+        /** From where each run starts to the end. */
+        private val rest = ArrayList<Stretch>()
+        private val moved = Stretch()
+
+        /** The term over [segs] with [m] made. */
+        fun cost(segs: List<Seg>, m: Move): Double {
+            if (of !== segs) keep(segs)
+            moved.clear()
+            for (s in m.by) model.stretch(i, s.from, s.to, s.task == i, moved)
+            moved.then(rest[m.last + 1])
+            return cost[m.first] + model.costOf(i, moved, start, segs[m.first].from, error[m.first], errors[m.first], squared[m.first])
+        }
+
+        private fun keep(segs: List<Seg>) {
+            of = segs
+            if (error.size < segs.size) {
+                val size = segs.size + segs.size / 4 + 1
+                error = DoubleArray(size)
+                errors = DoubleArray(size)
+                squared = DoubleArray(size)
+                cost = DoubleArray(size)
+            }
+            while (rest.size <= segs.size) rest += Stretch()
+            // (the start's own lag may have been left where the task last ran: [ScoreModel.serve])
+            moved.clear()
+            model.stretch(i, start.lagU[i], segs[0].from, served = false, into = moved)
+            var e = start.lag[i]
+            var sum = start.m1[i]
+            var square = start.m2[i]
+            var u = start.lagU[i]
+            var c = 0.0
+            fun pass(s: Stretch, to: Double) {
+                c += model.costOf(i, s, start, u, e, sum, square)
+                sum = s.sumFrom(e, sum).also { square = s.squaresFrom(e, square) }
+                e += s.moved
+                u = to
+            }
+            pass(moved, segs[0].from)
+            for ((k, s) in segs.withIndex()) {
+                error[k] = e
+                errors[k] = sum
+                squared[k] = square
+                cost[k] = c
+                val own = rest[k]
+                own.clear()
+                model.stretch(i, s.from, s.to, s.task == i, own)
+                pass(own, s.to)
+            }
+            val last = rest[segs.size]
+            last.clear()
+            model.stretch(i, segs.last().to, untilU, served = false, into = last)
+            for (k in segs.indices.reversed()) rest[k].then(rest[k + 1])
+        }
+    }
+
     /**
-     * Criterion 2 over the continuation: every panel that ends inside it — the run in progress at the start included
+     * Criterion 2 over the continuation [segs]: every panel that ends inside it — the run in progress at the start included
      * when the first run is somebody else's — charged where it ends. The panel still open at [untilU] is not charged,
      * exactly as [ScoreModel.serve] leaves it.
      */
-    private fun shortfalls(segs: List<Seg>): DoubleArray {
-        var acc = 0.0
-        var run = start.run
-        var runLen = start.runLen
-        var u = start.u
-        for (s in segs) {
-            if (s.task != run) {
-                acc += charge(run, runLen, u)
-                run = s.task
-                runLen = 0.0
+    private inner class Panels(private val segs: List<Seg>) {
+        /** Where each run starts: what the panels ended by then are charged, whose the one still open is, and its length. */
+        private val charged = DoubleArray(segs.size)
+        private val openRun = IntArray(segs.size)
+        private val openLength = DoubleArray(segs.size)
+
+        /** The panel starting with each run: its length, the run after it, and what it and those after it are charged. */
+        private val length = DoubleArray(segs.size)
+        private val next = IntArray(segs.size)
+        private val rest = DoubleArray(segs.size + 1)
+
+        init {
+            var acc = 0.0
+            var run = start.run
+            var runLen = start.runLen
+            for ((k, s) in segs.withIndex()) {
+                charged[k] = acc
+                openRun[k] = run
+                openLength[k] = runLen
+                if (s.task != run) {
+                    acc += charge(run, runLen)
+                    run = s.task
+                    runLen = 0.0
+                }
+                runLen += s.length
             }
-            runLen += s.length
-            u = s.to
+            for (k in segs.indices.reversed()) {
+                val goesOn = k + 1 < segs.size && segs[k + 1].task == segs[k].task
+                length[k] = segs[k].length + if (goesOn) length[k + 1] else 0.0
+                next[k] = if (goesOn) next[k + 1] else k + 1
+                rest[k] = if (next[k] < segs.size) charge(segs[k].task, length[k]) + rest[next[k]] else 0.0
+            }
         }
-        // Criterion 2 in its own tier ([ScoreModel.minimumTier]).
-        return DoubleArray(model.tierCount).also { it[model.minimumTier] = acc }
+
+        /** What they are charged with [m] made, in criterion 2's own tier ([ScoreModel.minimumTier]). */
+        fun shortfalls(m: Move): DoubleArray {
+            var acc = if (m.first < segs.size) charged[m.first] else 0.0
+            var run = if (m.first < segs.size) openRun[m.first] else start.run
+            var runLen = if (m.first < segs.size) openLength[m.first] else start.runLen
+            for (s in m.by) {
+                if (s.length <= ScoreModel.EPS) continue
+                if (s.task != run) {
+                    acc += charge(run, runLen)
+                    run = s.task
+                    runLen = 0.0
+                }
+                runLen += s.length
+            }
+            var k = m.last + 1
+            if (k < segs.size && segs[k].task == run) {
+                runLen += length[k]
+                k = next[k]
+            }
+            if (k < segs.size) acc += charge(run, runLen) + rest[k]
+            return DoubleArray(model.tierCount).also { it[model.minimumTier] = acc }
+        }
     }
 
-    private fun charge(run: Int, runLen: Double, atU: Double): Double {
+    private fun charge(run: Int, runLen: Double): Double {
         if (run < 0) return 0.0
         val s = model.minimum[run] - runLen
         if (s <= ScoreModel.EPS) return 0.0

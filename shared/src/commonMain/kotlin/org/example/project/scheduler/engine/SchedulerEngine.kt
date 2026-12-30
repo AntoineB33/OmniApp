@@ -1,5 +1,7 @@
 package org.example.project.scheduler.engine
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +37,9 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.example.project.DebugFlags
 import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.HeldPlace
+import org.example.project.scheduler.domain.HeldScript
+import org.example.project.scheduler.domain.HeldScriptMaker
 import org.example.project.scheduler.domain.AlarmDomain
 import org.example.project.scheduler.domain.TimerDomain
 import org.example.project.scheduler.domain.PlanBlock
@@ -139,6 +144,30 @@ internal const val ANTICIPATION_EASY_RELAY_MILLIS: Long = 100
 /** Whether a held press anticipates the moves of its block ([SchedulerEngine.planHeld]). */
 internal fun anticipatesHeldMoves(q: Double, resourcesHigh: Boolean, relayMillis: Long): Boolean =
     (q >= ANTICIPATION_MIN_Q && resourcesHigh) || relayMillis <= ANTICIPATION_EASY_RELAY_MILLIS
+
+/**
+ * *"It must not be an excuse to increase the cpu usage for little gain"*: what the script of a held block may take at a press
+ * past what it saves ([SchedulerEngine.heldScriptAdvanceMillis]), five easy plans.
+ */
+internal const val HELD_SCRIPT_ADVANCE_MILLIS: Long = 5 * ANTICIPATION_EASY_RELAY_MILLIS
+
+/** … and one plan of it, which a move may be waiting for: where it takes longer the script is not easy to get, and none is made. */
+private const val HELD_SCRIPT_PLAN_MILLIS: Long = 2 * ANTICIPATION_EASY_RELAY_MILLIS
+
+/** How old the script is when a new one is begun, the chip having moved on: it answers till then ([HeldScript.LASTS_MILLIS]). */
+private const val HELD_SCRIPT_RENEWED_MILLIS: Long = 7_000L
+
+/** How many steps the script is made ahead of where a hand that goes on was met, before the hand is looked at again. */
+private const val HELD_SCRIPT_STEPS_AHEAD: Int = 4
+
+/** A hand that moved this short a time ago goes on: the script is made where it is going, and the way back once it rests. */
+private const val HELD_SCRIPT_MOVING_MILLIS: Long = 200L
+
+/** How far past what is held a plan of its script is searched where the rules repeat ([SchedulerReducer.planOfHeld]). */
+private const val HELD_SCRIPT_SEARCH_MILLIS: Long = 24L * 60 * 60 * 1000
+
+/** How far past what the calendar shows the script's plans go: their last run shown is then a whole one. */
+private const val HELD_SCRIPT_PAST_SHOWN_MILLIS: Long = 4L * 60 * 60 * 1000
 
 // the first stage of a progressive fill
 // ([SchedulerEngine.dispatchProgressivePlan]); every next stage reaches twice as far, up to $t_goal$.
@@ -2903,11 +2932,11 @@ class SchedulerEngine(
             // cost is about what it cost, so it decides whether this press anticipates the moves at all.
             if (first) anticipation.decide(mark.elapsedNow().inWholeMilliseconds)
             first = false
-            anticipation.found(source, planned)
+            anticipation.found(planned)
         }
 
         override fun stage(horizonEndMillis: Long) {
-            anticipation?.takeIf { it.generation == generation }?.reached = horizonEndMillis
+            anticipation?.takeIf { it.generation == generation }?.reached(horizonEndMillis)
             heldStageSink(horizonEndMillis)
         }
     }
@@ -2917,35 +2946,50 @@ class SchedulerEngine(
      * launching both schedulers in a rafal, reacting to every new position of task A, it already knows what is the best
      * schedule as the block moves"* — **the generated script parameterized by the position of the held block.**
      *
-     * The run of the press goes on whatever the hand does: both schedulers on the state the press made. What it finds is
-     * the set of rules it returns ([found]); the answer at another position of the hand is one fill of the state the hand
-     * now makes, those rules competing on the score ([SchedulerIntent.RefreshSchedule]'s seeds). Laid as they were wherever
-     * they stayed legal, they were not the best there: a panel stretched for a block stayed stretched once the block had moved
-     * inside it (`HeldBlockBestScheduleTest`). Where that fill is too costly they are laid so all the same
-     * ([SchedulerIntent.AdoptScheduleRules]). So a move costs a fill instead of a run from scratch, and the search is never
-     * thrown away and started over at every pixel.
+     * The run of the press goes on whatever the hand does: both schedulers on the state the press made. Beside it the script is
+     * made around where the hand is ([maker]): plans of all that the calendar shows at the positions it can go to, and between
+     * them schedules whose bounds are functions of the position. Where the script answers the hand, the calendar reads it
+     * ([answerAt]) and no scheduler is called; where it does not, or none is made, a move costs one fill of the state the hand
+     * makes ([HeldScriptMaker.meet], [relay]) instead of a run from scratch.
      *
      * *"It must not be an excuse to increase the cpu usage for little gain. This is only an option when q is high and the
      * resources are high too, or when the parameterized schedule is actually easy to get"* — [anticipatesHeldMoves], asked
-     * at the press and again after every re-lay. Where it says no, a move abandons the run and starts one from scratch,
-     * as before.
+     * at the press and again after every fill; and what makes the script takes no longer than the re-lays of the moves it
+     * answers would have, but for the first [HELD_SCRIPT_ADVANCE_MILLIS] ([easy]): where a plan takes long
+     * ([HELD_SCRIPT_PLAN_MILLIS]), or another schedule is the best one every few seconds of the hand's way, the moves are
+     * re-laid. Where a move is not anticipated at all, it abandons the run and starts one from scratch, as before.
      */
-    private inner class Anticipation(val generation: Long) {
+    private inner class Anticipation(val generation: Long, private val source: SchedulerState, place: HeldPlace?) {
         /** Whether this press anticipates (null until its first stage decides; false: a move starts over). */
         @Volatile
         var on: Boolean? = null
 
-        /** The latest state the hand made, which every re-lay answers. */
-        @Volatile
-        var current: SchedulerState? = null
+        /** Where the hand has what it holds ([place]; null where only the state it makes, [held], is known), and since when. */
+        private inner class Hand(
+            val held: SchedulerState,
+            val place: HeldPlace?,
+            /** Whether the calendar has what the script says there: read by it, or published. */
+            @Volatile var said: Boolean,
+        ) {
+            val since = TimeSource.Monotonic.markNow()
+            fun answered(): Boolean = said || (place != null && said { it.answers(held, place, clock.nowMillis()).takeIf { yes -> yes } } == true)
+        }
 
-        /** The press's own state, and its plan as far as the run has found it. */
+        /** The hand as it is now, which every answer is of. */
+        @Volatile
+        private var hand = Hand(source, place, said = false)
+
+        /** Which way it went last: 1 later, -1 earlier. */
+        @Volatile
+        private var towards = 0
+
+        /** The plan of the press's own state, as far as the run has found it. */
         @Volatile
         private var found: HeldPlan? = null
 
         /** How far the run of the press has planned. */
         @Volatile
-        var reached: Long = 0L
+        private var reached: Long = 0L
 
         /**
          * A re-lay plans at the hand's position, the press's rules competing; false once that proved too costly here: the
@@ -2954,23 +2998,57 @@ class SchedulerEngine(
         @Volatile
         private var replans = true
 
+        /** What makes the script, and the one before it, whose cases may answer still ([makerNow]). */
+        @Volatile
+        private var maker: HeldScriptMaker? = null
+
+        @Volatile
+        private var makerBefore: HeldScriptMaker? = null
+
+        /** The rules of the account they are made for. */
+        @Volatile
+        private var madeOf: Pair<SchedulerState, Int>? = null
+
+        /** Whether a script can be made here: a plan of it can be said ([HeldScriptMaker.possible]), and is found soon enough. */
+        @Volatile
+        var scripts = place != null
+            private set
+
+        /** What its plans have taken, how many they were, and what the re-lays would have of the moves it answered. */
+        @Volatile
+        private var spent = Duration.ZERO
+        private var plans = 0
+        @Volatile
+        private var saved = Duration.ZERO
+
         private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
         private var relays: Job? = null
 
         fun decide(firstStageMillis: Long) {
             on = anticipates(vm.state.value.planQ(), heldResourcesHigh(), firstStageMillis)
-            if (on == true) relays = scope.launch { for (signal in wake) relay() }
+            if (on == true) relays = scope.launch { for (signal in wake) answer() }
         }
 
-        fun found(source: SchedulerState, planned: SchedulerState) {
-            found = HeldPlan(source, planned)
-            val now = current
-            if (now == null || now === source) _heldPlan.value = HeldPlan(source, planned) else wake.trySend(Unit)
+        fun found(planned: SchedulerState) {
+            val press = HeldPlan(source, planned)
+            found = press
+            val now = hand
+            if (now.held === source && !now.answered()) _heldPlan.value = press
+            if (now.held !== source || (scripts && maker == null)) wake.trySend(Unit)
         }
 
-        /** The hand moved: the answer is the press's rules laid at the new position. */
-        fun moved(held: SchedulerState) {
-            current = held
+        /** The press's plan reaches [horizonEndMillis]. */
+        fun reached(horizonEndMillis: Long) {
+            reached = horizonEndMillis
+        }
+
+        /** The hand moved, and what it holds is at [place] now; [said]: the calendar has read the script there. */
+        fun moved(held: SchedulerState, place: HeldPlace?, said: Boolean) {
+            val before = hand
+            if (before.place != null && place != null && place.position != before.place.position) towards = if (place.position > before.place.position) 1 else -1
+            hand = Hand(held, place, said)
+            // (its re-lay would have gone on till the next move at most)
+            if (plans > 0 && hand.answered()) saved += minOf(spent / plans, before.since.elapsedNow())
             wake.trySend(Unit)
         }
 
@@ -2979,17 +3057,134 @@ class SchedulerEngine(
             wake.close()
         }
 
-        /** Latest-wins: one fill at a time, on the state the hand made last ([wake] is conflated). */
-        private suspend fun relay() {
-            val held = current ?: return
+        private fun shownUntil(): Long = _calendarHorizonEndMillis.value ?: reached
+
+        /** Whether the account's rules are still those the script was made for. */
+        private fun sameRules(): Boolean {
+            val of = madeOf ?: return false
+            val now = vm.state.value
+            if (now === of.first) return true
+            return (SchedulerDomain.schedulingSignature(now) == of.second).also { if (it) madeOf = now to of.second }
+        }
+
+        /** What the script says of [held], the hand being at [place]; null where it does not answer. */
+        fun answerAt(held: SchedulerState, place: HeldPlace): SchedulerState? = said { it.at(held, place, clock.nowMillis()) }
+
+        /** What [read] finds in the script, or in the one before it. */
+        private inline fun <T : Any> said(read: (HeldScript) -> T?): T? {
+            if (maker == null || !sameRules()) return null
+            for (made in listOf(maker, makerBefore)) if (made != null && made.shownUntilMillis >= shownUntil()) read(made.script)?.let { return it }
+            return null
+        }
+
+        /** Whether the script may go on being made, one plan of it having taken [more] so far. */
+        private fun easy(more: Duration = Duration.ZERO): Boolean =
+            (more <= HELD_SCRIPT_PLAN_MILLIS.milliseconds && spent + more <= heldScriptAdvanceMillis.milliseconds + saved) ||
+                anticipates(vm.state.value.planQ(), heldResourcesHigh(), Long.MAX_VALUE)
+
+        /** What makes the script: a new one where the last is of another moment, of other rules or too short; null where none is made. */
+        private fun makerNow(): HeldScriptMaker? {
+            if (!scripts || !easy()) return null
+            val shown = shownUntil()
+            val now = clock.nowMillis()
+            val last = maker?.takeIf { it.shownUntilMillis >= shown && sameRules() }
+            if (last != null && now - last.script.nowMillis in 0..HELD_SCRIPT_RENEWED_MILLIS) return last
+            madeOf = vm.state.value.let { it to SchedulerDomain.schedulingSignature(it) }
+            // (it answers while the new one is made, and after that wherever the chip is still in the task its schedule starts with)
+            makerBefore = last
+            val until = shown + HELD_SCRIPT_PAST_SHOWN_MILLIS
+            var repeats = true
+            return HeldScriptMaker(now, shown, until) { state, ranges, checked ->
+                val mark = TimeSource.Monotonic.markNow()
+                val from = if (repeats) ranges.maxOfOrNull { it.endEpochMillis }?.let { maxOf(it, now) + HELD_SCRIPT_SEARCH_MILLIS } else null
+                SchedulerReducer.planOfHeld(state, now, until, rulesKnown(), checked, generation, from, giveUp = { !easy(mark.elapsedNow()) }).also {
+                    // (one cut short by what they have all taken may be made later)
+                    if (it == null && mark.elapsedNow() > HELD_SCRIPT_PLAN_MILLIS.milliseconds) scripts = false
+                    if (it != null && it.state.scheduleCycle == null) repeats = false
+                    spent += mark.elapsedNow()
+                    plans++
+                }
+            }.also { maker = it }
+        }
+
+        /** The rules a plan of the script has to do better than: the press's once its run has planned all the calendar shows, till then those in force. */
+        private fun rulesKnown(): List<List<RulePlacement>> {
+            val press = found?.takeIf { reached >= shownUntil() }?.planned ?: source
+            val known = known?.takeIf { it.first === press } ?: (press to SchedulerDomain.planInForce(press, clock.nowMillis())).also { known = it }
+            return listOf(known.second).filter { it.isNotEmpty() }
+        }
+
+        private var known: Pair<SchedulerState, List<RulePlacement>>? = null
+
+        /**
+         * Latest-wins: the answer at the state the hand made last ([wake] is conflated) — the script's, one plan of it where it does
+         * not answer, or a re-lay where none is made. Then the script is made further around the hand, the nearest first, until the
+         * hand moves again.
+         */
+        private suspend fun answer() {
             val press = found ?: return
-            if (held === press.source) {
-                _heldPlan.value = press
+            val at = hand
+            // (the script may have come to where the hand is since the calendar read it there)
+            if (!at.said && at.place != null) answerAt(at.held, at.place)?.let { publish(at, it) }
+            val maker = if (at.place == null) null else makerNow()
+            if (maker == null || at.place == null) {
+                if (at.held !== source && !at.said) relay(at.held, press)
                 return
             }
+            var ahead = 0
+            if (!at.said) {
+                val mark = TimeSource.Monotonic.markNow()
+                val met = onPlanDispatcher { maker.meet(at.place) }
+                if (generation != heldGeneration) return
+                if (!maker.possible) scripts = false
+                if (met == null) {
+                    wake.trySend(Unit)
+                    return
+                }
+                publish(at, met)
+                heldRelaySink(mark.elapsedNow().inWholeMilliseconds)
+                // (it was this move's re-lay; the press's own plan is its run's)
+                if (at.held !== source) saved += mark.elapsedNow()
+                // Met where a hand that goes on was a moment ago, again and again, it would never be answered: the script is
+                // first made as far as where the hand has come since.
+                ahead = HELD_SCRIPT_STEPS_AHEAD
+            }
+            while (scripts && easy() && (hand === at || (ahead-- > 0 && !hand.answered()))) {
+                val moving = hand !== at || at.since.elapsedNow().inWholeMilliseconds < HELD_SCRIPT_MOVING_MILLIS
+                val now = hand
+                val more = onPlanDispatcher { maker.extend(at.place, towards, moving) }
+                if (generation != heldGeneration) return
+                if (!maker.possible) scripts = false
+                // (a hand that went on and rests is answered where it does, before the script goes on)
+                if (hand !== at && hand === now && now.since.elapsedNow().inWholeMilliseconds >= HELD_SCRIPT_MOVING_MILLIS) break
+                if (more) continue
+                if (!moving || hand !== at) break
+                // (a hand that turns back is answered at once)
+                if (withTimeoutOrNull(HELD_SCRIPT_MOVING_MILLIS) { wake.receive() } != null) {
+                    wake.trySend(Unit)
+                    return
+                }
+            }
+            if (hand !== at) wake.trySend(Unit)
+        }
+
+        private fun publish(at: Hand, said: SchedulerState) {
+            at.said = true
+            _heldPlan.value = HeldPlan(at.held, said)
+        }
+
+        private suspend fun <T> onPlanDispatcher(block: suspend () -> T): T = planDispatcher.let { if (it == null) block() else withContext(it) { block() } }
+
+        /**
+         * One fill of the state [held] the hand makes, the press's rules competing on the score ([SchedulerIntent.RefreshSchedule]'s
+         * seeds). Laid as they were wherever they stayed legal, they were not the best there: a panel stretched for a block stayed
+         * stretched once the block had moved inside it (`HeldBlockBestScheduleTest`). Where that fill is too costly they are laid so
+         * all the same ([SchedulerIntent.AdoptScheduleRules]).
+         */
+        private suspend fun relay(held: SchedulerState, press: HeldPlan) {
             val now = clock.nowMillis()
             // As far as the press's run has planned, and no further than the calendar draws: past it nothing is seen.
-            val horizon = minOf(reached, _calendarHorizonEndMillis.value ?: reached)
+            val horizon = minOf(reached, shownUntil())
             val rules = SchedulerDomain.planInForce(press.planned, now)
             val replanned = replans
             val intent =
@@ -3016,8 +3211,18 @@ class SchedulerEngine(
     @Volatile
     private var anticipation: Anticipation? = null
 
-    /** Told the cost of every re-lay of a held press ([Anticipation]) — a test's view of them. */
+    /** Told the cost of every plan a move of a held press waited for ([Anticipation]) — a test's view of them. */
     internal var heldRelaySink: (millis: Long) -> Unit = {}
+
+    /** [HELD_SCRIPT_ADVANCE_MILLIS]; a test lets a script be made whole, or not at all. */
+    internal var heldScriptAdvanceMillis: Long = HELD_SCRIPT_ADVANCE_MILLIS
+
+    /**
+     * What the generated script of the press says is the best schedule of [held], the state the hand makes with what it holds at
+     * [place] ([Anticipation], [org.example.project.scheduler.domain.HeldScript]): arithmetic, no scheduler, so the calendar asks
+     * it in the frame that draws the move. Null where the script does not answer; [heldPlan] then has the plan, once found.
+     */
+    fun heldAnswer(held: SchedulerState, place: HeldPlace): SchedulerState? = anticipation?.answerAt(held, place)
 
     /** [anticipatesHeldMoves]; a test replaces it, the wall time of a fill being the machine's. */
     internal var anticipates: (q: Double, resourcesHigh: Boolean, relayMillis: Long) -> Boolean = ::anticipatesHeldMoves
@@ -3036,16 +3241,18 @@ class SchedulerEngine(
      * **The input changed to [held]** — the state the release of the block now held would leave — or to nothing held
      * (null). As for any change of the input, the run in flight for the previous one is abandoned and the scheduler
      * runs from scratch on the new one ([runProgressiveStages]: the ten seconds first, then the pace) — unless the press
-     * anticipates the moves ([Anticipation]): then its run goes on, and the new state gets that run's rules laid on it.
-     * Called when that state CHANGES; without the anticipation, a hand that moves a block changes it again and again,
-     * which is why nothing is found while it moves fast and something is as soon as it rests.
+     * anticipates the moves ([Anticipation]): then its run goes on, and the new state is the generated script's to answer
+     * ([heldAnswer]), or gets that run's rules laid on it. Called when that state CHANGES; without the anticipation, a hand that
+     * moves a block changes it again and again, which is why nothing is found while it moves fast and something is as soon as it
+     * rests. [place]: where the hand has what it holds, and what it would make elsewhere — without it, no script is made;
+     * [said]: [heldAnswer] had the plan of [held], so [heldPlan] need not say it.
      *
      * Local to this device and to the press: it elects nobody, publishes nothing to the peers, and records no run.
      */
-    fun planHeld(held: SchedulerState?) {
+    fun planHeld(held: SchedulerState?, place: HeldPlace? = null, said: Boolean = false) {
         val ongoing = anticipation
         if (held != null && held.automaticSchedule && ongoing != null && ongoing.generation == heldGeneration && ongoing.on == true) {
-            ongoing.moved(held)
+            ongoing.moved(held, place, said)
             return
         }
         ongoing?.stop()
@@ -3059,7 +3266,8 @@ class SchedulerEngine(
             return
         }
         if (!held.automaticSchedule) return
-        anticipation = Anticipation(generation)
+        // (where no script could be made since the press, none is tried again at each move that starts over)
+        anticipation = Anticipation(generation, held, place.takeIf { ongoing?.scripts != false })
         heldPlanJob = scope.launch { runProgressiveStages(HeldInput(held, generation), replan = true) }
     }
 

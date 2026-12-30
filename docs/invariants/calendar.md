@@ -935,8 +935,13 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     still computed under it and seen only where the release would do nothing (a period the line leaves nothing of).
     They are a second reading of what a release leaves: do not extend them — remove them when the gesture no longer
     needs their bounds.
+  - **Where the hand has what it holds, and what it would leave elsewhere** (`CalendarElementDrag.Hold`, `ownHold`, `heldPreviewOf`):
+    the same code asked at another position, for the script of the press (`scheduler.md`, *A press that ANTICIPATES*), which
+    is read in the frame that draws the move. What it says of a position is drawn at once; otherwise the held state is, until
+    `heldPlan` has its plan.
   - Cost: a reduce and a calendar derivation per minute the hand moves the block by, and two columns per day, only
-    while something is held. Not yet measured on a large account.
+    while something is held. Reading the script took 6 ms at the longest in a live drag (the example, a week shown). The rest
+    is not measured on a large account.
 - **WHERE A DRAGGED PERIOD WAS IS LEFT AS IT IS** (2026-12-04, `docs/scheduler/`: behind the chip the line changes
   only by the user's edit and what it contradicts; `VacatedPeriodFillTest`). A stored period, a Sleep window, an hour
   before bed or a screen break dragged away fills nothing where it stood: what it hid there (work, a block) comes back

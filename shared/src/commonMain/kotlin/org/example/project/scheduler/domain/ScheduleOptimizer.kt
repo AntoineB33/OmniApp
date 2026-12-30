@@ -150,12 +150,13 @@ class ScheduleOptimizer(
         }
         var best = -1
         var bestKey = Double.POSITIVE_INFINITY
-        for (j in candidates) {
-            if (j == cursor.run && candidates.size > 1 && cursor.runLen >= model.minimum[j] - ScoreModel.EPS) continue
-            val key = model.estimateLag(cursor, j, u) / maxOf(model.minimum[j], ScoreModel.MIN_WINDOW_MILLIS)
-            if (best < 0 || key < bestKey - TIE) {
-                best = j
-                bestKey = key
+        model.eachLag(cursor, candidates, u) { j, lag ->
+            if (j != cursor.run || candidates.size == 1 || cursor.runLen < model.minimum[j] - ScoreModel.EPS) {
+                val key = lag / maxOf(model.minimum[j], ScoreModel.MIN_WINDOW_MILLIS)
+                if (best < 0 || key < bestKey - TIE) {
+                    best = j
+                    bestKey = key
+                }
             }
         }
         if (best < 0) best = candidates.first()
@@ -249,7 +250,7 @@ class ScheduleOptimizer(
             }
             val f = model.targetAt(u)
             fun share(j: Int) = maxOf(f[j], SEED_MIN_SHARE)
-            fun virtual(j: Int) = (model.estimateLag(c, j, u) + phase[j] * model.minimum[j]) / share(j)
+            fun virtual(j: Int, lag: Double) = (lag + phase[j] * model.minimum[j]) / share(j)
             val running = c.run
             val owedNow = if (running >= 0 && running in cands) model.minimum[running] - c.runLen else 0.0
             val chosen =
@@ -257,8 +258,8 @@ class ScheduleOptimizer(
                 else {
                     var best = -1
                     var bestKey = Double.POSITIVE_INFINITY
-                    for (j in cands) {
-                        val key = virtual(j)
+                    model.eachLag(c, cands, u) { j, lag ->
+                        val key = virtual(j, lag)
                         if (best < 0 || key < bestKey - TIE * maxOf(1.0, abs(bestKey))) {
                             best = j
                             bestKey = key
@@ -274,10 +275,9 @@ class ScheduleOptimizer(
                     // Until the first other candidate's virtual time is crossed.
                     val ec = model.estimateLag(c, chosen, u) / share(chosen)
                     var dt = Double.POSITIVE_INFINITY
-                    for (h in cands) {
-                        if (h == chosen) continue
-                        val cross = share(chosen) * (virtual(h) - ec)
-                        if (cross < dt) dt = cross
+                    model.eachLag(c, cands, u) { h, lag ->
+                        val cross = share(chosen) * (virtual(h, lag) - ec)
+                        if (h != chosen && cross < dt) dt = cross
                     }
                     dt.coerceAtLeast(ScoreModel.MIN_WINDOW_MILLIS)
                 }
@@ -453,7 +453,8 @@ class ScheduleOptimizer(
      * inside each run — the passes of the class comment, in order.
      *
      * [seeds] are continuations to compete with the rollout policy's (pass 2), each on this model's schedulable
-     * clock from [start]; [budget] is the wall time passes 4 may spend.
+     * clock from [start]; [budget] is the wall time passes 4 may spend. [checked], what a generated script says is the
+     * best continuation ([over]), competes too, in nobody's place: the search is no worse for being shown it.
      */
     fun plan(
         start: ScoreCursor,
@@ -464,6 +465,7 @@ class ScheduleOptimizer(
         seeds: List<List<Run>> = emptyList(),
         budget: SearchBudget = SearchBudget.NONE,
         firstAmong: Set<Int> = emptySet(),
+        checked: List<Run> = emptyList(),
     ): Plan {
         val pinFirst = forcedFirst >= 0 || refusedFirst >= 0 || firstAmong.isNotEmpty()
         val built = construct(start, untilU, forcedFirst, refusedFirst, firstAmong, budget = budget)
@@ -489,9 +491,9 @@ class ScheduleOptimizer(
         val improvable = candidates.withIndex()
             .sortedWith { a, b -> Scores.ORDER.compare(a.value.second, b.value.second).let { if (it != 0) it else a.index.compareTo(b.index) } }
             .take(IMPROVED_CANDIDATES).mapTo(ArrayList()) { it.value.first }
-        BlockRhythm(model, untilU, ::windowPlan).continuation(start).takeIf { it.isNotEmpty() }
-            ?.let { complete(start, it, untilU, forcedFirst, refusedFirst, firstAmong, built, budget) }
-            ?.let { improvable += it }
+        for (own in listOf(BlockRhythm(model, untilU, ::windowPlan).continuation(start), checked)) {
+            if (own.isNotEmpty()) complete(start, own, untilU, forcedFirst, refusedFirst, firstAmong, built, budget)?.let { improvable += it }
+        }
         for ((k, candidate) in improvable.withIndex()) {
             val improved = improve(start, candidate, untilU, pinFirst, budget)
             val c = scoreOf(start, improved)
@@ -689,6 +691,54 @@ class ScheduleOptimizer(
         if (untilU <= start.u + ScoreModel.EPS) return true
         val (prefix, _) = legalPrefix(start, runs, untilU, -1, -1, firstAmong, gapsAreIdle = false) ?: return false
         return prefix.isNotEmpty() && prefix.last().toU >= untilU - ScoreModel.EPS
+    }
+
+    /**
+     * `docs/scheduler/scheduler requirements.md` § *Anticipating changes*: what [given], the schedule a generated script says is
+     * the best one here ([HeldScript]), costs over [found], both up to where [given] ends — as a part of what one run
+     * [AS_GOOD_MILLIS] short of its minimum costs: at most 1 where it is as good a schedule. Null where it may not be laid as it is.
+     */
+    fun over(start: ScoreCursor, given: List<Run>, found: List<Run>, firstAmong: Set<Int> = emptySet()): Double? {
+        @Suppress("NAME_SHADOWING")
+        val given = roundedToBreaks(given)
+        val until = minOf(given.lastOrNull()?.toU ?: return null, found.lastOrNull()?.toU ?: return null)
+        if (until <= start.u + ScoreModel.EPS) return null
+        fun whole(runs: List<Run>) = legalPrefix(start, runs, until, -1, -1, firstAmong)?.first?.takeIf { it.isNotEmpty() && it.last().toU >= until - ScoreModel.EPS }
+        val laid = whole(given) ?: return null
+        val best = whole(found) ?: return null
+        // (a run that a block or a refusal cuts is not the one that was given)
+        val cut = given.any { g ->
+            g.fromU < until - CUT_MILLIS &&
+                laid.none { it.task == g.task && it.fromU <= g.fromU + CUT_MILLIS && it.toU >= minOf(g.toU, until) - CUT_MILLIS }
+        }
+        if (cut) return null
+        val a = scoreOf(start, laid)
+        val b = scoreOf(start, best)
+        val short = model.minimum.indices.filter { model.minimum[it] > AS_GOOD_MILLIS }.minOfOrNull { model.shortfallAt(it, AS_GOOD_MILLIS, start) } ?: 0.0
+        var most = 0.0
+        for (t in a.indices) {
+            val more = a[t] - b[t]
+            val as1 = maxOf(if (t == model.presenceTier || t == model.minimumTier) short else 0.0, TIE * maxOf(abs(a[t]), abs(b[t])), Scores.ABS_TIE)
+            if (more < -as1) return most
+            most = maxOf(most, more / as1)
+            if (most > 1.0) return most
+        }
+        return most
+    }
+
+    /**
+     * [given] without what a break a moment from where it is given on this timeline leaves of a run that is in it: no run as short as
+     * [CUT_MILLIS], nor time left to nobody, which would both count for a whole run.
+     */
+    private fun roundedToBreaks(given: List<Run>): List<Run> {
+        val out = ArrayList<Run>()
+        for (r in given) {
+            if (r.toU - r.fromU < CUT_MILLIS) continue
+            val last = out.lastOrNull()
+            if (last != null && abs(r.fromU - last.toU) < CUT_MILLIS) out[out.size - 1] = last.copy(toU = r.fromU)
+            out += r
+        }
+        return out
     }
 
     /**
@@ -906,6 +956,12 @@ class ScheduleOptimizer(
          * one improved (what a single improvement returned), and a runner-up wins where it improves further.
          */
         const val IMPROVED_CANDIDATES: Int = 2
+
+        /** A schedule as good as the best one ([over]) costs no more over it than one run this short of its minimum. */
+        const val AS_GOOD_MILLIS: Double = 5_000.0
+
+        /** By how much a run may be laid shorter than it was given and still be that run ([over]). */
+        private const val CUT_MILLIS: Double = 2_000.0
 
         /**
          * What the first FREE run may be, out of the [candidates] the instant offers: PRD §13's [forced] task alone
