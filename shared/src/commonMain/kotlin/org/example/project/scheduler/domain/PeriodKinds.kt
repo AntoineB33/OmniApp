@@ -289,6 +289,12 @@ object PeriodKinds {
     /** What the devices put on the line. None of them says who may run. */
     val DEVICE_KINDS: Set<String> = linkedSetOf(SCREEN_ON, COMPUTER, PHONE)
 
+    /** *"A continuous "15 squeeze-blinks" stretch of 90 seconds"* (user 2026-12-30): where the sets were and will be ([BlinkSet]). */
+    const val SQUEEZE_BLINKS: String = "15 squeeze-blinks"
+
+    /** The kinds the app works out and draws across the column, saying nothing of who may run. */
+    val DERIVED_KINDS: Set<String> = DEVICE_KINDS + SQUEEZE_BLINKS
+
     /**
      * **the kind of the 5-minute screen break**, "looking 20 feet away" like the two others
      * (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-25). So nothing that needs the eyes is in it, and *"Minimize
@@ -324,6 +330,7 @@ object PeriodKinds {
         listOf(
             INACTIVITY, SLEEP, NO_SCREEN, BEFORE_BED, NO_COMPUTER_UNLOCKED, NO_PHONE_UNLOCKED,
             NOT_ON_A_COMPUTER, NOT_ON_A_PHONE, LOOKING_AWAY, NO_BREAK, SCREEN_ON, COMPUTER, PHONE,
+            SQUEEZE_BLINKS,
         )
 
     /**
@@ -566,7 +573,7 @@ object PeriodKinds {
      * constraint of each task, which may be given more. [NO_BREAK] refuses breaks, not tasks.
      */
     fun defaultResilience(kind: String): Double =
-        if (isLayerKind(kind) || kind in LOOKS_AWAY || kind == NO_BREAK || kind in DEVICE_KINDS || refusedTaskOf(kind) != null || namesTasks(kind) || isBreakMark(kind)) 1.0 else 0.0
+        if (isLayerKind(kind) || kind in LOOKS_AWAY || kind == NO_BREAK || kind in DERIVED_KINDS || refusedTaskOf(kind) != null || namesTasks(kind) || isBreakMark(kind)) 1.0 else 0.0
 
     /** The kinds that turn away only who needs the eyes. */
     private val LOOKS_AWAY = setOf(LOOKING_AWAY, BREAK_20S, BREAK_5MIN, BREAK_15MIN)
@@ -649,7 +656,7 @@ object PeriodKinds {
     fun isResilienceEditable(kind: String): Boolean = kind != INACTIVITY && !namesTasks(kind) && !isRemovalKind(kind)
 
     /** The kinds no list asks a resilience to: what the devices put on the line, and the former ones that turned nobody away. */
-    fun saysNothingOfTasks(kind: String): Boolean = kind in DEVICE_KINDS || kind in LAYER_KINDS || kind == LOOKING_AWAY || kind == NO_BREAK
+    fun saysNothingOfTasks(kind: String): Boolean = kind in DERIVED_KINDS || kind in LAYER_KINDS || kind == LOOKING_AWAY || kind == NO_BREAK
 
     /** A resilience is a multiplier in `[0, 1]`; anything outside is healed to the nearest bound. */
     fun clamp(value: Double): Double = if (value.isNaN()) 1.0 else value.coerceIn(0.0, 1.0)

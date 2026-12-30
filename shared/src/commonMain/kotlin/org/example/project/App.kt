@@ -1438,6 +1438,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // the screen breaks the line has banked — the calendar
         // draws the past from them and every placement continues from their front.
         val liveFrozenBreaks by engine.frozenBreaks.collectAsState()
+        val blinkSetsToday by engine.blinkSetsAhead.collectAsState()
         // R114: while the launch's walk runs behind the display, the breaks the line held when it began.
         val frozenBreaks = heldDisplay?.frozenBreaks ?: liveFrozenBreaks
         // PRD §7/§15: what claim the OS granted the system-wide chords — shown in the keyboard-shortcuts window,
@@ -3947,6 +3948,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         val dynamicBaseMemo = remember { CalendarDisplayMemo<SchedulerDomain.BreakEnvironment>() }
         val withoutModesMemo = remember { CalendarDisplayMemo<SchedulerState>() }
         val pastSidePanelsMemo = remember { CalendarDisplayMemo<List<TaskPanel>>() }
+        val blinkSetsMemo = remember { CalendarDisplayMemo<List<Long>>() }
         val sidePanelsMemo = remember { CalendarDisplayMemo<List<TaskPanel>>() }
         val reminderPanelsMemo = remember { CalendarDisplayMemo<List<TaskPanel>>() }
         val derivedGapsMemo = remember { CalendarDisplayMemo<List<TaskTimeRange>>() }
@@ -4392,7 +4394,40 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         untilMillis = nowMillis,
                     ).flatMap { (kind, regions) -> regions.map { CalendarRecord(title = PeriodKinds.periodTitle(kind), range = it, layer = kind) } }
                 }
-            layersHolder.records = layerRecords
+            // "15 squeeze-blinks": of the day the line is in, those the engine rings; of the days after it, where what is drawn puts them.
+            val blinkSetsLater =
+                blinkSetsMemo.get(
+                    listOf(
+                        nowMillis, visibleSpanStartMillis, visibleSpanEndMillis, displaySidePanels, if (farDetached) shownPlanPanels else displayBreakEnv, breakEnvUntil,
+                        displayState.panels, displayState.blinkSets, displayState.periodKindStyles,
+                    ),
+                ) {
+                    if (visibleSpanEndMillis <= nowMillis) return@get emptyList()
+                    val rule = org.example.project.scheduler.domain.BlinkSet
+                    val breaks = displaySidePanels.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
+                    val until = if (farDetached) visibleSpanEndMillis else breakEnvUntil
+                    val eyes =
+                        if (farDetached) {
+                            SchedulerDomain.subtractRegions(
+                                SchedulerDomain.mergeOccupied(
+                                    shownPlanPanels.filter { it.taskId != null && !it.chore && displayState.tasks[it.taskId]?.onScreen == true }
+                                        .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
+                                ),
+                                SchedulerDomain.mergeOccupied(breaks),
+                            )
+                        } else {
+                            rule.eyesIn(org.example.project.scheduler.domain.BreakMachine.aroundOf(displayBreakEnv.periods), breaks, nowMillis, until)
+                        }
+                    // (the day the line is in is the engine's)
+                    val tonight = displaySleepRegions.filter { it.endEpochMillis > nowMillis }.minOfOrNull { it.startEpochMillis } ?: return@get emptyList()
+                    rule.ahead(displayState, eyes, displaySleepRegions, nowMillis, until, tz).filter { it >= tonight }
+                }
+            val blinkRecords =
+                org.example.project.scheduler.domain.BlinkSet.drawn(displayState, blinkSetsToday + blinkSetsLater)
+                    .filter { it.endEpochMillis > visibleSpanStartMillis && it.startEpochMillis < visibleSpanEndMillis }
+                    .map { CalendarRecord(title = PeriodKinds.periodTitle(PeriodKinds.SQUEEZE_BLINKS), range = it, layer = PeriodKinds.SQUEEZE_BLINKS) }
+            val drawnLayers = layerRecords + blinkRecords
+            layersHolder.records = drawnLayers
             layersHolder.config = periodKindConfig
             layersHolder.breaks =
                 if (displayState.showScreenBreaks) {
@@ -4400,7 +4435,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 } else {
                     emptyList()
                 }
-            val calendarRecords = drawnBaseRecords + layerRecords +
+            val calendarRecords = drawnBaseRecords + drawnLayers +
                 displayAlarmOccurrences.map { occurrence ->
                     // PRD §18: a zero-duration marker at the ring instant. Named by the alarm's label, falling
                     // back to its time of day so a nameless alarm still reads as something on the calendar.

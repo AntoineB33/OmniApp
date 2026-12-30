@@ -405,6 +405,15 @@ class UserRulesTest {
         }
     }
 
+    /** *""eye-strain" ↔ "high eye-strain" or "light eye-strain""*, and what a rule cannot name (2026-12-30). */
+    @Test
+    fun a_rule_may_name_eye_strain_and_not_the_squeeze_blinks() {
+        fun with(rules: String) = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules(rules))
+        assertNull(with("- \"gym\" → no \"eye-strain\" on [l, l + 1h]").categoryRuleError)
+        val refused = with("- \"gym\" → \"15 squeeze-blinks\" on [l, l + 1h]").categoryRuleError
+        assertTrue(refused != null && "over the day" in refused, "$refused")
+    }
+
     /**
      * *"The project defines what "reasonable" is."* What the rules cost is a count: the same whenever it is
      * asked, and an answer kept from before is refused under the limit that refuses it computed.

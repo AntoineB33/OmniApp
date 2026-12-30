@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### "15 squeeze-blinks" three times a day, as far apart as can be — 2026-12-30
+
+User, `default constraints and optimization goals.md` § *Eye breaks* and § *Default vocal messages*. It replaces "at the first break 5 h after the last set".
+- **Where**: between two nights, 3 sets (fewer or more to leave 3 to 8 h between them), each where "eye-strain" ends for 90 s, so at the start of a rest
+  that is no break too. As far as can be from each other and from the first and last "eye-strain" of the day.
+- **An element of the line**: drawn on the calendar, ahead and done; the user may place or remove one. A user rule cannot name it, and is told so.
+- **The tones**: open, close, close firmly, 2 s each, and the first one's again at the end (`blink_open.wav`).
+- **"eye-strain"** may be named in the user's rules.
+- **Older rows**: the last set alone (`lastBlinkSetMillis`) reads as one of `blinkSets`.
+- `BlinkSetTest`. Client rebuild; no Supabase deploy.
+
 ### An eye break has a warning 30 seconds beforehand — 2026-12-30
 
 User, `default constraints and optimization goals.md` § *Default warning messages*: *""eye rest and moving" has a warning 30 seconds beforehand"*.

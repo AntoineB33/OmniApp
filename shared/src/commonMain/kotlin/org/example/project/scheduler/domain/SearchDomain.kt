@@ -88,7 +88,7 @@ object CalendarBubbleRank {
     fun ofPeriodKind(kind: String): Int =
         when (kind) {
             in PeriodKinds.BREAK_KINDS -> BREAK
-            in PeriodKinds.LAYER_KINDS, in PeriodKinds.DEVICE_KINDS -> LAYER
+            in PeriodKinds.LAYER_KINDS, in PeriodKinds.DERIVED_KINDS -> LAYER
             else -> PERIOD
         }
 

@@ -5,7 +5,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +27,8 @@ import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.UserActions
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.model.SleepSchedule
+import org.example.project.scheduler.model.TaskPanel
+import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.persistence.ActiveSessionRecord
 import org.example.project.scheduler.persistence.ActiveSessionStore
 import org.example.project.scheduler.persistence.FrozenScreenBreakStore
@@ -42,7 +43,7 @@ import org.example.project.scheduler.sync.SnapshotMerge
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
-/** User 2026-12-30: an eye break starts with 15 guided squeeze-blinks where the last set was at least 5 h ago ([BlinkSet]). */
+/** "15 squeeze-blinks" of `default constraints and optimization goals.md`: spread over the day, and guided where the line comes to one ([BlinkSet]). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BlinkSetTest {
     private val SEC = 1_000L
@@ -64,7 +65,7 @@ class BlinkSetTest {
         val prompts get() = posted.count { BlinkSet.PROMPT in it }
     }
 
-    /** At work since 58 min, a break due 2 min after [T0]; the default mode unless [breaksEntered]. */
+    /** Awake since 18:00, at work since 4 h and with no break since 58 min: one is due 2 min after [T0] (22:13), where the first set of the day is. */
     private fun TestScope.harness(
         breaksEntered: Boolean = false,
         device: DeviceKind = DeviceKind.Desktop,
@@ -72,12 +73,12 @@ class BlinkSetTest {
         edit: (SchedulerState) -> SchedulerState = { it },
     ): Harness {
         val scheduler = testScheduler
-        var empty = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        var empty = SchedulerState.empty().copy(sleep = SleepSchedule(wakeMinutes = 18 * 60, goalWakeMinutes = 18 * 60), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         if (breaksEntered) empty = empty.copy(modeSwitches = LineModes.switched(emptyList(), LineMode.IntensiveWhenScreenOn, false, 0L))
         val from = T0 - 58 * MIN
         val vm =
             TaskSchedulerViewModel(
-                initial = edit(SchedulerReducer.reduce(empty, SchedulerIntent.SetCellTitle(empty.lists[empty.rootListId]!!.cellIds[0], "A")).worked("A", from, T0)),
+                initial = edit(SchedulerReducer.reduce(empty, SchedulerIntent.SetCellTitle(empty.lists[empty.rootListId]!!.cellIds[0], "A")).worked("A", T0 - 4 * HOUR, T0)),
                 store = null, saveDispatcher = Dispatchers.Default,
             )
         val spoken = mutableListOf<Pair<Long, VoiceUtterance>>()
@@ -131,20 +132,32 @@ class BlinkSetTest {
             val first = h.tones.first()
             assertTrue(first in 2 * MIN + BlinkSet.SETTLE_MILLIS..2 * MIN + BlinkSet.SETTLE_MILLIS + 2 * SEC, "ten seconds after it: $first")
             assertEquals(whole, h.tones.map { it - first })
+            assertEquals(listOf(first + BlinkSet.LENGTH_MILLIS), h.spoken.filter { it.second.cue == VoiceCue.BlinkOpen }.map { it.first }, "the first step's sound at the end")
             assertTrue(BlinkSet.DONE in h.posted)
-            val last = assertNotNull(h.vm.state.value.lastBlinkSetMillis)
-            assertTrue(last - T0 in 2 * MIN..2 * MIN + 2 * SEC, "the set is of where it was announced")
+            assertEquals(listOf(T0 + first), h.vm.state.value.blinkSets)
         }
     }
 
     @Test
-    fun no_set_is_asked_for_less_than_five_hours_after_the_last() = runTest {
-        val h = harness { it.copy(lastBlinkSetMillis = T0 - 4 * HOUR) }
+    fun no_set_is_asked_for_less_than_three_hours_after_the_last() = runTest {
+        val h = harness { it.copy(blinkSets = listOf(T0 - 2 * HOUR)) }
         goTo(5 * MIN)
         assertTrue(h.posted.isNotEmpty(), "the break itself is announced")
         assertEquals(0, h.prompts)
         assertEquals(emptyList(), h.tones)
-        assertEquals(T0 - 4 * HOUR, h.vm.state.value.lastBlinkSetMillis)
+        assertEquals(listOf(T0 - 2 * HOUR), h.vm.state.value.blinkSets)
+        val next = h.engine.blinkSetsAhead.value.first()
+        assertTrue(next - (T0 - 2 * HOUR) in 3 * HOUR..8 * HOUR, "${(next - T0) / MIN} min")
+    }
+
+    @Test
+    fun one_the_user_placed_rings_where_they_placed_it() = runTest {
+        val at = T0 + 30 * MIN
+        val h = harness { it.copy(panels = it.panels + TaskPanel(id = "mine", taskId = null, title = "15 squeeze-blinks", startEpochMillis = at, endEpochMillis = at + 90 * SEC, periodKind = PeriodKinds.SQUEEZE_BLINKS)) }
+        goTo(40 * MIN)
+        assertEquals(1, h.prompts, "and the break before it has none")
+        assertEquals(30 * MIN + BlinkSet.SETTLE_MILLIS, h.tones.first())
+        assertEquals(BlinkSet.BLINKS, h.tones.size)
     }
 
     @Test
@@ -154,7 +167,7 @@ class BlinkSetTest {
         goTo(6 * MIN)
         assertEquals(2 * MIN + 20 * SEC + 500 + BlinkSet.SETTLE_MILLIS, h.tones.first())
         assertEquals(BlinkSet.BLINKS, h.tones.size)
-        assertNotNull(h.vm.state.value.lastBlinkSetMillis)
+        assertEquals(1, h.vm.state.value.blinkSets.size)
     }
 
     @Test
@@ -168,7 +181,7 @@ class BlinkSetTest {
         assertEquals(cuts + 1, h.cuts(), "the tone sounding is cut at once")
         goTo(10 * MIN)
         assertEquals(heard, h.tones.size, "and none starts again in this break")
-        assertNull(h.vm.state.value.lastBlinkSetMillis)
+        assertEquals(emptyList(), h.vm.state.value.blinkSets)
         assertFalse(BlinkSet.DONE in h.posted)
     }
 
@@ -179,7 +192,7 @@ class BlinkSetTest {
         goTo(12 * MIN)
         assertEquals(1, h.prompts)
         assertEquals(emptyList(), h.tones)
-        assertNull(h.vm.state.value.lastBlinkSetMillis)
+        assertEquals(emptyList(), h.vm.state.value.blinkSets)
     }
 
     @Test
@@ -192,7 +205,7 @@ class BlinkSetTest {
             h.engine.onPlatformActivityChanged()
             goTo(6 * MIN)
             assertEquals(if (device == DeviceKind.Phone) BlinkSet.BLINKS else heard, h.tones.size, "$device")
-            assertEquals(device == DeviceKind.Phone, h.vm.state.value.lastBlinkSetMillis != null, "$device")
+            assertEquals(device == DeviceKind.Phone, h.vm.state.value.blinkSets.isNotEmpty(), "$device")
         }
     }
 
@@ -224,12 +237,13 @@ class BlinkSetTest {
     }
 
     @Test
-    fun two_devices_sets_merge_into_the_latest() {
+    fun two_devices_sets_are_all_kept() {
         val s = SchedulerState.empty()
-        fun with(at: Long?) = SchedulerStateCodec.encodeSnapshot(s.copy(lastBlinkSetMillis = at))
-        for ((local, remote) in listOf(T0 to T0 + HOUR, T0 + HOUR to T0, null to T0 + HOUR)) {
-            val merged = assertNotNull(SchedulerStateCodec.decodeSnapshot(assertNotNull(SnapshotMerge.merge(with(T0 - HOUR), with(local), with(remote)))))
-            assertEquals(T0 + HOUR, merged.lastBlinkSetMillis, "$local and $remote")
+        fun with(vararg at: Long) = SchedulerStateCodec.encodeSnapshot(s.copy(blinkSets = at.toList()))
+        val before = T0 - 4 * HOUR
+        for ((local, remote) in listOf(T0 to T0 + HOUR, T0 + HOUR to T0)) {
+            val merged = assertNotNull(SchedulerStateCodec.decodeSnapshot(assertNotNull(SnapshotMerge.merge(with(before), with(before, local), with(before, remote)))))
+            assertEquals(listOf(before, T0, T0 + HOUR), merged.blinkSets, "$local and $remote")
         }
     }
 
@@ -258,18 +272,59 @@ class BlinkSetTest {
             val h = harness(edit = edit)
             goTo(5 * MIN)
             assertEquals(emptyList(), h.tones)
-            assertNull(h.vm.state.value.lastBlinkSetMillis)
+            assertEquals(emptyList(), h.vm.state.value.blinkSets)
         }
     }
 
     @Test
-    fun due_by_the_time_since_the_last_set_alone() {
-        assertTrue(BlinkSet.isDue(null, T0))
-        assertFalse(BlinkSet.isDue(T0, T0 + 5 * HOUR - 1))
-        assertTrue(BlinkSet.isDue(T0, T0 + 5 * HOUR))
-        assertTrue(BlinkSet.isDue(T0, T0 + 72 * HOUR))
-        assertFalse(BlinkSet.isDue(T0 + MIN, T0), "another device's clock a little ahead")
-        assertTrue(BlinkSet.isDue(T0 + 48 * HOUR, T0), "a clock put back")
+    fun three_a_day_as_far_apart_as_can_be() {
+        val places = (1..14).map { it * HOUR }
+        assertEquals(listOf(4 * HOUR, 8 * HOUR, 12 * HOUR), BlinkSet.chosen(0, 16 * HOUR, emptyList(), places))
+        assertEquals(listOf(8 * HOUR, 12 * HOUR), BlinkSet.chosen(0, 16 * HOUR, listOf(4 * HOUR), places), "the one done counts")
+        assertEquals(listOf(3 * HOUR, 6 * HOUR), BlinkSet.chosen(0, 9 * HOUR, emptyList(), places), "a shorter day has fewer")
+        assertEquals(emptyList(), BlinkSet.chosen(0, 5 * HOUR, emptyList(), places))
+        assertEquals(4, BlinkSet.chosen(0, 36 * HOUR, emptyList(), (1..35).map { it * HOUR }).size, "a longer one more")
+        assertEquals(listOf(5 * HOUR), BlinkSet.chosen(0, 6 * HOUR, emptyList(), places, fixed = setOf(5 * HOUR)), "the user's stays")
+        assertEquals(emptyList(), BlinkSet.chosen(0, 16 * HOUR, emptyList(), emptyList()), "nowhere to be")
+    }
+
+    /** Each choice, against every set of places there is. */
+    @Test
+    fun no_other_choice_is_better() {
+        val random = kotlin.random.Random(7)
+        repeat(300) {
+            val last = random.nextLong(2 * HOUR, 26 * HOUR)
+            val places = List(random.nextInt(0, 11)) { random.nextLong(MIN, last) }.distinct().sorted()
+            fun gaps(of: List<Long>) = (listOf(0L) + of + last).zipWithNext { a, b -> b - a }
+            fun out(of: List<Long>) = gaps(of).sumOf { maxOf(0L, 3 * HOUR - it, it - 8 * HOUR) }
+            fun uneven(of: List<Long>) = gaps(of).sumOf { (it / 3_600_000.0) * (it / 3_600_000.0) }
+            val all = (0 until (1 shl places.size)).map { bits -> places.filterIndexed { i, _ -> bits shr i and 1 == 1 } }
+            val best = all.minWith(compareBy({ out(it) }, { kotlin.math.abs(it.size - 3) }, { it.size }, { uneven(it) }))
+            assertEquals(best, BlinkSet.chosen(0, last, emptyList(), places), "$places in $last")
+        }
+    }
+
+    /** The day of the default nights, 06:50 to 22:50, worked with a break of 5 min an hour; lunch from 12:00 to 13:00. */
+    @Test
+    fun a_day_has_them_where_the_eyes_stop_being_used() {
+        val midnight = T0 - T0 % (24 * HOUR)
+        val now = midnight + 7 * HOUR
+        val nights = listOf(TaskTimeRange(midnight - 70 * MIN, midnight + 410 * MIN), TaskTimeRange(midnight + 1370 * MIN, midnight + 1850 * MIN))
+        val eyes = (7 until 21).filter { it != 12 }.map { TaskTimeRange(midnight + it * HOUR + if (it == 7 || it == 13) 0 else 5 * MIN, midnight + (it + 1) * HOUR) }
+        fun ahead(s: SchedulerState, until: Long = now + 24 * HOUR) = BlinkSet.ahead(s, eyes, nights, now, until, TimeZone.UTC).map { (it - midnight) / MIN }
+        val s = SchedulerState.empty()
+        assertEquals(listOf(11 * 60L, 14 * 60L, 17 * 60L).size, ahead(s).size)
+        val at = ahead(s)
+        assertTrue(at.all { it % 60 == 0L }, "each right where they stop: $at")
+        for ((a, b) in (listOf(7 * 60L) + at + (21 * 60L)).zipWithNext()) assertTrue(b - a in 180..480, "$at")
+        fun panel(kind: String, minute: Long) = TaskPanel(id = kind, taskId = null, title = kind, startEpochMillis = midnight + minute * MIN, endEpochMillis = midnight + (minute + 5) * MIN, periodKind = kind)
+        val removed = s.copy(panels = listOf(panel(PeriodKinds.noPeriodKind(PeriodKinds.SQUEEZE_BLINKS), at[1])))
+        assertTrue(at[1] !in ahead(removed) && ahead(removed).size == 3, "the user removed it: ${ahead(removed)}")
+        assertEquals(emptyList(), ahead(SchedulerReducer.reduce(s, SchedulerIntent.SetPeriodGuidesBlinks(PeriodKinds.BREAK_5MIN, false))))
+        assertEquals(emptyList(), ahead(s, until = now + 12 * HOUR), "a day not known to its end")
+        // Drawn once: what the user placed is their own period.
+        val placed = s.copy(blinkSets = listOf(midnight + 600 * MIN), panels = listOf(panel(PeriodKinds.SQUEEZE_BLINKS, 840)))
+        assertEquals(listOf(600L), BlinkSet.drawn(placed, listOf(midnight + 840 * MIN)).map { (it.startEpochMillis - midnight) / MIN })
     }
 
     @Test
@@ -279,16 +334,19 @@ class BlinkSetTest {
         for (kind in PeriodKinds.BUILT_IN + PeriodKinds.BREAK_20S) assertFalse(s.periodKindConfig.guidesBlinks(kind), kind)
         val written = SchedulerStateCodec.encode(s)
         assertFalse("guidesBlinks" in written)
-        assertNull(assertNotNull(SchedulerStateCodec.decode(written)).lastBlinkSetMillis)
+        assertFalse("blinkSets" in written || "lastBlinkSetMillis" in written)
+        assertEquals(emptyList(), assertNotNull(SchedulerStateCodec.decode(written)).blinkSets)
+        val former = written.replaceFirst("{", "{\"lastBlinkSetMillis\":$T0,")
+        assertEquals(listOf(T0), assertNotNull(SchedulerStateCodec.decode(former)).blinkSets, "a build of 2026-12-30 kept the last one alone")
 
         val off = SchedulerReducer.reduce(s, SchedulerIntent.SetPeriodGuidesBlinks(PeriodKinds.BREAK_5MIN, false))
         val done = SchedulerReducer.reduce(off, SchedulerIntent.RecordBlinkSet(T0))
         val back = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(done)))
         assertFalse(back.periodKindConfig.guidesBlinks(PeriodKinds.BREAK_5MIN))
         assertTrue(back.periodKindConfig.tellsTimeline(PeriodKinds.BREAK_5MIN), "the setting beside it is its own")
-        assertEquals(T0, back.lastBlinkSetMillis)
+        assertEquals(listOf(T0), back.blinkSets)
         val undone = SchedulerReducer.reduce(back, SchedulerIntent.Undo)
         assertTrue(undone.periodKindConfig.guidesBlinks(PeriodKinds.BREAK_5MIN), "the switch is undone")
-        assertEquals(T0, undone.lastBlinkSetMillis, "the set done is not")
+        assertEquals(listOf(T0), undone.blinkSets, "the set done is not")
     }
 }

@@ -53,6 +53,9 @@ internal object SpokenMessages {
     /** The set of guided blinks was heard to its end ([org.example.project.scheduler.domain.BlinkSet]). */
     const val BLINKS_DONE: String = "Blinks done. Keep resting your eyes."
 
+    /** A set at the start of a rest that is no break. */
+    const val BLINKS: String = "Your eyes rest now. " + org.example.project.scheduler.domain.BlinkSet.PROMPT + "."
+
     /** A ring: what rings, and its name when it has one. */
     fun ring(kind: RingKind, label: String): String {
         val name = label.trim()

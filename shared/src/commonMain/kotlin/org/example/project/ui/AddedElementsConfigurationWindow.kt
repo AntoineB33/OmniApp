@@ -2926,7 +2926,7 @@ private fun AddedActionBlocks(
                 Text(
                     when {
                         values.size > 1 -> "mixed"
-                        values.singleOrNull() == true -> "15 gentle squeeze-blinks with a tone to close, squeeze and open, when the last set was 5 h ago"
+                        values.singleOrNull() == true -> "15 gentle squeeze-blinks with a tone to open, close and close firmly, about 3 times a day"
                         else -> "no blinks asked for"
                     },
                     style = MaterialTheme.typography.bodySmall,

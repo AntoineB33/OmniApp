@@ -870,7 +870,7 @@ object SchedulerStateCodec {
             sleep = sleep?.toPersistedSleep(),
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
-            lastBlinkSetMillis = lastBlinkSetMillis,
+            blinkSets = blinkSets.takeIf { it.isNotEmpty() },
             modeSwitches = modeSwitches,
             modeActions = modeActions,
             // PRD §7 "Switch task": the outstanding refusal, flattened to its two scalars.
@@ -1668,7 +1668,7 @@ object SchedulerStateCodec {
             sleep = sleep?.toSleepSchedule(),
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
-            lastBlinkSetMillis = lastBlinkSetMillis,
+            blinkSets = org.example.project.scheduler.domain.BlinkSet.kept(blinkSets.orEmpty() + listOfNotNull(lastBlinkSetMillis)),
             modeSwitches = modeSwitches,
             modeActions = modeActions,
             // PRD §7 "Switch task": both halves are needed for a refusal to mean anything, so a payload
@@ -2207,7 +2207,9 @@ private data class PersistedState(
     // The instant the current sleep session began (see [SchedulerState.sleepingSinceMillis]); a missing value
     // decodes to null (payloads written before past-sleep materialization existed decode with no live band).
     val sleepingSinceMillis: Long? = null,
-    // When the last set of guided blinks began ([SchedulerState.lastBlinkSetMillis]), 2026-12-30. Absent: none yet, one is due.
+    // When each set of guided blinks done began ([SchedulerState.blinkSets]). Absent: none, but the one [lastBlinkSetMillis] says.
+    val blinkSets: List<Long>? = null,
+    // What a build of 2026-12-30 wrote, the last set alone: read, never written.
     val lastBlinkSetMillis: Long? = null,
     // The user's modes as they were switched ([SchedulerState.modeSwitches]); none in a payload written before 2026-12-25: those
     // on by default, which is what the app did.

@@ -252,6 +252,9 @@ object NotificationTitles {
     /** The guided blinks of a break were heard to their end ([org.example.project.scheduler.domain.BlinkSet]): no break starting. */
     const val BLINKS_DONE: String = "Blinks done"
 
+    /** A set of guided blinks at the start of a rest that is no break. */
+    const val BLINKS: String = "15 squeeze-blinks"
+
     /** The same until 2026-12-27: what the log holds from before. */
     val FORMER_SCREEN_BREAKS: Set<String> = setOf("Screen break", "Screen break over")
 
@@ -292,7 +295,7 @@ enum class NotificationSource(val label: String) {
         fun of(title: String): NotificationSource =
             when (title) {
                 NotificationTitles.TASK_TO_DO_NOW -> TaskToDoNow
-                NotificationTitles.SCREEN_BREAK, NotificationTitles.SCREEN_BREAK_OVER, NotificationTitles.BLINKS_DONE -> ScreenBreak
+                NotificationTitles.SCREEN_BREAK, NotificationTitles.SCREEN_BREAK_OVER, NotificationTitles.BLINKS_DONE, NotificationTitles.BLINKS -> ScreenBreak
                 NotificationTitles.STOP_WORK -> SleepSchedule
                 NotificationTitles.ALARM -> Alarm
                 NotificationTitles.TIMER -> Timer
@@ -1183,11 +1186,11 @@ data class SchedulerState(
      */
     val sleepingSinceMillis: Long? = null,
     /**
-     * When the last set of guided squeeze-blinks heard to its end began ([org.example.project.scheduler.domain.BlinkSet]), on
-     * any device of the account; null before the first. Persisted + synced: nothing else tells that a set was done, and the
-     * next is due from it whichever device the user is at. Written by the engine; in no history.
+     * When each set of guided squeeze-blinks heard to its end began ([org.example.project.scheduler.domain.BlinkSet]), on
+     * any device of the account, over the last days ([org.example.project.scheduler.domain.BlinkSet.KEPT_MILLIS]), in order. Persisted + synced:
+     * nothing else tells that a set was done, and where the next ones are is read from it whichever device the user is at. Written by the engine; in no history.
      */
-    val lastBlinkSetMillis: Long? = null,
+    val blinkSets: List<Long> = emptyList(),
     /**
      * `docs/scheduler/default constraints and optimization goals.md`: the user's five modes ([org.example.project.scheduler.domain.LineMode]) as they
      * were switched on and off, each switch at its instant: what is behind the chip was lived in the modes that were on there. Empty:

@@ -746,7 +746,9 @@ object SchedulerReducer {
                 settingsUnit(state, "Period notifications tell the timeline") { reduceSetPeriodTellsTimeline(it, intent.kind, intent.tellsTimeline) }
             is SchedulerIntent.SetPeriodGuidesBlinks ->
                 settingsUnit(state, if (intent.guidesBlinks) "Guided blinks on" else "Guided blinks off") { reduceSetPeriodGuidesBlinks(it, intent.kind, intent.guidesBlinks) }
-            is SchedulerIntent.RecordBlinkSet -> if (state.lastBlinkSetMillis == intent.atMillis) state else state.copy(lastBlinkSetMillis = intent.atMillis)
+            is SchedulerIntent.RecordBlinkSet ->
+                if (intent.atMillis in state.blinkSets) state
+                else state.copy(blinkSets = org.example.project.scheduler.domain.BlinkSet.kept(state.blinkSets + intent.atMillis))
             is SchedulerIntent.SetPeriodCombinations ->
                 settingsUnit(state, "Period combinations") { reduceSetPeriodCombinations(it, intent.combinations) }
             is SchedulerIntent.ResetPeriodKinds -> settingsUnit(state, "Reset periods") { reduceResetPeriodKinds(it, intent.kinds) }

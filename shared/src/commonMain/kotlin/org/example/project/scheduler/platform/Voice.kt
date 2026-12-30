@@ -26,9 +26,12 @@ enum class VoiceCue(val resourcePath: String, val fallbackText: String) {
 
     /**
      * One guided squeeze-blink ([org.example.project.scheduler.domain.BlinkSet]): three tones rather than a voice, made by
-     * `scripts/make-blink-cue.js` — a low one to close (0 s), a higher one to squeeze (2 s), a bright one to open (4 s).
+     * `scripts/make-blink-cue.js` — a bright one to open (0 s), a low one to close (2 s), a higher one to close firmly (4 s).
      */
-    BlinkCycle("files/blink_cycle.wav", "Close. Squeeze. Open."),
+    BlinkCycle("files/blink_cycle.wav", "Open. Close. Squeeze."),
+
+    /** The sound of its first step alone: *"The sound for the start of the first step rings at the end"*. */
+    BlinkOpen("files/blink_open.wav", "Open."),
 }
 
 /**

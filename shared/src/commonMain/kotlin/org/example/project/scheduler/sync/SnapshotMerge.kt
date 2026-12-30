@@ -262,8 +262,8 @@ object SnapshotMerge {
                     pickNullable(base.sleepingUntilMillis, local.sleepingUntilMillis, remote.sleepingUntilMillis, f("sleepingUntilMillis")),
                 sleepingSinceMillis =
                     pickNullable(base.sleepingSinceMillis, local.sleepingSinceMillis, remote.sleepingSinceMillis, f("sleepingSinceMillis")),
-                // The latest set done on either side: it is a fact, never taken back.
-                lastBlinkSetMillis = listOfNotNull(local.lastBlinkSetMillis, remote.lastBlinkSetMillis).maxOrNull(),
+                // The sets done on either side: facts, never taken back.
+                blinkSets = org.example.project.scheduler.domain.BlinkSet.kept(local.blinkSets + remote.blinkSets),
                 modeSwitches = org.example.project.scheduler.domain.LineModes.merged(base.modeSwitches, local.modeSwitches, remote.modeSwitches),
                 // Per switch: what one does is a whole value.
                 modeActions = mergeKeyed(base.modeActions, local.modeActions, remote.modeActions, { k -> n("modeActions")(k) }) { bb, ll, rr, lw -> pick(bb, ll, rr, lw) },

@@ -12,6 +12,7 @@ A verdict rests on the user's text and on a test named here. **Read** means that
 | What it says | What shows it |
 | --- | --- |
 | The two *"Screen breaks"* goals: the hours without a stretch, the least distance over | `spec/EyesRulesOracle` judges with none of the app's code; `EyeBreaksTest`, `BreakMachineFuzzTest`, `RandomAccountsTest` hold the app to it, `:shared:specCheck` on a copy of the release DB |
+| *""15 squeeze-blinks" … n=3 times"*, its sounds | `BlinkSetTest`, against every choice there is; `VoiceCueAssetTest`. Read so: `$p$` is `$e$`; "as distant as possible" is the least sum of squared distances |
 | "sleep", "relaxing without screen", no task in either | `BeforeBedPeriodTest`, `SchedulerSleepTest`, `TreeRulesInUserRulesTest`, the same judge |
 | *""screen on" (but can be edited later by the user)"* | `ScreenOnEditsTest`, `ModesInTheEngineTest` |
 | The five modes, their defaults | `LineModeSwitchTest`, `ModesInTheEngineTest`, `PlanInEachModeTest`, `EyesRulesOracleTest` |
@@ -68,6 +69,7 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 - **The category "task"** is every task's in the rules (`PointElementTest`), but is not shown among a task's categories nor can be taken off it.
 - **What a rule puts at a single position away from its reason** (`"A" → "B" at l + 1h`) is dropped where it has no length.
 - **Elements each a category of the other**: no DAG can have each above the other, as `DAG.md` asks. The app keeps the first above.
+- **"15 squeeze-blinks"** is not in the generated script, and the user's own rules cannot name it.
 - **"computer", "phone" and "screen on" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
 - **A lock while the app is closed**: Windows' record tells sleep and not Win+L; iOS and a web page tell no lock at all.
 - **The category "light eye-strain"** is not made for the user: a task is of it once they create one of that very name.

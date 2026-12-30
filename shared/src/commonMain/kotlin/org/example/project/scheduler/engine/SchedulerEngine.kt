@@ -394,6 +394,9 @@ private const val FROZEN_LINE_PERSIST_MILLIS: Long = 20_000L
 // again when the line has crossed half of it — a trigger the compile arms, never a tick.
 private const val BREAK_INPUTS_REACH_MILLIS: Long = 24L * 60L * 60L * 1000L
 
+/** A rest told of with its blinks is not told of again this soon: the plan laid again moves it a little. */
+private const val BLINKS_TOLD_AGAIN_MILLIS: Long = 15L * 60L * 1000L
+
 // How long a transition, a wind-down or a reminder the interpreter crossed waits for the cue sweep before it is too
 // late to be worth saying (the sweep's own real-age budget then decides; this only keeps the queues bounded).
 /** How far ahead of the chip the next block of the user's is looked for ([modesOverBlocks]). */
@@ -963,9 +966,21 @@ class SchedulerEngine(
 
     // The next eye break the machine foresees ([breakNoticesAhead]), by what it was read from; how far its notices were looked
     // at, and when each lead was last told.
-    private var nextBreakRead: Triple<Any, Any, org.example.project.scheduler.domain.BreakMachine.Placed?>? = null
+    private var breaksRead: Triple<Any, Any, List<org.example.project.scheduler.domain.BreakMachine.Placed>>? = null
     private var breakNoticesThrough: Long? = null
     private val breakNoticeTold = HashMap<Long, Long>()
+
+    // The sets of guided blinks ahead ([blinkSetsRead]), by what they were read from; how far they were looked at, the one last
+    // told of, and those the cue sweep has still to tell.
+    private class BlinksRead(val machine: Any, val inputs: Any, val panels: Any, val done: Any, val styles: Any, val automatic: Boolean, val sets: List<Long>)
+    private var blinksRead: BlinksRead? = null
+    private var blinksThrough: Long? = null
+    private var blinksTold = Long.MIN_VALUE
+    private val pendingBlinks = ArrayList<Long>()
+    private val _blinkSetsAhead = MutableStateFlow<List<Long>>(emptyList())
+
+    /** Where the guided blinks of the day the line is in are, those done left out: what the calendar draws is what rings. */
+    val blinkSetsAhead: StateFlow<List<Long>> = _blinkSetsAhead
     // PRD §15 (5/15-min rest-pose notification): the placed START already announced per rest-pose title, so a
     // break fires once when the now-line reaches it and never again. The key is stable because the recurrence
     // bars pin the start (ADR 0003) — it was an anchored due precisely because an owed pose used to drag along
@@ -3891,6 +3906,7 @@ class SchedulerEngine(
             pendingNotices += crossed.notices
         }
         pendingNotices += breakNoticesCrossed(now)
+        pendingBlinks += blinkSetsCrossed(now)
         // What ran is banked once a plan panel has ENDED, or when the rules changed (a new set may have dropped a task
         // from the tree) — never by scanning the plan at every tick. The cursor arms it; the advance tick banks it
         // ([bank]), so a record reaches the store (and the wire) on the tick's cadence however many instants the cue
@@ -4219,19 +4235,70 @@ class SchedulerEngine(
         val inputs = breakInputs ?: return emptyList()
         val config = state.periodKindConfig
         if (!state.automaticSchedule || inputs.specs.none { config.notices(DynamicPeriods.breakKind(it.label)).isNotEmpty() }) return emptyList()
-        val read = nextBreakRead?.takeIf { it.first === machine && it.second === inputs }
         val next =
-            if (read != null) read.third
-            else {
-                org.example.project.scheduler.domain.BreakMachine.predict(machine, machine.atMillis + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS, inputs.around, inputs.specs)
-                    .firstOrNull { it.startMillis >= machine.atMillis && it.endMillis > machine.atMillis }
-                    ?.takeIf { it.startMillis > machine.atMillis + 1 && inputs.specs.none { s -> s.label == it.label && s.placed.any { p -> p.startMillis == it.startMillis } } }
-                    .also { nextBreakRead = Triple(machine, inputs, it) }
-            } ?: return emptyList()
+            breaksAhead(machine, inputs)
+                .firstOrNull { it.startMillis >= machine.atMillis && it.endMillis > machine.atMillis }
+                ?.takeIf { it.startMillis > machine.atMillis + 1 && inputs.specs.none { s -> s.label == it.label && s.placed.any { p -> p.startMillis == it.startMillis } } }
+                ?: return emptyList()
         val kind = DynamicPeriods.breakKind(next.label)
         return config.notices(kind).map { lead ->
             RuleProgram.PeriodNotice(next.startMillis - lead, kind, PeriodKinds.periodTitle(kind), next.startMillis, lead, next.endMillis)
         }
+    }
+
+    /** The breaks as [machine] foresees them over a day, asked again only when it or its [inputs] changed. */
+    private fun breaksAhead(machine: org.example.project.scheduler.domain.BreakMachine.State, inputs: BreakInputs): List<org.example.project.scheduler.domain.BreakMachine.Placed> =
+        breaksRead?.takeIf { it.first === machine && it.second === inputs }?.third
+            ?: org.example.project.scheduler.domain.BreakMachine.predict(machine, machine.atMillis + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS, inputs.around, inputs.specs)
+                .also { breaksRead = Triple(machine, inputs, it) }
+
+    /**
+     * Where the sets of guided blinks of the day the line is in are ([org.example.project.scheduler.domain.BlinkSet.ahead]), from a moment
+     * behind the line on. Read again when what it is read from changed, and when the line is past one that was not done.
+     */
+    private fun blinkSetsRead(): List<Long> {
+        val rule = org.example.project.scheduler.domain.BlinkSet
+        val state = vm.state.value
+        val machine = _frozenBreaks.value?.machine
+        val inputs = breakInputs
+        val sets =
+            if (machine == null || inputs == null || !rule.wanted(state)) emptyList()
+            else {
+                val now = clock.nowMillis()
+                blinksRead?.takeIf {
+                    it.machine === machine && it.inputs === inputs && it.panels === state.panels && it.done === state.blinkSets &&
+                        it.styles === state.periodKindStyles && it.automatic == state.automaticSchedule && it.sets.none { at -> at < now - rule.GRACE_MILLIS }
+                }?.let { return it.sets }
+                val breaks =
+                    (breaksAhead(machine, inputs).map { TaskTimeRange(it.startMillis, it.endMillis) } +
+                        machine.lived.orEmpty().filterNot { it.cancelled }.map { TaskTimeRange(it.startMillis, it.endMillis) })
+                val until = machine.atMillis + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS
+                rule.ahead(
+                    state, rule.eyesIn(inputs.around, breaks, now - 2 * rule.GRACE_MILLIS, until),
+                    inputs.around.sleeps.map { TaskTimeRange(it.startMillis, it.endMillis) }, now, until, tz, thisDayAlone = true,
+                ).also { blinksRead = BlinksRead(machine, inputs, state.panels, state.blinkSets, state.periodKindStyles, state.automaticSchedule, it) }
+            }
+        if (_blinkSetsAhead.value != sets) _blinkSetsAhead.value = sets
+        return sets
+    }
+
+    /**
+     * The sets no break announces: at the start of another rest, or where the user placed one. The line is woken for these alone: a break waiting for the
+     * screen to go off is an instant ahead of the line for as long as it waits, and its set with it.
+     */
+    private fun blinkSetsAlone(): List<Long> {
+        val sets = blinkSetsRead()
+        val breaks = breaksRead?.third.orEmpty()
+        return sets.filter { at -> breaks.none { it.startMillis in at - 2_000L..at + 2_000L } }
+    }
+
+    /** Those the line crossed since the last look. */
+    private fun blinkSetsCrossed(now: Long): List<Long> {
+        val from = blinksThrough
+        blinksThrough = now
+        val sets = blinkSetsAlone()
+        if (from == null || walking || now <= from) return emptyList()
+        return sets.filter { at -> at > from && at <= now }
     }
 
     /** The eye breaks' notices the line crossed since the last look. A break moved a little after it was told of is not told of again. */
@@ -5017,7 +5084,7 @@ class SchedulerEngine(
                                         val poseEnd = due +
                                             (st.screenBreaks.firstOrNull { it.title == title }?.durationMillis ?: 0L)
                                         val blinks = blinksAsked(st, title)
-                                        if (blinks) startBlinkSet(title)
+                                        if (blinks) startBlinkSet()
                                         notifyUser(
                                             org.example.project.scheduler.state.NotificationTitles.SCREEN_BREAK,
                                             screenBreakNotificationBody(st, title, due, poseEnd, blinks),
@@ -5138,6 +5205,25 @@ class SchedulerEngine(
                         }
                     }
 
+                    // "15 squeeze-blinks" where the eyes rest without a break: a break's own are told with it.
+                    val blinkPlaces = pendingBlinks.toList()
+                    pendingBlinks.clear()
+                    blinkPlaces.forEach { at ->
+                        firings += Firing(at, 7) {
+                            // (a rest the plan moved by a little is the one told of)
+                            if (blinkSet?.isActive == true || at - blinksTold in 0 until BLINKS_TOLD_AGAIN_MILLIS) return@Firing
+                            if (cueSweep.realLatenessMillis(at) > ALARM_FRESH_MILLIS || !deviceUnlocked() || !lastUsedHere()) {
+                                Diagnostics.log("guided blinks at ${Diagnostics.formatInstant(at)} not told: late, locked or another device's")
+                                return@Firing
+                            }
+                            startBlinkSet()
+                            notifyUser(
+                                org.example.project.scheduler.state.NotificationTitles.BLINKS, org.example.project.scheduler.domain.BlinkSet.PROMPT,
+                                spoken = SpokenMessages.BLINKS, target = NotificationTarget.Calendar,
+                            )
+                        }
+                    }
+
                     // Resume cues armed on a PREVIOUS sweep whose end the now-line has now reached.
                     pendingEnds.filter { it <= simNow }.forEach { end ->
                         firings += Firing(end, 2) {
@@ -5173,6 +5259,7 @@ class SchedulerEngine(
                             nextBreakTriggerMillis.takeIf { it > simNow && it != Long.MAX_VALUE },
                             cursor.nextTriggerMillis()?.takeIf { it > simNow },
                             breakNoticesAhead().map { it.atMillis }.filter { it > simNow }.minOrNull(),
+                            blinkSetsAlone().firstOrNull { it > simNow },
                             breakInputs?.validUntilMillis?.takeIf { it > simNow },
                             nextEnd,
                         ).minOrNull() ?: break
@@ -5210,11 +5297,17 @@ class SchedulerEngine(
             ),
         )
 
-    /** Whether the break [title] starts with the guided blinks: the kind asks for them, a set is due, and this is the device last used. */
+    /** Whether the break [title], announced now, starts with the guided blinks: the kind asks for them, a set of the day is here, and this is the device last used. */
     private fun blinksAsked(st: SchedulerState, title: String): Boolean {
         val kind = SchedulerDomain.screenBreakKindOf(st.screenBreaks, title) ?: return false
         if (!st.periodKindConfig.guidesBlinks(kind)) return false
-        if (!org.example.project.scheduler.domain.BlinkSet.isDue(st.lastBlinkSetMillis, clock.nowMillis())) return false
+        val now = clock.nowMillis()
+        val grace = org.example.project.scheduler.domain.BlinkSet.GRACE_MILLIS
+        return blinkSetsRead().any { it in now - grace..now + grace } && lastUsedHere()
+    }
+
+    /** Whether this is the device of the account last used: the one that guides, alone. */
+    private fun lastUsedHere(): Boolean {
         val peer = lastPeerActionSecond
         // (what the peers did is known as their rows arrive: one not heard of yet keeps this device's tones)
         return peer == Long.MIN_VALUE || maxOf(lastHandsMillis.floorDiv(1000), lastActionElsewhere(peer * 1000) ?: Long.MIN_VALUE) >= peer
@@ -5225,17 +5318,18 @@ class SchedulerEngine(
         lastActionBetween?.let { ask -> runCatching { ask(fromMillis, clock.nowMillis()) }.getOrNull() }?.floorDiv(1000)
 
     /**
-     * **The guided squeeze-blinks** ([org.example.project.scheduler.domain.BlinkSet]) of the break [title], announced now: once the hands have been
+     * **The guided squeeze-blinks** ([org.example.project.scheduler.domain.BlinkSet]) of a rest announced now, a break or not: once the hands have been
      * off the device for `SETTLE_MILLIS`, one [VoiceCue.BlinkCycle] a blink. From the ANNOUNCEMENT, not from where the break is entered: in the default mode
      * a break due at a screen is entered only once the screen is off ([tellDue]), where the device says nothing.
      *
-     * An action or a lock stops the tones and the set is not done: it is asked again by the next break announced, never by this one, which an
-     * action only pushes on. Heard to its end, it is the account's last set. Tones, not a phrase: the voice switch says nothing of them.
+     * An action or a lock stops the tones and the set is not done: it goes to a later place of the day, never to this break, which an
+     * action only pushes on. Heard to its end, it is one of the account's ([SchedulerState.blinkSets]). Tones, not a phrase: the voice switch says nothing of them.
      */
-    private fun startBlinkSet(title: String) {
+    private fun startBlinkSet() {
         val rule = org.example.project.scheduler.domain.BlinkSet
         blinkSet?.cancel()
         val announcedAt = clock.nowMillis()
+        blinksTold = announcedAt
         blinkSet = scope.launch {
             while (true) {
                 val from = maxOf(announcedAt, lastHandsMillis, lastActionElsewhere(announcedAt)?.times(1000) ?: Long.MIN_VALUE) + rule.SETTLE_MILLIS
@@ -5252,11 +5346,10 @@ class SchedulerEngine(
             try {
                 repeat(rule.BLINKS) {
                     val st = vm.state.value
-                    val kind = SchedulerDomain.screenBreakKindOf(st.screenBreaks, title)
                     val refused =
                         when {
                             !st.notificationsEnabled || st.soundMuted -> "muted"
-                            kind == null || !st.periodKindConfig.guidesBlinks(kind) -> "switched off"
+                            !rule.wanted(st) -> "switched off"
                             deviceKind != DeviceKind.Phone && !deviceUnlocked() -> "device locked"
                             lastActionElsewhere(startedAt)?.let { it * 1000 > startedAt } == true -> "the user acted"
                             else -> null
@@ -5268,10 +5361,11 @@ class SchedulerEngine(
                     speak(VoiceUtterance.of(VoiceCue.BlinkCycle))
                     delay(rule.CYCLE_MILLIS)
                 }
+                speak(VoiceUtterance.of(VoiceCue.BlinkOpen))
             } finally {
                 blinkTones = false
             }
-            vm.dispatchNow(SchedulerIntent.RecordBlinkSet(announcedAt))
+            vm.dispatchNow(SchedulerIntent.RecordBlinkSet(startedAt))
             notifyUser(
                 org.example.project.scheduler.state.NotificationTitles.BLINKS_DONE, rule.DONE,
                 spoken = SpokenMessages.BLINKS_DONE, target = NotificationTarget.Calendar,

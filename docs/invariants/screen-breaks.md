@@ -254,18 +254,25 @@ needs the eyes.
 
 ### The guided blinks
 
-User 2026-12-30 (*"15 gentle squeeze-blinks … starting a 5min or 15min break"*). `BlinkSet` says what a set is and when one
-is due, `SchedulerEngine.startBlinkSet` plays it, `PeriodKindStyle.guidesBlinks` switches it (a period action of the eye breaks). `BlinkSetTest`.
+*""15 squeeze-blinks""*, § *Eye breaks* of the user's default goals (2026-12-30; until later that day: at the first break 5 h after the last set).
+`BlinkSet` says where the sets of a day are, `SchedulerEngine` rings them (`blinkSetsAhead`, `startBlinkSet`), `PeriodKindStyle.guidesBlinks` switches
+them all (a period action of the eye breaks). `BlinkSetTest`.
 
-- **Due 5 h after the last set began, never "n a day"**: nothing to define for a night awake, and missed sets do not pile up.
+- **A function of the line, stored nowhere but for the sets done**: the day between two nights, its first and last "eye-strain", the places where the
+  eyes stop being used for 90 s (a break or not), read from what the breaks are placed by (`EyeBreaks.Around`). Three, or as near to it as leaves 3 to 8 h
+  between each two; the least sum of the squared distances. A day whose night is not known yet has none.
+- **What is drawn is what rings**: the calendar draws the engine's list for the day the line is in, and asks `BlinkSet` for the days after it alone.
+  Drawn as a layer (`PeriodKinds.DERIVED_KINDS`); one the user places or removes is their period, which `BlinkSet` reads.
+- **At a break it is told with the break; elsewhere by itself**, on an unlocked device, and not twice for a rest that moved a little.
+  **The line is woken for the second alone** (`blinkSetsAlone`): a break waiting at the chip is 1 ms ahead of it for as long as it waits, a wake-up each ms.
 - **It starts from the ANNOUNCEMENT, not from where the break is entered**: in the default mode a break due at a screen is entered only once the screen is
   off, where the device says nothing.
 - **The tones wait for 10 s without an action** (2 min at most): the announcement falls over a sentence being typed. An action or a lock stops them
-  at once, and the set stays due for the next break ANNOUNCED — a break an action pushed on is not announced again, nor are they.
+  at once, and the set stays due for a later place of the day — a break an action pushed on is not announced again, nor are they.
 - **A phone's screen going off does not stop them**: it goes off by itself before a set ends, and nothing tells that from the user's lock.
-- **Only a set heard to its end counts** (`SchedulerState.lastBlinkSetMillis`): not recomputable, so synced; merged to the latest; in no history.
+- **Only a set heard to its end counts** (`SchedulerState.blinkSets`, 15 days of them): not recomputable, so synced; two devices' are all kept; in no history.
 - **The device last used guides, alone.** What the peers did is known as their rows arrive, so two devices used within one sync can both sound.
-- **One clip a blink** (`VoiceCue.BlinkCycle`, shorter than its 6 s cycle), asked for by the engine: the count and the stop are the engine's on every platform.
+- **One clip a blink** (`VoiceCue.BlinkCycle`: open, close, close firmly; shorter than its 6 s cycle), then `BlinkOpen` at the end, asked for by the engine: the count and the stop are the engine's on every platform.
   Tones, not a phrase: the Notifications switch and the device's mute silence them, the voice switch does not.
 
 ### Notification / voice-cue triggers

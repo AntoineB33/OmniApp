@@ -576,7 +576,7 @@ sealed interface SchedulerIntent {
         val guidesBlinks: Boolean,
     ) : SchedulerIntent
 
-    /** The engine's: a set of guided blinks that began at [atMillis] was heard to its end ([SchedulerState.lastBlinkSetMillis]). No History Unit. */
+    /** The engine's: a set of guided blinks that began at [atMillis] was heard to its end ([SchedulerState.blinkSets]). No History Unit. */
     data class RecordBlinkSet(
         val atMillis: Long,
     ) : SchedulerIntent

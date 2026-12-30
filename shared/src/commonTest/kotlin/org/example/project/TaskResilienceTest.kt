@@ -152,6 +152,7 @@ class TaskResilienceTest {
                 PeriodKinds.SCREEN_ON,
                 PeriodKinds.COMPUTER,
                 PeriodKinds.PHONE,
+                PeriodKinds.SQUEEZE_BLINKS,
                 // The three screen breaks' kinds (the 20 s one since 2026-10-03).
                 PeriodKinds.BREAK_20S,
                 PeriodKinds.BREAK_5MIN,

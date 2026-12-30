@@ -146,8 +146,8 @@ object UserRules {
     /** What the default constraints renamed on 2026-12-27; the 15min break went into the one there is. */
     private val FORMER_NAMES = listOf("5min break" to "eye rest and moving", "15min break" to "eye rest and moving", "away from screen and moving" to "eye rest and moving", "1h before bed" to "relaxing without screen")
 
-    /** What the user's documents call it: "exhausting the eyes", then "intensive screen tasks", and "high eye-strain" since 2026-12-27. */
-    private val EYES = listOf("exhausting the eyes", "intensive screen tasks", "high eye-strain")
+    /** What the user's documents call it: "exhausting the eyes", then "intensive screen tasks", and "high eye-strain" since 2026-12-27; and *""eye-strain" ↔ "high eye-strain" or "light eye-strain""* (2026-12-30). */
+    private val EYES = listOf("exhausting the eyes", "intensive screen tasks", "high eye-strain", "eye-strain")
 
     /** The modes the devices report, as a rule names them: one of the account is unlocked, or none is. */
     private const val UNLOCKED = "1"
@@ -323,6 +323,10 @@ object UserRules {
         if (device != null) {
             return "These rules are refused${ruleThat(rules) { "\"$device\"" in it.text }}: ${showKind(device)} is where one of your devices is unlocked, which your own rules cannot read. " +
                 "mode $UNLOCKED is with a device unlocked, whichever it is, and mode ${showKind(LOCKED)} with none."
+        }
+        if (PeriodKinds.SQUEEZE_BLINKS in namesIn(formal) && tasksOfElement(state, PeriodKinds.SQUEEZE_BLINKS).isEmpty()) {
+            return "These rules are refused${ruleThat(rules) { "\"${PeriodKinds.SQUEEZE_BLINKS}\"" in it.text }}: the app spreads ${showKind(PeriodKinds.SQUEEZE_BLINKS)} over the day " +
+                "once the rest is planned, which your own rules cannot read. You can place or remove one on the calendar."
         }
         val unknown =
             (rules?.rules.orEmpty().flatMap { it.places() }.map { it.first } + totals.flatMap { it.elements } + goals.goals.flatMap { it.elements }).distinct()
