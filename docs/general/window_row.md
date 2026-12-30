@@ -1,11 +1,9 @@
 # UI components
 The UI of the app is composed of rows (also called elements) and windows (also called search windows) that display those rows.
-
-# types of windows
 A window that isn't associated to a tab in the system tray of the app is a pop-up window.
-Other than this, every window is an instance of the same code, with their own attributes. The system tray in the app is actually a row in a window.
+The system tray in the app is actually a row in a window with no margin or header.
 
-# window attributes
+# Window attributes
 Every window is associated to two other search windows embedded on its right side, making it three sections: the search result section (the rows of the window), the action section, and the added elements list section.
 Every window has a header top, shown or hidden.
 Every window is associated to another search window called its search configuration window.
@@ -46,8 +44,6 @@ When a caller supplies its text as the pop-up's search query, the search bar rem
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
 The caller defines the search configuration of the window it summons and other attributes. The user can change it in the action section of the row that has the caller.
 
-**Example:** When the expansion arrow of a row shows the children in a pop-up instead of under the row in the same window, then the caller uses the current DAG to know what row to show. That means that the search configuration of the pop-up has in "Currently on" a row that says it is the children of the element according to the current DAG.
-
 # Sections
 When a window is one of the two other sections of a window, the section defines its search configuration. For example, in the default search configuration of a window A that is the added elements list section of the window W, we can find the filter for only the rows the user added from W, and a search bar row at the top.
 
@@ -60,11 +56,6 @@ A new user would find out how to do it easily thanks to search configurations th
 
 # User edit errors
 When a user change gives an error, the direct parent row P of the row A the user used to do this change goes red, shows an error message, a more detailed error message in its hover bubble, and the user’s change isn’t really applied but still displayed like it is until A gets hidden again.
-
-# Elements
-Every element has the lists "categories" and "associations" that can contain any element. A list shows all the elements that have this element as a category, and a list shows which have this element in associations.
-The action section of the element can be customized directly from it, instead of having to go to its search configuration, currently on, select the search configuration row, show the action section, and finally customize.
-For example, any element can get a priority value, any lists of elements with any title, a row for timers etc...
 
 # Pop-up windows
 The pop-up window must never be bigger than its list.
