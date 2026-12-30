@@ -119,6 +119,24 @@ class WindowBarDragTest {
         assertEquals(emptySet(), host.selectedTabs)
     }
 
+    /** docs/general/window_row.md: *"The system tray in the app is actually a row in a window with no margin or header."* */
+    @Test
+    fun the_row_has_no_margin_round_it() = onEdt<Unit> {
+        val bar = host("A", "B")
+        val scene = ImageComposeScene(width = 900, height = 100, density = Density(1f)) { MaterialTheme { WindowBar(bar) } }
+        try {
+            for (i in 1..6) scene.render(i * 16_000_000L)
+            val nodes = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+            val row = nodes.single { it.config.getOrNull(org.example.project.ui.RowIdKey) != null }
+            println("tray row: ${row.boundsInWindow}, whole ${row.size}")
+            assertEquals(0f, row.boundsInWindow.left)
+            assertEquals(0f, row.boundsInWindow.top)
+            assertEquals(org.example.project.ui.WINDOW_TRAY_HEIGHT.value, row.size.height.toFloat(), "nothing cut, nothing round it")
+        } finally {
+            scene.close()
+        }
+    }
+
     @Test
     fun a_press_that_does_not_move_is_still_a_click() = onEdt<Unit> {
         val host = host("A", "B")

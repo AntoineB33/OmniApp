@@ -8,6 +8,12 @@ Newest first within each section.
 
 ---
 
+### The system tray has no margin — 2026-12-30
+
+User, `docs/general/window_row.md` § *UI components*: *"The system tray in the app is actually a row in a window with no margin or header."*
+- It is as high as its row of tabs, 38 dp where it was 54, and as wide as the app; the windows above have the difference.
+- `WindowBarDragTest`. Client rebuild; no Supabase deploy.
+
 ### "15 squeeze-blinks" three times a day, as far apart as can be — 2026-12-30
 
 User, `default constraints and optimization goals.md` § *Eye breaks* and § *Default vocal messages*. It replaces "at the first break 5 h after the last set".

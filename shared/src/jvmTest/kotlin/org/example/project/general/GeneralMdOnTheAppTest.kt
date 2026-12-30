@@ -397,13 +397,15 @@ class GeneralMdOnTheAppTest {
 
             // Every other window is movable (by its head) and resizable (by its edge).
             val frame = scene.frames().last()
-            val was = frame.boundsInWindow
+            // Where it stands, the part behind the menu included ([boundsInWindow] is what is seen of it).
+            fun whole(n: SemanticsNode) = androidx.compose.ui.geometry.Rect(n.positionInWindow, androidx.compose.ui.geometry.Size(n.size.width.toFloat(), n.size.height.toFloat()))
+            val was = whole(frame)
             val head = assertNotNull(scene.nodes().map { it.second }.firstOrNull { n -> n.config.contains(GeneralMdMarks.Head) && ancestorsOf(n).any { it.id == frame.id } }, "the window's head")
             scene.drag(Offset(head.boundsInWindow.left + head.boundsInWindow.width * 0.4f, head.boundsInWindow.center.y), Offset(-60f, 40f))
-            val moved = assertNotNull(scene.frames().firstOrNull { it.id == frame.id }, "the window, still there").boundsInWindow
+            val moved = whole(assertNotNull(scene.frames().firstOrNull { it.id == frame.id }, "the window, still there"))
             assertTrue(kotlin.math.abs(moved.left - (was.left - 60f)) <= 6f && kotlin.math.abs(moved.top - (was.top + 40f)) <= 6f, "moved by its head: $was -> $moved")
             scene.drag(Offset(moved.right - 2f, moved.bottom - 2f), Offset(-50f, -30f))
-            val sized = scene.frames().first { it.id == frame.id }.boundsInWindow
+            val sized = whole(scene.frames().first { it.id == frame.id })
             assertTrue(sized.width < moved.width - 20f && sized.height < moved.height - 10f, "resized by its corner: $moved -> $sized")
         } finally {
             onEdt { scene.close() }

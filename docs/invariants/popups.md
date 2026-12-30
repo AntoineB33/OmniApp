@@ -38,7 +38,7 @@ messages — **a pop-up window** is a window that:
    ROW*; `HoverPopupRow`, `AppDropdownMenu`'s anchor);
 3. **has no tab in the system tray**, the window bar (`WindowBar`): it is drawn inside the window of its caller
    (`RegisterEmbeddedSearch`, "a window drawn inside another has no tab in the window bar").
-   **The system tray is itself a row in a window** (docs/general/window_row.md § *types of windows*; `WindowBar`, 2026-12-18): a Search
+   **The system tray is itself a row in a window with no margin or header** (docs/general/window_row.md § *UI components*; `WindowBar`, 2026-12-30): a Search
    window of its own context (`ContextDomain.WINDOW_BAR`: no search bar row, no header) whose one row, "Windows", holds the
    tabs on its line (`WINDOW_TRAY_HEIGHT`). `GeneralMdOnTheAppTest` fails on any text of the app standing in no window (the
    left-side menu's « / » apart: its own button, at its top right, § *types of windows*) and on any row with no id

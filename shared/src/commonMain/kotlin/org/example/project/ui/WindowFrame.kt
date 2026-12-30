@@ -1508,10 +1508,10 @@ val LocalHeadObstacle = staticCompositionLocalOf<State<Rect?>?> { null }
 /** Height reserved for [WindowBar]; `App` insets the content area by it while it has rows. */
 val MINIMIZED_BAR_HEIGHT: Dp = 38.dp
 
-/** The system tray's window ([WindowBar]): its row of tabs ([MINIMIZED_BAR_HEIGHT]) and the list's margins round it. */
-val WINDOW_TRAY_HEIGHT: Dp = 54.dp
+/** The system tray's window ([WindowBar]): its row of tabs and no margin (docs/general/window_row.md § *UI components*). */
+val WINDOW_TRAY_HEIGHT: Dp = MINIMIZED_BAR_HEIGHT
 
-/** What the tray's row keeps for its name and the list's margins, beside its tabs ([WindowBar]). */
+/** What the tray's row keeps for its name, beside its tabs ([WindowBar]). */
 private val WINDOW_TRAY_NAME_ROOM: Dp = 120.dp
 
 /** How close two presses on the head must be to count as the double-click that maximizes it. */
@@ -2508,7 +2508,7 @@ private fun Modifier.unplaced(active: Boolean): Modifier =
  * reopened the page's first window, before that "Close all", and before that the lateral menu's "Close windows").
  */
 /**
- * docs/general/window_row.md § *types of windows*: *"The system tray in the app is actually a row in a window."* — **the system tray**,
+ * docs/general/window_row.md § *UI components*: *"The system tray in the app is actually a row in a window with no margin or header."* — **the system tray**,
  * a Search window ([OptionSearchList], its context [ContextDomain.WINDOW_BAR]: no search bar row, no header) whose one row
  * ([WINDOW_BAR_ROW]) holds the tabs ([WindowBarTabs]) after its name. Drawn whenever a window is open.
  */

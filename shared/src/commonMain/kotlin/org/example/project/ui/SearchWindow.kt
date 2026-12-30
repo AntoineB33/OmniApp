@@ -1910,7 +1910,7 @@ fun SearchWindow(
                 // A section squeezed to an edge shows nothing: cut, never spilled over its neighbour.
                 .clipToBounds()
                 .padding(horizontal = if (marginsRemoved) 0.dp else 10.dp, vertical = if (marginsRemoved) 0.dp else 6.dp),
-            verticalArrangement = Arrangement.spacedBy(if (infoBubble) 0.dp else 4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (infoBubble || options?.rowsAlone == true) 0.dp else 4.dp),
         ) { ProvideCallerList(searchList) {
             if (!sectionHeadsRemoved && (frame != null || isPopupWindow)) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { this[GeneralMdMarks.Head] = Unit }) {
                 SectionArrow(collapsed = false, onToggle = { searchCollapsed = true })
@@ -2266,7 +2266,8 @@ fun SearchWindow(
                         ),
                         modifier = Modifier
                             .then(if (fitsList) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
-                            .padding(end = if (infoBubble) 0.dp else SCROLLBAR_ROOM)
+                            // (the tray's one row always fits: no scrollbar to leave room for)
+                            .padding(end = if (infoBubble || options?.rowsAlone == true) 0.dp else SCROLLBAR_ROOM)
                             .onSizeChanged { listWidthPx = it.width }
                             .then(with(arrange) { Modifier.dropIndicator(dropColor, menuList?.levelStep ?: 0.dp) })
                             .shiftWheelScrolls(listState, listCut)
@@ -3265,7 +3266,7 @@ class SearchOptions(
     val trailing: ((String) -> (@Composable () -> Unit)?)? = null,
     /** User 2026-12-12: what is wrong with an option's row, red then ([RowProblem]); null, nothing. */
     val problem: ((String) -> RowProblem?)? = null,
-    /** The system tray (docs/general/window_row.md): *"has no header, no sections, and its background right-click menu doesn't have the options to show them"*. */
+    /** The system tray (docs/general/window_row.md): *"a row in a window with no margin or header"*, which *"has no header, no sections, and its background right-click menu doesn't have the options to show them"*. */
     val rowsAlone: Boolean = false,
     /** A supplied entry's Search row kind; absent entries remain ordinary options. */
     val rowKinds: Map<String, SearchDomain.Kind> = emptyMap(),
@@ -3715,7 +3716,7 @@ internal fun OptionSearchList(
         // docs/general/window_row.md (*"Every window has a header top, shown or hidden"*): the rows of a framed window ([AppWindowFrame])
         // are that window: its "Header" shows or hides the frame's header, shown at first. A drop-down has none.
         val frameHead = LocalFrameHead.current
-        var splits by rememberKeptParts(listId, if (frameHead != null) EMBEDDED_SEARCH_SPLITS.copy(headerRemoved = false) else EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()).let { s -> if (options.rowsAlone) rowsAloneParts(s) else s } }
+        var splits by rememberKeptParts(listId, if (frameHead != null) EMBEDDED_SEARCH_SPLITS.copy(headerRemoved = false) else EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()).let { s -> if (options.rowsAlone) rowsAloneParts(s).copy(marginsRemoved = true) else s } }
         val headRemoved = splits.headerRemoved
         if (frameHead != null) androidx.compose.runtime.SideEffect { frameHead.removed.value = headRemoved }
         // No account is searched: the options are the rows.
