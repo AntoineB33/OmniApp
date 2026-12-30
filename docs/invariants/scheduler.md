@@ -333,11 +333,13 @@ model exists to prevent.
   period sends a notification 20min before and 1min before."*; `PeriodKindStyle.notices`, `PeriodNoticesTest`). Per
   kind, a list of leads (whole seconds, each once, in the user's order) beside its drawing: an override in
   `periodKindStyles`, so one sync row per kind and one `SettingsDelta` per edit (`SetPeriodNotices`), the default in
-  `PeriodKinds.defaultStyle` — `before bed` 20 min and 1 min, every other kind none. A row written before the field
+  `PeriodKinds.defaultStyle` — `before bed` 20 min and 1 min, an eye break 30 s (2026-12-30), every other kind none. A row written before the field
   reads as the kind's DEFAULT, never as none. Edited in the period's Search actions ("Notifications before"). The
   instants are compiled with the rules (`RuleProgram.noticesOf`, keyed on the panels AND on `periodKindStyles`, so a
   new lead re-arms without a re-plan): `start − lead` for the start of every STRETCH of the kind among the plan's
-  periods — periods of one kind that touch are one stretch, or the second would be announced from inside the first. A
+  periods — periods of one kind that touch are one stretch, or the second would be announced from inside the first.
+  **An eye break the machine lays is in no plan**: the engine asks the machine for the next one (`SchedulerEngine.breakNoticesAhead`),
+  tells nothing of one already due, and, a break being a cue about the screen, nothing on a locked device (`BreakWarningTest`). A
   period's own kind only: a companion it carries is not announced for it. The wind-down at the hour's own start stays
   as it was (next rule but one).
 - **The wind-down periods are DERIVED, like the sleep windows they come from.** `before-bed/{wake day}`

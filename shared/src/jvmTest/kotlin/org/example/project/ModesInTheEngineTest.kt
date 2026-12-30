@@ -485,7 +485,9 @@ class ModesInTheEngineTest {
         h.told.clear()
         h.goTo(61 * MIN)
         assertEquals(listOf(60L to 75L), h.laid(PeriodKinds.BREAK_5MIN))
-        assertEquals(listOf(60 * 60L), h.told.map { it.first }, "${h.told}")
+        // (and warned of 30 s beforehand: "Default warning messages")
+        assertEquals(listOf(60 * 60L - 30, 60 * 60L), h.told.map { it.first }, "${h.told}")
+        assertEquals(listOf(60 * 60L), h.toldOfBreaks())
     }
 
     /** A break the line was in when every device went to sleep goes on to its end, and stays so once the pauses are read again. */

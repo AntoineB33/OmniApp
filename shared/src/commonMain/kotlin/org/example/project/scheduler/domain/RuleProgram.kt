@@ -111,11 +111,12 @@ class RuleProgram private constructor(
          * The notices [config]'s kinds ask for ([PeriodKindConfig.notices]) before the periods among [panels]. A period
          * is a stretch of ONE kind: where periods of a kind touch or overlap they are one stretch, and only its start is
          * "before the period" — a period laid end to end with the previous one of its kind would otherwise be announced
-         * while the user is already in it. Sorted by the instant they are due.
+         * while the user is already in it. Sorted by the instant they are due. The breaks the machine lays are in no plan: the
+         * engine asks it for the next one's (`SchedulerEngine.breakNoticesAhead`).
          */
         fun noticesOf(panels: List<TaskPanel>, config: PeriodKindConfig): List<PeriodNotice> {
             val byKind =
-                panels.filter { it.isRestrictivePeriod && it.endEpochMillis > it.startEpochMillis }
+                panels.filter { it.isRestrictivePeriod && !it.screenBreak && !it.conductedBreak && it.endEpochMillis > it.startEpochMillis }
                     .groupBy { it.restrictiveKind }
                     .filterKeys { config.notices(it).isNotEmpty() }
             val out = ArrayList<PeriodNotice>()

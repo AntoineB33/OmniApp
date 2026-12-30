@@ -3269,13 +3269,18 @@ private fun PeriodKindStyle.toPersistedStyle(kind: String): PersistedPeriodKindS
         id = kind, drawing = drawing.name, folded = true, notices = notices,
         tellsTimeline = tellsTimeline.takeIf { it != PeriodKinds.defaultStyle(kind).tellsTimeline },
         guidesBlinks = guidesBlinks.takeIf { it != PeriodKinds.defaultStyle(kind).guidesBlinks },
+        breakNotices = true.takeIf { kind in PeriodKinds.BREAK_KINDS },
     )
+
+/** The leads the row says were chosen; null: the kind's default. An eye break's "none" of before [PersistedPeriodKindStyle.breakNotices] chose nothing. */
+private fun PersistedPeriodKindStyle.chosenNotices(): List<Long>? =
+    notices?.takeUnless { it.isEmpty() && breakNotices != true && PeriodKinds.migrateStoredKind(id) in PeriodKinds.BREAK_KINDS }
 
 /** A unit written before the notices (or the timeline switch) existed carries none: the kind's default, as the state's own rows read. */
 private fun PersistedPeriodKindStyle.toStyle(): PeriodKindStyle =
     PeriodKindStyle(
         PeriodDrawing.entries.firstOrNull { it.name == drawing } ?: PeriodKinds.defaultStyle(id).drawing,
-        notices ?: PeriodKinds.defaultStyle(id).notices,
+        chosenNotices() ?: PeriodKinds.defaultStyle(id).notices,
         tellsTimeline ?: PeriodKinds.defaultStyle(id).tellsTimeline,
         guidesBlinks ?: PeriodKinds.defaultStyle(id).guidesBlinks,
     )
@@ -3635,6 +3640,11 @@ private data class PersistedPeriodKindStyle(
     val tellsTimeline: Boolean? = null,
     /** [PeriodKindStyle.guidesBlinks] — written since 2026-12-30, and only where it is not the kind's default. Absent: the default. */
     val guidesBlinks: Boolean? = null,
+    /**
+     * Written with an eye break's row since 2026-12-30, when its notices began to be said. Until then every such row carried an
+     * empty [notices] whatever was edited, so without this mark "none" is the default, not a choice.
+     */
+    val breakNotices: Boolean? = null,
 )
 
 /** The drawings four built-in kinds shipped with until 2026-10-02, when their default became [PeriodDrawing.None]. */
@@ -3658,7 +3668,7 @@ private fun List<PersistedPeriodKindStyle>.toPeriodKindStyles(kinds: List<String
         // would read that as a chosen pattern: such a row at the drawing the kind SHIPPED with is the default.
         val drawing = stored?.takeUnless { !p.folded && it == LEGACY_DEFAULT_DRAWINGS[kind] } ?: PeriodKinds.defaultStyle(kind).drawing
         // Absent: the kind's default (a row written before the notices existed); present, healed to one value.
-        val notices = p.notices?.let(PeriodKinds::normalizedNotices) ?: PeriodKinds.defaultStyle(kind).notices
+        val notices = p.chosenNotices()?.let(PeriodKinds::normalizedNotices) ?: PeriodKinds.defaultStyle(kind).notices
         out[kind] = PeriodKindStyle(
             drawing, notices, p.tellsTimeline ?: PeriodKinds.defaultStyle(kind).tellsTimeline, p.guidesBlinks ?: PeriodKinds.defaultStyle(kind).guidesBlinks,
         )

@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### An eye break has a warning 30 seconds beforehand — 2026-12-30
+
+User, `default constraints and optimization goals.md` § *Default warning messages*: *""eye rest and moving" has a warning 30 seconds beforehand"*.
+It is the kind's "Notifications before" (`PeriodKindStyle.notices`), 30 s by default, changed or removed in the eye break's actions. That option
+said nothing for the breaks the app places, which are in no plan: the engine now asks the break machine for the next one.
+- Nothing is said on a locked device, nor for a break already waiting for the screen to go off, nor twice for one that moved by a few seconds.
+- **Older rows**: every eye break's row carried an empty list whatever the user had edited; without the mark new builds write (`breakNotices`), it
+  reads as the default.
+- `BreakWarningTest`. Client rebuild; no Supabase deploy.
+
 ### Fifteen guided squeeze-blinks at the start of an eye break — 2026-12-30
 
 User: *"15 gentle squeeze-blinks, 3×/day, starting a 5min or 15min break"*, then *"Should there be a sound for when to close, when to close firmly, and when

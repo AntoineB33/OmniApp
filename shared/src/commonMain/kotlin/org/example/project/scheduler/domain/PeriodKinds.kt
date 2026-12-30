@@ -602,7 +602,9 @@ object PeriodKinds {
             // Drawn as the grey family the breaks belong to.
             BREAK_20S -> PeriodKindStyle(PeriodDrawing.VerticalLines)
             // User rule 2026-10-16: the notification at the start of a 5 and a 15 minute break tells the timeline.
-            BREAK_5MIN, BREAK_15MIN -> PeriodKindStyle(PeriodDrawing.VerticalLines, tellsTimeline = true, guidesBlinks = true)
+            // "Default warning messages" (`default constraints and optimization goals.md`, 2026-12-30): "\"eye rest and moving\" has a
+            // warning 30 seconds beforehand".
+            BREAK_5MIN, BREAK_15MIN -> PeriodKindStyle(PeriodDrawing.VerticalLines, notices = listOf(30_000L), tellsTimeline = true, guidesBlinks = true)
             else -> PeriodKindStyle(PeriodDrawing.Crosses)
         }
 

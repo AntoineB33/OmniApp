@@ -960,6 +960,12 @@ class SchedulerEngine(
     private var announcedWindDowns = setOf<Long>()
     // User rule 2026-10-15: the periods' notices already said, by [RuleProgram.PeriodNotice.id], to the instant due.
     private var announcedNotices = mapOf<String, Long>()
+
+    // The next eye break the machine foresees ([breakNoticesAhead]), by what it was read from; how far its notices were looked
+    // at, and when each lead was last told.
+    private var nextBreakRead: Triple<Any, Any, org.example.project.scheduler.domain.BreakMachine.Placed?>? = null
+    private var breakNoticesThrough: Long? = null
+    private val breakNoticeTold = HashMap<Long, Long>()
     // PRD §15 (5/15-min rest-pose notification): the placed START already announced per rest-pose title, so a
     // break fires once when the now-line reaches it and never again. The key is stable because the recurrence
     // bars pin the start (ADR 0003) — it was an anchored due precisely because an owed pose used to drag along
@@ -3884,6 +3890,7 @@ class SchedulerEngine(
             pendingReminders += crossed.reminders
             pendingNotices += crossed.notices
         }
+        pendingNotices += breakNoticesCrossed(now)
         // What ran is banked once a plan panel has ENDED, or when the rules changed (a new set may have dropped a task
         // from the tree) — never by scanning the plan at every tick. The cursor arms it; the advance tick banks it
         // ([bank]), so a record reaches the store (and the wire) on the tick's cadence however many instants the cue
@@ -4198,6 +4205,43 @@ class SchedulerEngine(
         // *"the chip continues to push the element forward"*: what the plan had laid around it is laid again without its hole.
         if (refusedIsDue && !walking) repairNow()
         return acted + step.events
+    }
+
+    /**
+     * The notices the next eye break asks for ahead of it ([PeriodKindStyle.notices], 30 s by default). The breaks are in no
+     * plan, so [RuleProgram.noticesOf] cannot see them: the machine says where the next one falls, asked again only when it or
+     * its inputs changed. One already due, waiting for the screen to go off, is told of already; one the user placed is a period
+     * of the plan like any other.
+     */
+    private fun breakNoticesAhead(): List<RuleProgram.PeriodNotice> {
+        val state = vm.state.value
+        val machine = _frozenBreaks.value?.machine ?: return emptyList()
+        val inputs = breakInputs ?: return emptyList()
+        val config = state.periodKindConfig
+        if (!state.automaticSchedule || inputs.specs.none { config.notices(DynamicPeriods.breakKind(it.label)).isNotEmpty() }) return emptyList()
+        val read = nextBreakRead?.takeIf { it.first === machine && it.second === inputs }
+        val next =
+            if (read != null) read.third
+            else {
+                org.example.project.scheduler.domain.BreakMachine.predict(machine, machine.atMillis + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS, inputs.around, inputs.specs)
+                    .firstOrNull { it.startMillis >= machine.atMillis && it.endMillis > machine.atMillis }
+                    ?.takeIf { it.startMillis > machine.atMillis + 1 && inputs.specs.none { s -> s.label == it.label && s.placed.any { p -> p.startMillis == it.startMillis } } }
+                    .also { nextBreakRead = Triple(machine, inputs, it) }
+            } ?: return emptyList()
+        val kind = DynamicPeriods.breakKind(next.label)
+        return config.notices(kind).map { lead ->
+            RuleProgram.PeriodNotice(next.startMillis - lead, kind, PeriodKinds.periodTitle(kind), next.startMillis, lead, next.endMillis)
+        }
+    }
+
+    /** The eye breaks' notices the line crossed since the last look. A break moved a little after it was told of is not told of again. */
+    private fun breakNoticesCrossed(now: Long): List<RuleProgram.PeriodNotice> {
+        val from = breakNoticesThrough
+        breakNoticesThrough = now
+        if (from == null || walking || now <= from) return emptyList()
+        return breakNoticesAhead().filter { n ->
+            n.atMillis > from && n.atMillis <= now && breakNoticeTold[n.leadMillis].let { it == null || n.atMillis - it !in 0 until n.leadMillis }
+        }.onEach { breakNoticeTold[it.leadMillis] = it.atMillis }
     }
 
     /** The instant the break machine is to be read again at. */
@@ -5052,7 +5096,10 @@ class SchedulerEngine(
                                 val lateness = cueSweep.realLatenessMillis(due)
                                 firings += Firing(due, 6) {
                                     announcedNotices = announcedNotices + (id to due)
-                                    if (lateness > ALARM_FRESH_MILLIS) {
+                                    // (an eye break is a cue about the screen: its user has left a locked one)
+                                    if (crossing.periodKind in PeriodKinds.BREAK_KINDS && !deviceUnlocked()) {
+                                        Diagnostics.log("period notice $id suppressed: device locked")
+                                    } else if (lateness > ALARM_FRESH_MILLIS) {
                                         Diagnostics.log(
                                             "period notice $id swallowed: crossed ~$lateness ms (real) ago " +
                                                 "(budget $ALARM_FRESH_MILLIS ms, speed ${speed}x)",
@@ -5125,6 +5172,7 @@ class SchedulerEngine(
                         listOfNotNull(
                             nextBreakTriggerMillis.takeIf { it > simNow && it != Long.MAX_VALUE },
                             cursor.nextTriggerMillis()?.takeIf { it > simNow },
+                            breakNoticesAhead().map { it.atMillis }.filter { it > simNow }.minOrNull(),
                             breakInputs?.validUntilMillis?.takeIf { it > simNow },
                             nextEnd,
                         ).minOrNull() ?: break
