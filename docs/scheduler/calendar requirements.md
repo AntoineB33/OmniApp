@@ -38,10 +38,10 @@ Since mode rules win over user edits, if there is mode A → no B and the user i
 A task P present that is in the categories list of another task C present in equal or more percentage than P doesn't have a block on the calendar (even if scheduled).
 When there is task A and task B with $p_b + p_a \le 1$, then they both share the width of the calendar column with their respective presence percentage, without overlapping one another, stacking from the left.
 
-If $p_b + p_a \gt 1$, then they both starts on the left side, and the smaller one S is placed above the other one B in the z axis, starting below the title of the S and ending a bit before the end of the B (or before if S is scheduled to end before).
+If $p_b + p_a \gt 1$, then they both starts on the left side, and the smaller one S (or one of them if there is a tie) is placed above the other one B in the z axis, starting below the title of B and ending a bit before the end of the B (or before if S is scheduled to end before).
 For example, A 60% at [0, 30] and B 50% at [10, 20]. At [10, 20], A is visually cut by the start and end of the B block.
 
-If there is A 50%, B 50%, C 50%, a pair must be chosen to share the width by stacking, and one of them is placed on the first one over the z axis.
+If there is A 50%, B 50%, C 50%, a pair must be chosen to share the width by stacking, and one of them is placed on the first one over the z axis. With D 50% added, two pairs stacked horizontally, etc...
 
 A block placed below another in the z axis doesn't modify the color of the one above. Every block has opacity 100%.
 

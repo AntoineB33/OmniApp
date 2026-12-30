@@ -35,8 +35,6 @@ A "mode rule" is the same as an element rule, but only applied at the position o
 Example:
 - mode 1 → D 100% & E 100%
 
-The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness. This determinism is only there to guarantee the project defines in advance vague elements described in documentation. Two devices run the scheduler with the same input only if they aren't connected.
-
 **Or tie-breaker:** If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, then:
 - For a "mode rule", if what is on the chip already satisfies the right side, then it doesn't change it.
 - Otherwise, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0.
@@ -85,10 +83,17 @@ Examples:
 - if the user starts dragging the bound of a block, the generated script launches both schedulers to get the perfect or very good schedule depending on the position of the bound around its current one.
 Of course, it must not be an excuse to increase the cpu usage for little gain. This is only an option when q is high and the resources are high too, or when the parameterized schedule is actually easy to get.
 
+**Example:** Let's say there are only tasks A and B, both with a presence ratio target evolution of 50%, and a minimum time target evolution of 1h. The line is initially empty, then gets filled by the best schedule, and the user is dragging a 1h block of A.
+A → no B and A 100%
+B → B 100%
+No other constraints or optimization goals. Both optimization goals have a weight.
+The app would easily end up with a generated script that guarantees the best possible schedule and doesn’t call the schedulers as long as the user just keeps dragging the block.
+
+
 The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator be more performant with a low q.
 
 # User edits
-Edits from the user win over what is on the line. Mode rules win over user edits. The fewest older elements are changed (under a reasonable computation limit). If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that something is wrong with the rules. The project defines what "reasonable" is, to keep determinism. For example:
+Edits from the user win over what is on the line. Mode rules win over user edits. The fewest older elements are changed (under a reasonable computation limit). If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that something is wrong with the rules. The project defines what "reasonable" is. For example:
 "A → B 100% or C 100%"
 A and B at [1, 2]
 user edit: remove B at 1.5
@@ -103,7 +108,7 @@ When a change on the line is due to element rules triggered by a user edit and h
 line empty
 user edit 1: add A at 1
 user edit 2: remove A at 1
-Now the line is empty again.
+Now the line only has a no A period.
 
 
 Every calculation, except for the run of the rules generator, must be considered instantaneous for the state of the line. If the user does an edit that takes time to compute, then when done the state of the line is shown as if the edit was instantaneous. During the calculation, the display of the line doesn't stop and continues to update smoothly, then when it is complete it updates as if the calculation happened instantly. For example, the user changes a mode that must cut the element the chip was pushing forward, but it takes time. So the chip continues to push the element forward, and when the calculation is done, the element has a hole behind the chip as if it started to cut the element at the chip's position when the mode was changed.
@@ -115,7 +120,7 @@ To not hit memory limits, information gets deteriorated or removed, starting fro
 Each device recorded to have been using this account is associated with a period, to show in the timeline which was unlocked and when.
 "user action" is at the now line chip if and only if the user is doing an action on a device logged in this account, or uses the "ping this time" button, which only places a "user action" at the current time.
 
-Delays in syncing between devices can modify data retroactively.
+Delays in syncing between devices can modify data retroactively. In this case, the app acts like it always got the info, and the project must define a conflict-resolution model.
 Info is collected by the app as best as it can, within the limit of each platform.
 
 The default q value is automatically adjusted for each device for the app to be lightweight most of the time.
