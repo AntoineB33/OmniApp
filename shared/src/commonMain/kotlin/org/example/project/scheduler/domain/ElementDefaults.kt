@@ -17,8 +17,8 @@ import org.example.project.scheduler.state.SchedulerState
  *   otherwise it **follows** the next level, and past the last the app's own ([builtInNotes]).
  * - What an element reads: its display mode and its notes **follow** its kind's default until it has its own (a task's
  *   notes are an md file of its own, made the first time they are written — never one stored per task in advance); what
- *   it is associated with and its parents are relations, both ways, so they are **given** to it when it is made
- *   ([settleNew]).
+ *   it is associated with and its parents are relations, read from the other side too, so they are **given** to it when it
+ *   is made ([settleNew]).
  */
 object ElementDefaults {
     val ACTIONS: Set<AddedAction> =
@@ -69,7 +69,7 @@ object ElementDefaults {
             if (k == kind && level > max) max = level
         }
         state.displayModes.forEach { see(it.element) }
-        state.associations.forEach { see(it.a); see(it.b) }
+        state.associations.forEach { see(it.element) }
         state.elementLinks.forEach { see(it.child) }
         state.mdElements.forEach { md -> md.of.forEach(::see) }
         state.heldValues.forEach { see(it.substringBefore('|')) }
@@ -100,13 +100,11 @@ object ElementDefaults {
         return state.displayModes.firstOrNull { it.element == at }?.mode ?: DisplayMode.Row
     }
 
-    private fun relationsOf(state: SchedulerState, key: String): Set<String> = Associations.of(state, key).filterTo(LinkedHashSet()) { !it.startsWith(Kind.Md.name + "/") }
-
-    /** What a "New …" row [key] is associated with (its md notes aside): its own, else its default's. An element's own. */
+    /** The "associations" list of a "New …" row [key]: its own, else its default's. An element's own ([Associations.of]). */
     fun associationsOf(state: SchedulerState, key: String): Set<String> {
-        if (!isCreationKey(key)) return relationsOf(state, key)
-        val at = resolvedKey(state, key, AddedAction.ElementAssociations) { relationsOf(state, it).isNotEmpty() } ?: return emptySet()
-        return relationsOf(state, at)
+        if (!isCreationKey(key)) return Associations.of(state, key)
+        val at = resolvedKey(state, key, AddedAction.ElementAssociations) { Associations.of(state, it).isNotEmpty() } ?: return emptySet()
+        return Associations.of(state, at)
     }
 
     /** A "New …" row [key]'s parents: its own, else its default's. An element's own. */
@@ -117,8 +115,8 @@ object ElementDefaults {
     }
 
     /**
-     * [key]'s notes: the md elements it is associated with, and whether they are its default's ([followed]: shown as its
-     * own, made its own the first time one is written). Past every level, the app's ([builtInNotes]).
+     * [key]'s notes ([MdDomain.associatedWith]), and whether they are its default's ([followed]: shown as its own, made its
+     * own the first time one is written). Past every level, the app's ([builtInNotes]).
      */
     data class Notes(val mds: List<MdElement>, val followed: Boolean)
 
@@ -164,20 +162,25 @@ object ElementDefaults {
             }
             AddedAction.ElementMd -> {
                 val texts = notesOf(state, fromKey).mds.map { it.text }
-                val dropped = MdDomain.associatedWithAny(state, toKeys).fold(state.mdElements) { mds, md -> MdDomain.dissociated(mds, md.id, toKeys) }
-                listOf(SchedulerIntent.SetMdElements(ownNotes(state.copy(mdElements = dropped), toKeys, texts))) +
+                val without = toKeys.fold(state) { s, to -> Associations.apart(s, to, noteKeys(s, to)) }
+                toKeys.mapNotNull { withoutNotes(state, it) } + SchedulerIntent.SetMdElements(ownNotes(without, toKeys, texts)) +
                     toKeys.filter(::isCreationKey).map { SchedulerIntent.SetHeld(heldId(it, action), true) }
             }
             else -> emptyList()
         }
 
+    private fun noteKeys(state: SchedulerState, key: String): List<String> = MdDomain.associatedWith(state, key).map { MdDomain.keyOf(it.id) }
+
+    private fun withoutNotes(state: SchedulerState, key: String): SchedulerIntent? =
+        noteKeys(state, key).takeIf { it.isNotEmpty() }?.let { SchedulerIntent.Dissociate(key, it) }
+
     /** "Back to its default value" of a "New …" row [key]: its own value of [action] taken out, so it follows again. */
     fun cleared(state: SchedulerState, action: AddedAction, key: String): List<SchedulerIntent> =
         when (action) {
             AddedAction.ElementDisplayMode -> listOf(SchedulerIntent.SetDisplayModes(listOf(key), null))
-            AddedAction.ElementAssociations -> listOf(SchedulerIntent.SetAssociated(key, Associations.of(state, key).filter { it.startsWith(Kind.Md.name + "/") }))
+            AddedAction.ElementAssociations -> listOf(SchedulerIntent.SetAssociated(key, emptyList()))
             AddedAction.ElementParents -> ElementTree.parentsOf(state, key).flatMap { ElementTree.parentIntents(state, listOf(key), it, on = false) }
-            AddedAction.ElementMd -> listOf(SchedulerIntent.SetMdElements(MdDomain.associatedWith(state, key).fold(state.mdElements) { mds, md -> MdDomain.dissociated(mds, md.id, listOf(key)) }))
+            AddedAction.ElementMd -> listOfNotNull(withoutNotes(state, key))
             else -> emptyList()
         } + SchedulerIntent.SetHeld(heldId(key, action), false)
 
@@ -204,19 +207,19 @@ object ElementDefaults {
     }
 
     /**
-     * User 2026-12-16: **a new element given its kind's relations** — what its "New …" row is associated with (its md notes
-     * aside: those follow, [notesOf]) and its parents, read as that row follows. Applied after every reduction, free while
-     * no "New …" row holds a relation.
+     * User 2026-12-16: **a new element given its kind's relations** — the "associations" list and the parents of its "New …"
+     * row, read as that row follows (the md elements about that row are its notes, which follow: [notesOf]). Applied after
+     * every reduction, free while no "New …" row holds a relation.
      */
     fun settleNew(before: SchedulerState, after: SchedulerState, apply: (SchedulerState, List<SchedulerIntent>) -> SchedulerState): SchedulerState {
         if (after === before) return after
-        val any = after.associations.any { isCreationKey(it.a) || isCreationKey(it.b) } || after.elementLinks.any { isCreationKey(it.child) }
+        val any = after.associations.any { isCreationKey(it.element) } || after.elementLinks.any { isCreationKey(it.child) }
         if (!any) return after
         var next = after
         for (key in madeKeys(before, after)) {
             val (kind, _) = levelOfKey(key) ?: continue
             val row = keyAt(kind, 1)
-            for (other in associationsOf(after, row)) if (other != key) next = Associations.associate(next, key, other, on = true)
+            for (other in associationsOf(after, row)) next = Associations.with(next, key, other, on = true)
             // As any parent is given: a task's are its places in the tree and its categories ([ElementTree.parentIntents]).
             for (parent in parentsOf(after, row)) next = apply(next, ElementTree.parentIntents(next, listOf(key), parent, on = true))
         }

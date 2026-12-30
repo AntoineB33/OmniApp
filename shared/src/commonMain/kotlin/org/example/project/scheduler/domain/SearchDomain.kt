@@ -5712,6 +5712,9 @@ object SearchDomain {
     fun shownDetail(item: ItemResult, workplaceRunning: (String) -> Boolean): String =
         if (item.kind == Kind.WorkplaceSetup && workplaceRunning(item.id)) item.detail + " · running" else item.detail
 
+    /** What a list of elements with no title is called ([ElementLists]). */
+    const val UNTITLED_LIST: String = "(no title)"
+
     /** An md element's row detail (user rule 2026-11-19): what it is associated with, by the titles of their rows. */
     private fun mdDetail(state: SchedulerState, md: MdElement): String {
         if (md.of.isEmpty()) return "associated with nothing"
@@ -7839,18 +7842,19 @@ object SearchDomain {
          * element's row is drawn in every list** ([ElementDisplayModes]): a plain row, or a check box at its left.
          */
         ElementDisplayMode(null, "Display mode"),
-        /**
-         * User 2026-12-16 (*"The user can associate any element with any other element"*): **the elements this one is associated
-         * with**, of any type, both ways ([Associations]) — md elements included, which "Notes" edits too.
-         */
-        ElementAssociations(null, "Associated with"),
+        /** `docs/general/window_row.md` § *Elements*: **the element's list of associations**, any elements ([Associations.of]). */
+        ElementAssociations(null, "Associations"),
+        /** `docs/general/window_row.md` § *Elements*: **the elements that have this one in their associations** ([Associations.having]). */
+        ElementAssociatedIn(null, "In the associations of"),
+        /** `docs/general/window_row.md` § *Elements*: **"any lists of elements with any title"**: those the user makes on the element ([ElementLists]). */
+        ElementTitledLists(null, "Lists of elements"),
         /** `docs/general/window_row.md` § *Elements*: **the element's list of categories**, any elements — a task of a task included ([ElementCategories]). */
         ElementAllCategories(null, "In the categories"),
         /** `docs/general/window_row.md` § *Elements*: **the elements that have this one as a category**, any elements ([ElementCategories.membersOf]). */
         ElementInCategory(null, "Elements in this category"),
         /** `docs/general/window_row.md` § *Elements*: **a priority value for any element** but a task, whose own rows give it ([ElementPriorities]). */
         ElementPriority(null, "Priority"),
-        /** `docs/general/window_row.md` § *Elements*: **a row for timers**: the timers associated with the element, their runs on it ([Associations]). */
+        /** `docs/general/window_row.md` § *Elements*: **a row for timers**: the timers associated with the element, their runs on it ([Associations.either]). */
         ElementTimers(null, "Timers"),
         /** `docs/general/window_row.md` § *Caller*: **the pop-up windows the element's row opens**, each one's search configuration and parts ([CallerWindows]). */
         ElementCallers(null, "Windows its row opens"),
@@ -8387,7 +8391,9 @@ object SearchDomain {
         fun category() = id?.let { state.categoryById(CategoryId(it)) }
         return when (action) {
             // A "New …" row's, as it follows its default ([ElementDefaults]).
-            AddedAction.ElementAssociations -> keyOf(row).let { k -> if (ElementDefaults.isCreationKey(k)) ElementDefaults.associationsOf(state, k) else Associations.of(state, k) }
+            AddedAction.ElementAssociations -> ElementDefaults.associationsOf(state, keyOf(row))
+            AddedAction.ElementAssociatedIn -> Associations.having(state, keyOf(row))
+            AddedAction.ElementTitledLists -> ElementLists.of(state, keyOf(row)).map { it.title to it.members.toSet() }
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row))
             AddedAction.ElementAllCategories -> ElementCategories.of(state, keyOf(row)).toSet()
             AddedAction.ElementSubList -> ElementCategories.besides(state, keyOf(row)).toSet()
@@ -8515,10 +8521,21 @@ object SearchDomain {
      * notes. Their pairs gather every element of the account ([CONTEXT_KINDS]), never a kind's, and have no "no state" pair:
      * every element holds one.
      */
-    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers) }
+    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers) }
 
     /** The timers associated with the element [key], by key: what its "Timers" row holds ([AddedAction.ElementTimers]). */
-    fun timersOf(state: SchedulerState, key: String): List<String> = Associations.of(state, key).filter { it.startsWith(Kind.Timer.name + "/") }
+    fun timersOf(state: SchedulerState, key: String): List<String> = Associations.either(state, key).filter { it.startsWith(Kind.Timer.name + "/") }
+
+    /** What makes [timers] the ones associated with [key]: a new one put in its list, one taken out no longer in either's. */
+    fun timersIntents(state: SchedulerState, key: String, timers: Collection<String>): List<SchedulerIntent> {
+        val now = timersOf(state, key).toSet()
+        val wanted = timers.toSet() - key
+        val less = now - wanted
+        return listOfNotNull(
+            SchedulerIntent.Dissociate(key, less.toList()).takeIf { less.isNotEmpty() },
+            SchedulerIntent.SetAssociated(key, (Associations.of(state, key) - less + (wanted - now)).toList()).takeIf { (wanted - now).isNotEmpty() },
+        )
+    }
 
     /**
      * User rule 2026-11-27 (*"I want the app to easily get the user any info they want"*, the example *"for any row, the user
@@ -8546,7 +8563,11 @@ object SearchDomain {
             AddedAction.ElementInCategory -> names(ElementCategories.membersOf(state, keyOf(row)))
             AddedAction.ElementPriority -> formatNumber(ElementPriorities.of(state, keyOf(row)) * 100.0) + " %"
             AddedAction.ElementTimers -> names(timersOf(state, keyOf(row)))
-            AddedAction.ElementAssociations -> names(keyOf(row).let { k -> if (ElementDefaults.isCreationKey(k)) ElementDefaults.associationsOf(state, k) else Associations.of(state, k) })
+            AddedAction.ElementAssociations -> names(ElementDefaults.associationsOf(state, keyOf(row)))
+            AddedAction.ElementAssociatedIn -> names(Associations.having(state, keyOf(row)))
+            AddedAction.ElementTitledLists -> ElementLists.of(state, keyOf(row)).let { lists ->
+                if (lists.isEmpty()) "none" else lists.joinToString("; ") { it.title.ifBlank { UNTITLED_LIST } + ": " + names(it.members) }
+            }
             AddedAction.ElementMd -> MdDomain.associatedWith(state, keyOf(row)).takeIf { it.isNotEmpty() }
                 ?.joinToString(", ") { md -> md.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: md.id }
             AddedAction.AlarmTitle, AddedAction.TimerTitle, AddedAction.ChronoTitle, AddedAction.QuotaTitle,
@@ -8867,10 +8888,19 @@ object SearchDomain {
                     }?.let { StateWrite(to, AddedCommand.Raw(it)) }
                 }
             }
-            // What it is associated with, given to each target (none with itself).
+            // Its associations, given to each target (none with itself); the lists it is in, each target put in them; its own
+            // titled lists, each target given its copies.
             AddedAction.ElementAssociations -> {
-                val with = Associations.of(state, keyOf(from))
+                val with = ElementDefaults.associationsOf(state, keyOf(from))
                 to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetAssociated(keyOf(t), (with - keyOf(t)).toList()))) }
+            }
+            AddedAction.ElementAssociatedIn -> {
+                val having = Associations.having(state, keyOf(from))
+                to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetAssociatedIn(keyOf(t), (having - keyOf(t)).toList()))) }
+            }
+            AddedAction.ElementTitledLists -> {
+                val lists = ElementLists.of(state, keyOf(from))
+                to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetElementLists(keyOf(t), ElementLists.copiedTo(lists, keyOf(t))))) }
             }
             // Its categories, given to each target; and each target put in its sub-list.
             AddedAction.ElementAllCategories -> {
@@ -8888,23 +8918,26 @@ object SearchDomain {
                 one(AddedCommand.Raw(SchedulerIntent.SetElementPriority(to.map(::keyOf), ElementPriorities.of(state, keyOf(from)))))
             AddedAction.ElementTimers -> {
                 val timers = timersOf(state, keyOf(from))
-                to.map { t ->
-                    val key = keyOf(t)
-                    StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetAssociated(key, (Associations.of(state, key) - timersOf(state, key).toSet() + timers - key).toList())))
-                }
+                to.map { t -> StateWrite(listOf(t), AddedCommand.OnState { st -> timersIntents(st, keyOf(t), timers) }) }
             }
             // Its display mode, given to each target.
             AddedAction.ElementDisplayMode ->
                 one(AddedCommand.Raw(SchedulerIntent.SetDisplayModes(to.map(::keyOf), ElementDisplayModes.modeOf(state, keyOf(from)))))
             // Its notes: each target is associated with the notes [from] is, and with no other.
             AddedAction.ElementMd -> {
-                val notes = MdDomain.associatedWith(state, keyOf(from)).mapTo(HashSet()) { it.id }
-                val keys = to.map(::keyOf).toSet()
+                val notes = MdDomain.associatedWith(state, keyOf(from)).mapTo(HashSet()) { MdDomain.keyOf(it.id) }
+                val lists = to.map(::keyOf).associateWith { Associations.of(state, it) }
                 val next = state.mdElements.map { md ->
-                    val of = if (md.id in notes) md.of + keys.filter { it !in md.of } else md.of.filter { it !in keys }
+                    val key = MdDomain.keyOf(md.id)
+                    val of = if (key in notes) md.of + lists.filter { (t, list) -> t !in md.of && t != key && key !in list }.keys else md.of.filter { it !in lists }
                     if (of == md.of) md else md.copy(of = of)
                 }
-                if (next == state.mdElements) emptyList() else one(AddedCommand.Raw(SchedulerIntent.SetMdElements(next)))
+                // …one a target has in its own list taken out of it.
+                val apart = to.mapNotNull { t ->
+                    val others = lists.getValue(keyOf(t)).filter { it.startsWith(Kind.Md.name + "/") && it !in notes }
+                    if (others.isEmpty()) null else StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.Dissociate(keyOf(t), others)))
+                }
+                (if (next == state.mdElements) emptyList() else one(AddedCommand.Raw(SchedulerIntent.SetMdElements(next)))) + apart
             }
             else -> if (isSetAction(action)) emptyList() else null
         }
@@ -9168,7 +9201,7 @@ object SearchDomain {
 
     /** The added elements' parents and categories: nothing a list without an element offers ([actionsFor]). */
     val ELEMENT_CATEGORY_ACTIONS: Set<AddedAction> = setOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory)
-    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementCallers)
+    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementCallers)
 
     /**
      * User rule 2026-11-12: **the Search window "Add a parent" opens**, *"with the search configuration of only tasks"*: the
@@ -9897,7 +9930,7 @@ object SearchDomain {
             ),
             ActionCategory(
                 "filed", "Categories, parents & notes",
-                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementCallers, AddedAction.ElementAssociations, AddedAction.ElementTimers, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority),
+                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementCallers, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementTimers, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority),
             ),
         )
     }
@@ -9935,7 +9968,7 @@ object SearchDomain {
         ActionCategory(
             "task-tree", "Sub-tasks & place in the tree",
             listOf(
-                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.TaskAddUnder,
+                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.TaskAddUnder,
                 AddedAction.TaskTreeName, AddedAction.TaskCollapseSubtrees, AddedAction.TaskAddDefaultSubtree,
                 AddedAction.TaskDefaultSubtree,
             ),
@@ -10308,6 +10341,8 @@ object SearchDomain {
             AddedAction.ElementMd -> "md markdown text notes note add associate dissociate"
             AddedAction.ElementDisplayMode -> "display mode check box checkbox tick row drawn"
             AddedAction.ElementAssociations -> "associated with associate dissociate link linked related relation"
+            AddedAction.ElementAssociatedIn -> "associated with elements that have this one associations list link linked related reverse"
+            AddedAction.ElementTitledLists -> "list lists of elements title titled own named collection group add new"
             AddedAction.ElementAllCategories -> "categories category add remove task element dag tree"
             AddedAction.ElementSubList -> "category sub-list siblings group dag tree"
             AddedAction.ElementInCategory -> "members elements in category contains holds list add remove dag tree"
@@ -10842,6 +10877,8 @@ object SearchDomain {
             AddedAction.DragOnCalendar, AddedAction.ClearList, AddedAction.ElementAddParent, AddedAction.ElementRemoveParent,
             // User rule 2026-11-21: the calendar's view is its right-click menu's (`CalendarUi`'s CALENDAR_MENU_VIEW_PARTS).
             AddedAction.CalendarDay, AddedAction.CalendarDisplay, AddedAction.CalendarLocks,
+            // An md element's "associations" list, which every element has now ([AddedAction.ElementAssociations]).
+            AddedAction.MdAssociated,
         )
 
     /** The general actions about the calendar: listed for the elements that can be on it ([CALENDAR_ADD_KINDS]). */
@@ -11158,8 +11195,8 @@ object SearchDomain {
         /** User rule 2026-11-19: md element [id]'s text, [editKey] coalescing what is typed into one field. */
         data class MdSetText(val id: String, val text: String, val editKey: String? = null) : AddedCommand
 
-        /** User rule 2026-11-19: md element [id] no longer associated with the added elements (or, [keys] given, with those). */
-        data class MdDissociate(val id: String, val keys: List<String>? = null) : AddedCommand
+        /** User rule 2026-11-19: md element [id] no longer associated with the added elements, on either side. */
+        data class MdDissociate(val id: String) : AddedCommand
 
         /** User rule 2026-11-16: one place's weight as a formula of the instant (blank: the constant). */
         data class WeightFormula(val cellId: CellId, val formula: String) : AddedCommand
@@ -13032,10 +13069,7 @@ object SearchDomain {
                 val next = state.mdElements.map { if (it.id == command.id) it.copy(text = command.text) else it }
                 if (next == state.mdElements) emptyList() else listOf(SchedulerIntent.SetMdElements(next, command.editKey))
             }
-            is AddedCommand.MdDissociate -> {
-                val next = MdDomain.dissociated(state.mdElements, command.id, command.keys ?: added.map(::keyOf))
-                if (next == state.mdElements) emptyList() else listOf(SchedulerIntent.SetMdElements(next))
-            }
+            is AddedCommand.MdDissociate -> listOf(SchedulerIntent.Dissociate(MdDomain.keyOf(command.id), added.map(::keyOf)))
             is AddedCommand.WeightFormula -> listOf(SchedulerIntent.SetCellWeightFormula(command.cellId, command.formula))
             is AddedCommand.MinimumFormula ->
                 if (taskIds.isEmpty()) emptyList() else listOf(SchedulerIntent.SetTasksMinimumFormula(taskIds.distinct(), command.formula))

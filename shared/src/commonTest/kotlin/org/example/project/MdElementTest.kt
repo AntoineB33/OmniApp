@@ -117,19 +117,24 @@ class MdElementTest {
         assertTrue(assertNotNull(SchedulerStateCodec.decode(json)).mdElements.isEmpty())
     }
 
-    /** `docs/general/md files.md`: the files "associated" to it, said on either of the two. */
+    /** `docs/general/md files.md`: *"the names of all the files that appear in its "associations" list, the names of all the files that have this md element in their "associations" list"*. */
     @Test
-    fun a_file_lists_the_files_associated_with_it() {
-        val (s0, _) = stateWithOneTask()
-        val a = MdElement("md-1", "# A", listOf("Md/md-2"))
+    fun a_file_lists_the_files_in_its_associations_and_those_that_have_it_in_theirs() {
+        val (s0, solo) = stateWithOneTask()
+        val a = MdElement("md-1", "# A", listOf("Md/md-2", SearchDomain.taskKey(solo)))
         val b = MdElement("md-2", "# B")
         val s = s0.copy(mdElements = listOf(a, b, MdElement("md-3", "# C")))
         val relations = MdDomain.relations(s)
-        assertEquals(listOf("md-2"), relations.getValue("md-1").associated)
-        assertEquals(listOf("md-1"), relations.getValue("md-2").associated)
-        assertEquals(emptyList(), relations.getValue("md-3").associated)
+        assertEquals(MdDomain.Related(associations = listOf("md-2")), relations["md-1"])
+        assertEquals(MdDomain.Related(associatedIn = listOf("md-1")), relations["md-2"])
+        assertEquals(MdDomain.Related(), relations["md-3"])
         val names = mapOf("md-1" to "A.md", "md-2" to "B.md", "md-3" to "C.md")
-        assertTrue("## Files associated with this one\n\n- B.md" in MdDomain.withLists(a.text, relations.getValue("md-1"), names))
+        assertTrue("## Files in its associations\n\n- B.md" in MdDomain.withLists(a.text, relations.getValue("md-1"), names))
+        assertTrue("## Files with this one in their associations\n\n- A.md" in MdDomain.withLists(b.text, relations.getValue("md-2"), names))
         assertEquals("# C", MdDomain.withLists("# C", relations.getValue("md-3"), names), "an empty list is left out")
+        // The guide says the elements a file is about, whichever of the two has the other in its list.
+        val c = r(s, SchedulerIntent.SetAssociated(SearchDomain.taskKey(solo), listOf("Md/md-3")))
+        val guide = MdDomain.folderFiles(c).getValue(MdDomain.CLAUDE_GUIDE_FILE)
+        assertTrue("- `a.md`: task \"Solo\"" in guide && "- `c.md`: task \"Solo\"" in guide && "- `b.md`:" !in guide, guide)
     }
 }

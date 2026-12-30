@@ -14,6 +14,7 @@ data class CategorySubListMember(val element: String, val list: String)
  * - A [org.example.project.scheduler.model.Category] an element carries stays where it was ([ElementTree.parentIntents]).
  *   Any other element as a category — the task A of the task F — is a row of [SchedulerState.elementCategories], and the task tree
  *   does not move. The task a task is under in the tree is one too, read off the tree and stored nowhere else ([treeCategories]).
+ *   So is the md element whose text holds a child link to another (`[>Name](name.md)`), of that one ([MdDomain.parentIndex]).
  * - A sub-list is the elements whose rows name it ([SchedulerState.categorySubLists]): *"An element in a "category sub-list"
  *   appear with all the other elements of this set as siblings, and only them, for the category DAG."* ([CategoryLayout]).
  *
@@ -23,8 +24,13 @@ object ElementCategories {
     /** The direct categories of [key]: those it carries, then the other elements that are one of it. */
     fun of(state: SchedulerState, key: String): List<String> {
         val held = state.categories.mapTo(HashSet()) { ElementTree.categoryKey(it.id) }
-        return (ElementTree.parentsOf(state, key).filter { it in held } + treeCategories(state, key) + state.elementCategories.filter { it.child == key }.map { it.parent }).distinct()
+        return (ElementTree.parentsOf(state, key).filter { it in held } + treeCategories(state, key) + textCategories(state, key) +
+            state.elementCategories.filter { it.child == key }.map { it.parent }).distinct()
     }
+
+    /** The md elements whose text makes [key] their child, by key: its categories, as the task a task is under is. */
+    private fun textCategories(state: SchedulerState, key: String): Set<String> =
+        if (ElementTree.kindOf(key) != SearchDomain.Kind.Md) emptySet() else MdDomain.parentIndex(state.mdElements)[key].orEmpty()
 
     /** The direct categories of every element that has some, by its key: [of], for all of them at once. */
     fun directIndex(state: SchedulerState): Map<String, Set<String>> {
@@ -35,6 +41,7 @@ object ElementCategories {
         for (panel in state.panels) for (id in panel.categoryIds) ElementTree.categoryKey(id).let { if (it in held) add(ElementTree.blockKey(panel.id), it) }
         for (link in state.elementLinks) if (link.parent in held) add(link.child, link.parent)
         for ((task, parents) in allTreeCategories(state)) parents.forEach { add(SearchDomain.taskKey(task), it) }
+        for ((md, parents) in MdDomain.parentIndex(state.mdElements)) parents.forEach { add(md, it) }
         for (link in state.elementCategories) add(link.child, link.parent)
         return out
     }
@@ -69,11 +76,17 @@ object ElementCategories {
     private fun treeCategoryOf(parents: Set<TaskId>, task: TaskId): List<String> =
         parents.singleOrNull()?.takeIf { it != task }?.let { listOf(SearchDomain.taskKey(it)) }.orEmpty()
 
-    /** [state] with [category], an element that is no category object, among the categories of [key] ([on]) or not. */
+    /**
+     * [state] with [category], an element that is no category object, among the categories of [key] ([on]) or not. One it is by a
+     * child link of its text: taken off, the link stays, a plain one ([MdDomain.withoutChildLinks]).
+     */
     fun with(state: SchedulerState, key: String, category: String, on: Boolean): SchedulerState {
         if (on && !canBe(key, category)) return state
         val next = if (on) ElementTree.linked(state.elementCategories, category, key) else ElementTree.unlinked(state.elementCategories, category, key)
-        return if (next == state.elementCategories) state else state.copy(elementCategories = next)
+        val rows = if (next == state.elementCategories) state else state.copy(elementCategories = next)
+        if (on || category !in textCategories(state, key)) return rows
+        val plain = MdDomain.withoutChildLinks(state.mdElements, category.substringAfter('/'), key.substringAfter('/'))
+        return rows.copy(mdElements = MdDomain.withLinksFollowingRenames(state.mdElements, plain))
     }
 
     /** Whether [category] can be a category of [key]: two elements, no "New …" row, not itself. */

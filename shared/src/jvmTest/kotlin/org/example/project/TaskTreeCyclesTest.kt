@@ -22,9 +22,9 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * docs/general/window_row.md (user 2026-12-20): *"Any element can be associated with any element, as children, parents, or
- * neither one of them."* And docs/general/DAG.md: *"If T is also one of its ascendants, its priority, if
- * unpinned, is 0."* A task may sit under its own descendant, and under itself: every walk of the tree ends.
+ * A task may sit under its own descendant, and under itself (user 2026-12-20: *"Any element can be associated with any element, as
+ * children, parents, or neither one of them."*): every walk of the tree ends, and the place that closes the loop counts for
+ * nothing (`TaskLoops`; the user's rule that such a task has a priority of 0 went on 2026-12-30).
  */
 class TaskTreeCyclesTest {
     private fun r(state: SchedulerState, intent: SchedulerIntent) = SchedulerReducer.reduce(state, intent)
@@ -121,16 +121,41 @@ class TaskTreeCyclesTest {
         }
     }
 
+    private fun priorities(s: SchedulerState) = SchedulerDomain.absoluteTaskPriorities(s, T0).mapKeys { s.tasks.getValue(it.key).title }
+
+    private fun planned(s: SchedulerState) = SchedulerDomain.schedulableLeaves(s).map { s.tasks.getValue(it).title }.toSet()
+
     @Test
-    fun a_task_that_is_one_of_its_own_ascendants_has_no_priority() {
+    fun a_task_under_itself_keeps_the_priority_of_its_highest_place() {
         val s = cyclic()
-        val p = SchedulerDomain.absoluteTaskPriorities(s, T0)
-        val apple = taskWithTitle(s, "Apple")
-        val pie = taskWithTitle(s, "Pie")
-        val banana = taskWithTitle(s, "Banana")
-        assertEquals(0.0, p[apple] ?: 0.0, "Apple is under Pie, its own child")
-        assertEquals(0.0, p[pie] ?: 0.0, "Pie is under Apple, under Pie")
-        assertEquals(0.0, p[banana] ?: 0.0, "Banana is under itself")
+        val (apple, pie, banana) = listOf("Apple", "Pie", "Banana").map { taskWithTitle(s, it) }
+        for (title in listOf("Apple", "Pie", "Banana")) assertEquals(0.5, priorities(s)[title] ?: 0.0, 1e-9, title)
+        // The place that closes the loop is no sub-task: Pie and Banana are planned, half of the time each.
+        assertEquals(setOf("Pie", "Banana"), planned(s))
+        val day = SchedulerDomain.fillSchedule(s, T0, TimeZone.UTC, horizonMillis = T0 + 86_400_000L)
+        val held = day.filter { it.taskId in listOf(pie, banana) }.groupBy { it.taskId }.mapValues { (_, on) -> on.sumOf { it.endEpochMillis - it.startEpochMillis }.toDouble() }
+        assertEquals(0.5, held.getValue(pie) / held.values.sum(), 0.1)
+        // `docs/general/DAG.md`: relative to an ascendant, over the paths down from it.
+        assertEquals(0.5, RelativePriorityDomain.relativePriority(s, apple, main(s)), 1e-9)
+        assertEquals(1.0, RelativePriorityDomain.relativePriority(s, pie, apple), 1e-9)
+        assertEquals(0.0, RelativePriorityDomain.relativePriority(s, apple, pie), 1e-9)
+        // What is beside that place has all of the parent's time.
+        val t = r(s, SchedulerIntent.SetCellTitle(freeChildCell(s, banana), "Cherry"))
+        assertEquals(0.5, priorities(t)["Cherry"] ?: 0.0, 1e-9)
+        assertEquals(setOf("Pie", "Cherry"), planned(t))
+    }
+
+    /** Neither is higher than the other: each keeps its own place, whichever was put under the other first. */
+    @Test
+    fun two_tasks_each_under_the_other_keep_their_own_places() {
+        var start = org.example.project.scheduler.domain.TaskTreesAsTasks.seeded(SchedulerState.empty(), "main")
+        for (title in listOf("Apple", "Pie")) start = r(start, SchedulerIntent.SetCellTitle(freeChildCell(start, main(start)), title))
+        val (apple, pie) = listOf("Apple", "Pie").map { taskWithTitle(start, it) }
+        for (paths in listOf(listOf(apple to pie, pie to apple), listOf(pie to apple, apple to pie))) {
+            val s = paths.fold(start) { s, (task, under) -> r(s, SchedulerIntent.AddTaskPath(task, under)) }
+            assertEquals(listOf(0.5, 0.5), listOf("Apple", "Pie").map { priorities(s)[it] })
+            assertEquals(setOf("Apple", "Pie"), planned(s))
+        }
     }
 
     private companion object {

@@ -43,7 +43,7 @@ object ElementPriorities {
     private fun tableOf(state: SchedulerState): (String) -> Double {
         val read = listOf(
             state.tasks, state.lists, state.cells, state.panels, state.categories, state.elementLinks, state.elementCategories,
-            state.categorySubLists, state.categoryPriorities, state.elementPriorities, state.relativePriorityPins,
+            state.categorySubLists, state.categoryPriorities, state.elementPriorities, state.relativePriorityPins, MdDomain.parentIndex(state.mdElements),
         )
         memo?.let { (of, table) -> if (of.indices.all { of[it] === read[it] }) return table }
         val tasks = SchedulerDomain.absoluteTaskPriorities(state)

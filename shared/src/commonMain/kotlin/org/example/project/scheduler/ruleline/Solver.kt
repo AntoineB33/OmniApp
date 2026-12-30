@@ -24,7 +24,7 @@ class Interrupted(message: String) : Exception(message)
 
 /**
  * The reference's `limited` and `STOP`, the limit counted in steps ([checkpoint]) and never on a clock: what is refused is the same
- * on every device (`docs/scheduler/scheduler requirements.md`: *"The project defines what "reasonable" is, to keep determinism"*). **Process-wide here** where the reference's limit is per thread: only the
+ * on every device (`docs/scheduler/scheduler requirements.md`: *"The project defines what "reasonable" is"*). **Process-wide here** where the reference's limit is per thread: only the
  * generator's runs may set it, never a display path (to settle when the generator is wired, ADR 0018).
  */
 object SolverLimits {

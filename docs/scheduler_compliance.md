@@ -28,7 +28,8 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 | An element at a single point | `PointElementTest` |
 | Who may modify the line | `LineWritersTest` |
 | The generated script: changed by the generator or the user alone, readable, editable; it runs the schedulers | `GeneratedScriptTest`, `EditedScriptTest`, `EditedScriptInTheEngineTest` |
-| Edits on several devices; delays rewrite the past | `CalendarEditsOnTwoDevicesTest`, `TwoDevicesEditTest` |
+| Edits on several devices; delays rewrite the past; the conflict-resolution model | `CalendarEditsOnTwoDevicesTest`, `TwoDevicesEditTest`, `PastConvergesTest`; the model is in `invariants/sync-and-accounts.md` § *The conflict-resolution model*, with its known limit |
+| *"add A at 1"*, then *"remove A at 1"*: the line only has a no A period | `EditsThroughTheRulesTest` |
 | An impossible or too slow set of rules, or edit, is refused, with a message saying which rule goes wrong | `TreeRulesInUserRulesTest`, `UserRulesTest` |
 | Algebraic constraints; "where it is possible" before the goals | `ruleline/FormalRulesTest`, `UserRulesTest` |
 | The instantaneous scheduler's time, the big one's pace | `HardRulesPaceTest`, `:shared:longTest`; harsh rules of the user's own can take several seconds: **not always met** |
@@ -39,7 +40,7 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 | What it says | What shows it |
 | --- | --- |
 | Blue and orange outlines, a removal as "x → no B", unpin, drag and back | `RemovalPeriodTest`, `EditOrderTest`, `NewestEditTest` |
-| Sharing the width, opacity | `NewestEditTest`, `CalendarOverTaskColorsTest` |
+| Sharing the width: a tie, below whose title, four halves | `WidthSharingTest`; opacity: `NewestEditTest`, `CalendarOverTaskColorsTest` |
 | § Colors: the most readable colour over a task's | `CalendarOverTaskColorsTest` |
 | The now-line eats a block its mode refuses; dragging what is left of it | `ModesOverBlocksTest`, `ModesInTheEngineTest` |
 | Space locks the view on the now line; what a drag shows and does | `CalendarSpaceLocksToNowTest`, `AmbiguousDragTest`, the calendar's other scene tests |
@@ -49,12 +50,12 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 | What it says | What shows it |
 | --- | --- |
 | `window_row.md`: windows, sections, callers, pop-ups, selection, the info bubble | `GeneralMdOnTheAppTest`, `PopupsAreSearchWindowsTest`, `WindowsAreRowsTest`, `RowSelectionTest`, `RealWindowPopupsTest` (a desktop nobody sees; `popupScreenCheck`, on the real one, **not run since 2026-12**) |
-| `defaults.md`: siblings, a parent with one of its children, a task with one of its parents | `TreeRulesInUserRulesTest`, `RulesLeaveNoHoleTest` |
+| `DAG.md` § *Default values*: 0 with no parent, what the children share, a priority relative to an ascendant over every path | `DefaultBehaviorsTest`, `RelativePriorityTest`, `TaskDagTest`; of a task put under itself, `TaskTreeCyclesTest` |
 | `window_row.md` § *Caller* and `DAG.md`: the category DAG, its order, where a row expands, the pop-up of an arrow following it in any window | `CategoryDagTest`, `CategoryTreeTest`, `ElementsCustomizedTest`; the pop-up itself is **read**, not shown on a screen |
 | `window_row.md` § *Caller*: the window a row opens, set in the row's actions | `ElementsCustomizedTest`, `ActionContextsTest`: the arrow, the percentage, the blank row under the children and the button of a row; the windows opened by fields and buttons elsewhere in the app are **not** set this way |
-| `window_row.md` § *Elements*: the elements of a category, a priority and timers on any element, its action rows laid out from themselves | `ElementsCustomizedTest`, `RowSelectionTest` (the menu), `ActionContextsTest` |
-| `DAG.md`: any element as a category, category sub-lists, the tree and the schedule of its example | `CategorySubListTest`, `TaskLanesTest`, `CategoryPriorityRowsTest`; the three fields of the actions section are **read**, not shown on a screen |
-| `md files.md` | `MdElementTest`, `MdLinkTest`, `MdFolderWriteTest`; the terminal on Windows alone, a web page keeps no folder, iOS written and never built |
+| `window_row.md` § *Elements*: the associations of an element and those that have it in theirs, lists of elements with any title, the elements of a category, a priority and timers on any element, its action rows laid out from themselves | `AssociationsTest`, `ElementListsTest`, `ElementsCustomizedTest`, `RowSelectionTest` (the menu), `ActionContextsTest` |
+| `DAG.md`: any element as a category, under all its categories and what those are in, category sub-lists, the tree and the schedule of its example | `CategoryDagTest`, `CategorySubListTest`, `TaskLanesTest`, `CategoryPriorityRowsTest`; the three fields of the actions section are **read**, not shown on a screen |
+| `md files.md`: its six lists, siblings, children and parents being those of the category DAG | `MdElementTest`, `MdLinkTest`, `MdFolderWriteTest`; the terminal on Windows alone, a web page keeps no folder, iOS written and never built |
 
 ## Not satisfied, or not shown
 
@@ -65,6 +66,7 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
   plans tasks alone and does not read it, nor does the minimum-node DAG of the tasks.
 - **The category "task"** is every task's in the rules (`PointElementTest`), but is not shown among a task's categories nor can be taken off it.
 - **What a rule puts at a single position away from its reason** (`"A" → "B" at l + 1h`) is dropped where it has no length.
+- **Elements each a category of the other**: no DAG can have each above the other, as `DAG.md` asks. The app keeps the first above.
 - **"computer", "phone" and "screen on" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
 - **A lock while the app is closed**: Windows' record tells sleep and not Win+L; iOS and a web page tell no lock at all.
 - **The category "light eye-strain"** is not made for the user: a task is of it once they create one of that very name.

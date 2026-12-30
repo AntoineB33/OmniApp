@@ -134,12 +134,16 @@ class CategorySubListTest {
             mdElements = (1..5).map { MdElement("m$it", "# Note $it") } + MdElement("top", "# Top"),
             elementCategories = (1..5).map { ElementLink("Md/top>Md/m$it", "Md/top", "Md/m$it") },
         )
-        assertEquals(listOf("m2", "m3", "m4", "m5"), MdDomain.relations(s).getValue("m1").categorySiblings)
+        assertEquals(MdDomain.Related(siblings = listOf("m2", "m3", "m4", "m5"), parents = listOf("top")), MdDomain.relations(s)["m1"])
         val with = s.then(SchedulerIntent.SetCategorySubList(listOf("Md/m1"), listOf("Md/m1", "Md/m2")))
         val related = MdDomain.relations(with)
-        assertEquals(listOf("m2"), related.getValue("m1").categorySiblings)
-        assertEquals(listOf("m4", "m5"), related.getValue("m3").categorySiblings)
-        assertEquals(listOf("Top"), related.getValue("m1").categories)
+        assertEquals(MdDomain.Related(siblings = listOf("m2"), parents = listOf("top")), related["m1"])
+        assertEquals(MdDomain.Related(siblings = listOf("m4", "m5"), parents = listOf("top")), related["m3"])
+        assertEquals((1..5).map { "m$it" }, related.getValue("top").children)
+        // At the root too, where nothing is above them.
+        val loose = s.copy(elementCategories = emptyList()).then(SchedulerIntent.SetCategorySubList(listOf("Md/m1"), listOf("Md/m1", "Md/m2")))
+        assertEquals(MdDomain.Related(siblings = listOf("m2")), MdDomain.relations(loose)["m1"])
+        assertEquals(MdDomain.Related(), MdDomain.relations(loose)["m3"], "no parent, no sibling")
     }
 
     /** Whatever the categories and the sub-lists, circles included: every row is drawn, a sub-list's members together and alone. */

@@ -1026,11 +1026,16 @@ object SchedulerReducer {
                 val next = if (intent.on) (state.heldValues + intent.id).distinct() else state.heldValues - intent.id
                 if (next == state.heldValues) state else state.copy(heldValues = next)
             }
-            is SchedulerIntent.SetAssociated -> org.example.project.scheduler.domain.Associations.withAssociated(state, intent.element, intent.keys).let { s ->
+            is SchedulerIntent.SetAssociated -> elementsUnit(state, "Associations") {
+                val s = org.example.project.scheduler.domain.Associations.withList(it, intent.element, intent.keys)
                 // A "New …" row set by hand holds its own value, empty or not ([ElementDefaults.held]).
                 val mark = org.example.project.scheduler.domain.ElementDefaults.heldId(intent.element, org.example.project.scheduler.domain.SearchDomain.AddedAction.ElementAssociations)
                 if (!org.example.project.scheduler.domain.ElementDefaults.isCreationKey(intent.element) || mark in s.heldValues) s else s.copy(heldValues = s.heldValues + mark)
             }
+            is SchedulerIntent.SetAssociatedIn -> elementsUnit(state, "Associations") { org.example.project.scheduler.domain.Associations.withHaving(it, intent.element, intent.keys) }
+            is SchedulerIntent.Dissociate -> elementsUnit(state, "Associations") { org.example.project.scheduler.domain.Associations.apart(it, intent.element, intent.others) }
+            is SchedulerIntent.SetElementLists ->
+                settingsUnit(state, "Lists of an element") { org.example.project.scheduler.domain.ElementLists.with(it, intent.element, intent.lists) }
             is SchedulerIntent.SetElementCategories -> {
                 val categories = org.example.project.scheduler.domain.ElementCategories
                 val now = categories.of(state, intent.element).toSet()
@@ -1043,7 +1048,7 @@ object SchedulerReducer {
                 val carried = changed.filter { it in objects || (it in parents && it !in wanted) }.fold(state) { s, category ->
                     org.example.project.scheduler.domain.ElementTree.parentIntents(s, listOf(intent.element), category, on = category in wanted).fold(s) { acc, i -> reduce(acc, i) }
                 }
-                settingsUnit(carried, "Categories") { s ->
+                elementsUnit(carried, "Categories") { s ->
                     changed.filter { it !in objects }.fold(s) { acc, c -> categories.with(acc, intent.element, c, on = c in wanted) }
                 }
             }
@@ -1056,7 +1061,7 @@ object SchedulerReducer {
                 fun carried(s: SchedulerState, keys: Collection<String>, on: Boolean) =
                     if (keys.isEmpty()) s else tree.parentIntents(s, keys.toList(), intent.category, on = on).fold(s) { acc, i -> reduce(acc, i) }
                 if (state.categories.any { tree.categoryKey(it.id) == intent.category }) carried(carried(state, added, true), taken, false)
-                else settingsUnit(carried(state, taken.filter { intent.category in categories.treeCategories(state, it) }, false), "Elements of a category") { s ->
+                else elementsUnit(carried(state, taken.filter { intent.category in categories.treeCategories(state, it) }, false), "Elements of a category") { s ->
                     (added + taken).fold(s) { acc, key -> categories.with(acc, key, intent.category, on = key in added) }
                 }
             }
@@ -1069,7 +1074,7 @@ object SchedulerReducer {
                 if (keys.isEmpty()) state else {
                     val id = org.example.project.scheduler.domain.TimerDomain.mintTimerId(state.timers.map { it.id })
                     val made = reduce(state, SchedulerIntent.SetTimers(state.timers + org.example.project.scheduler.domain.NewElementDefaults.newTimer(state.newTimerDefaults, id)))
-                    keys.fold(made) { s, key -> org.example.project.scheduler.domain.Associations.associate(s, key, org.example.project.scheduler.domain.SearchDomain.Kind.Timer.name + "/" + id, on = true) }
+                    keys.fold(made) { s, key -> org.example.project.scheduler.domain.Associations.with(s, key, org.example.project.scheduler.domain.SearchDomain.Kind.Timer.name + "/" + id, on = true) }
                 }
             }
             SchedulerIntent.AnotherDagRound ->
@@ -2145,6 +2150,17 @@ object SchedulerReducer {
         return commitDelta(state, delta, committed = after)
     }
 
+    /** A change of what elements have in their lists ([org.example.project.scheduler.domain.Associations], [org.example.project.scheduler.domain.ElementCategories]): what the md elements hold of it and the rows, one History Unit. */
+    private fun elementsUnit(state: SchedulerState, label: String, change: (SchedulerState) -> SchedulerState): SchedulerState {
+        val after = change(state)
+        if (after === state) return state
+        val parts = listOfNotNull(
+            MdElementsDelta(state.mdElements, after.mdElements).takeIf { state.mdElements != after.mdElements },
+            SettingsDelta.of(state, after, label).takeIf { !it.isEmpty() },
+        )
+        return if (parts.isEmpty()) after else commitDelta(state, parts.singleOrNull() as? SettingsDelta ?: CompositeDelta(parts, label), committed = after)
+    }
+
     /**
      * PRD §14 Reminders "checking off": flip the [checked] flag on the reminder tag [panelId] and record it
      * as a Calendar History Unit (undoable while the calendar is focused, via [commitPanels]). A no-op when
@@ -2942,16 +2958,20 @@ object SchedulerReducer {
             mdElements = tree.mdElements.map { md -> if (md.of.any { it in keys }) md.copy(of = md.of.filterNot { it in keys }) else md },
         )
         tree = SchedulerDomain.pruneDetachedTree(tree)
-        // 3. Its links and the presses set on its rows.
+        // 3. Its links, the presses set on its rows, its associations and its lists.
         val links = tree.elementLinks.filterNot { it.parent in keys || it.child in keys }
         val bindings = tree.pressBindings.filterNot { it.element in keys }
-        val after = tree.copy(elementLinks = links, pressBindings = bindings)
+        val associations = tree.associations.filterNot { it.element in keys || it.other in keys }
+        val lists = tree.elementLists.filterNot { it.element in keys }.map { l -> if (l.members.any { it in keys }) l.copy(members = l.members.filterNot { it in keys }) else l }
+        val after = tree.copy(elementLinks = links, pressBindings = bindings, associations = associations, elementLists = lists)
         val parts = listOfNotNull(
             PanelDelta(state.panels, panels, label, records = records, hidden = EntryChanges.ofList(state.hiddenPanels, hidden) { it.id })
                 .takeIf { panels != state.panels || records.tasks.isNotEmpty() || hidden != state.hiddenPanels },
             treeChangeDelta(timeless, tree, label),
             ElementLinksDelta(state.elementLinks, links).takeIf { links != state.elementLinks },
             PressBindingsDelta(state.pressBindings, bindings).takeIf { bindings != state.pressBindings },
+            SettingsDelta.of(state, state.copy(associations = associations, elementLists = lists), label)
+                .takeIf { associations != state.associations || lists != state.elementLists },
         )
         return commitDelta(state, CompositeDelta(parts, label), committed = after)
     }
@@ -7176,7 +7196,11 @@ private fun applyDuplicateTask(state: SchedulerState, taskId: TaskId): Scheduler
                 categoryIds = task.categoryIds,
             )
         ),
-    ).let { org.example.project.scheduler.domain.MdDomain.withCopyAssociated(it, taskId, copyId) }
+    ).let {
+        org.example.project.scheduler.domain.Associations.copied(
+            it, org.example.project.scheduler.domain.SearchDomain.taskKey(taskId), org.example.project.scheduler.domain.SearchDomain.taskKey(copyId),
+        )
+    }
 }
 
 /** [SchedulerIntent.DuplicateCategory]. */
@@ -8873,11 +8897,14 @@ internal data class TreeAndMdDelta(val tree: TreeMutationDelta, val md: MdElemen
 
 /**
  * The History Unit of a tree change from [before] to [after]: the tree's diff, and the md elements with it where they moved
- * ([TreeAndMdDelta]). Every tree change that can make a task with a text records through here.
+ * ([TreeAndMdDelta]), and what a copy has in its "associations" list. Every tree change that can make a task with a text
+ * records through here.
  */
 internal fun treeChangeDelta(before: SchedulerState, after: SchedulerState, label: String, drafts: EditDrafts? = null): Delta {
     val tree = TreeMutationDelta(before = before.captureTree(), after = after.captureTree(), label = label, drafts = drafts)
-    return if (before.mdElements == after.mdElements) tree else TreeAndMdDelta(tree, MdElementsDelta(before.mdElements, after.mdElements))
+    val withMd = if (before.mdElements == after.mdElements) tree else TreeAndMdDelta(tree, MdElementsDelta(before.mdElements, after.mdElements))
+    if (before.associations == after.associations) return withMd
+    return CompositeDelta(listOf(withMd, SettingsDelta.of(before, before.copy(associations = after.associations), label)), label)
 }
 
 /** User rule 2026-11-19: a change to the account's **md elements**: [ChronosDelta]'s rule, the rows whole. */

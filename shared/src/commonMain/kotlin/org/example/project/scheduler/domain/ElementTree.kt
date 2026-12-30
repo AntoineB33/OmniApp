@@ -353,6 +353,8 @@ object ElementTree {
         for (link in state.elementLinks) add(link.child, link.parent)
         for (link in state.elementCategories) add(link.child, link.parent)
         for ((task, parents) in inTree) parents.forEach { add(SearchDomain.taskKey(task), it) }
+        // (a child link names an md element there is: held)
+        for ((md, parents) in MdDomain.parentIndex(state.mdElements)) direct.getOrPut(md, ::ArrayList) += parents
         return { key ->
             val all = LinkedHashSet<String>()
             val from = arrayListOf(key)

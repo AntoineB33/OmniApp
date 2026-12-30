@@ -178,6 +178,28 @@ id, and the merge made two things one — or kept one and lost the other. A sync
 id (`task/user/12.k3x9`: four base-36 characters hashed from it, `deviceIdTag`, short because every synced row carries
 it; eight hex characters until 2026-11-03); a build without sync keeps the bare number; ids minted before keep their shape.
 
+### The conflict-resolution model
+
+`docs/scheduler/scheduler requirements.md`: *"Delays in syncing between devices can modify data retroactively. In this case, the app
+acts like it always got the info, and the project must define a conflict-resolution model."* This is that model (written in one
+place 2026-12-30); the next section is how it is carried out.
+
+1. **An account has one line, and it is what the edits of all its devices give**, made one after the other in the order of their dates on
+   the server's clock. An edit that comes late takes its place in that order and what follows is read again: the calendar shows what it
+   would have shown had the edit been known at its date, behind the now line too.
+2. **Edits that say different things all stand.** Of two elements, of two values of one element, of two members of one list.
+3. **Of two that contradict each other, the newer one wins**, whichever device syncs first. On the calendar the older one gives way only
+   where, and as long as, it contradicts the newer. Two of the same millisecond are settled by what they say, so every device picks the same.
+4. **An edit taken back is one never made.** The block it moved is where the last edit still made put it, whichever device made that one.
+5. **What happened is added up, never chosen.** The work done, the pauses and the devices' screens are the account's from every device.
+   A block put by hand on another device hides the work under it, as on one device. Of two works that cannot be together, each done on a device unaware
+   of the other's, the one the account already holds stands (an agent's reading, for the user to overrule).
+6. **What is worked out is never merged, it is worked out again** from 1 to 5: the breaks and the sleep behind the line, how blocks stand
+   together. Of two plans for the same rules, the one of the better score is every device's.
+
+Known limit: 4 is read from the joined history for the calendar alone. Anywhere else (a title, a setting), Ctrl+Z puts back what its
+own device held before the edit, even where another device had changed it meanwhile.
+
 ### Conflicts are MERGED
 
 A three-way merge over a recorded common ancestor (`account_sync.base_payload`, the `RowBase`: the rows as the

@@ -8,6 +8,22 @@ Newest first within each section.
 
 ---
 
+### Associations one way, lists with any title, six lists in the md files — 2026-12-30
+
+User: *"I updated the docs"* (`DAG.md`, `md files.md`, `window_row.md` § *Elements*, `calendar requirements.md`, `scheduler requirements.md`).
+- **An "associations" list is one way**: what A lists does not list A. "In the associations of" shows and edits the other side. What was
+  associated before stays so in both lists; a note's is the note's. Notes and timers are an element's whichever of the two lists the other.
+- **"Lists of elements"** on any element: as many as wanted, each with its title.
+- **The md files end with six lists** instead of nine. Siblings, children and parents are those of the category DAG, as in the Life context window.
+- **A child link in a note (`[>Name](name.md)`) makes it a category of the note it names**, and a category stands under its own
+  categories: the Life context window, flat until now on the user's account, opens on 9 rows and goes 8 levels deep.
+- **A task under itself is no longer worth 0**: the place that closes the loop counts for nothing, the others as ever, and it is planned.
+- **A priority relative to an ascendant** adds up every path down from it, and leaves out what the task has elsewhere.
+- Checked and already so: the width shared by equals and by four halves, "add A" then "remove A", edits that arrive late. The
+  conflict-resolution model is written in one place (`sync-and-accounts.md`), and determinism is asked nowhere any more.
+- One new synced list (`elementLists`) and one new mark on the `associations` rows: no migration, no Supabase deploy. The client apps need a
+  rebuild, **on every device at once**: an older one deletes the titled lists at its next sync and reads the associations as both ways.
+
 ### An hour placed by hand counts towards its task's share; a drag shows the best schedule — 2026-12-30
 
 User: two tasks at 50 % and 1 h each, the user dragging a 1 h block of A, *"the calendar has the absolute best schedule as the user drags the

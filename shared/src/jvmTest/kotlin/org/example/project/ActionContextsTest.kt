@@ -361,7 +361,10 @@ class ActionContextsTest {
     @Test
     fun an_element_s_windows_members_priority_and_timers_are_drawn_in_its_actions() {
         val window = SearchDomain.Config(kinds = setOf(Kind.Chrono), added = listOf(key("a")), actionsExpanded = true)
-        val asked = setOf(AddedAction.ElementCallers, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers)
+        val asked = setOf(
+            AddedAction.ElementCallers, AddedAction.ElementInCategory, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn,
+            AddedAction.ElementTitledLists, AddedAction.ElementPriority, AddedAction.ElementTimers,
+        )
         val all = actionRows(rows("a"), window)
         val found = all.filter { it.action in asked }
         assertEquals(asked, found.mapNotNull { it.action }.toSet())
@@ -373,6 +376,7 @@ class ActionContextsTest {
             val expected = when (row.action) {
                 AddedAction.ElementCallers -> org.example.project.scheduler.domain.CallerWindows.of(emptyList(), key("a")).map { it.label.replaceFirstChar { c -> c.uppercase() } }
                 AddedAction.ElementTimers -> listOf("Add a new timer")
+                AddedAction.ElementTitledLists -> listOf("Add a list")
                 AddedAction.ElementPriority -> listOf(" (by default)")
                 else -> listOf(row.action!!.label)
             }

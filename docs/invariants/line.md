@@ -96,7 +96,7 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 - **What a sweep placed and another rule takes back** does not end it: the rest is swept on, and `refusal` alone says no line
   satisfies a set (R71). An evaluation past its work throws `TimedTooSlow`: the edit is refused (R96), a plan keeps the rules' last
   answer.
-- **"Reasonable time" is a count of steps, never a clock** (*"The project defines what "reasonable" is, to keep determinism"*):
+- **"Reasonable time" is a count of steps, never a clock** (*"The project defines what "reasonable" is"*):
   `RulesWork`, `SchedulerDomain.EDIT_RULES_WORK` for an edit, ten times that for a merge of two devices, `SolverLimits` for the older
   solver. A slow or busy device refuses what the others do. An answer kept from before is charged what it cost. Only a search for a
   better plan may stop on a clock. A new loop of the evaluator counts its steps (`work.spend`).

@@ -98,7 +98,7 @@ object TaskLanes {
 
     const val MAIN: String = ""
 
-    private fun taskOf(key: String): TaskId? = key.substringAfter('/', "").takeIf { it.isNotEmpty() && key == SearchDomain.taskKey(TaskId(it)) }?.let(::TaskId)
+    internal fun taskOf(key: String): TaskId? = key.substringAfter('/', "").takeIf { it.isNotEmpty() && key == SearchDomain.taskKey(TaskId(it)) }?.let(::TaskId)
 
     private class Asked(val categories: Any, val subLists: Any, val value: Boolean)
 
@@ -145,17 +145,19 @@ object TaskLanes {
         internal var nominal: SchedulerDomain.PriorityReader? = null
 
         init {
+            // (what closes a loop is under nothing by it: [TaskLoops])
+            val closing = TaskLoops.of(state)
             for (cell in state.cells.values.sortedBy { it.id.value }) {
                 val task = cell.taskId ?: continue
-                if (!SchedulerDomain.isPopulatedCell(state, cell.id) || SchedulerDomain.isRootTask(task)) continue
+                if (!SchedulerDomain.isPopulatedCell(state, cell.id) || SchedulerDomain.isRootTask(task) || cell.id in closing.cells) continue
                 val parent = SchedulerDomain.parentTaskIdOfList(state, cell.parentListId) ?: continue
                 if (isTimelessRow(state, cell)) { timeless += task; continue }
                 inTree.getOrPut(task) { LinkedHashSet() } += parent
                 kids.getOrPut(parent) { LinkedHashSet() } += task
             }
             for (link in state.elementCategories.sortedBy { it.id }) {
-                val parent = taskOf(link.parent)?.takeIf { it in state.tasks } ?: continue
-                val child = taskOf(link.child)?.takeIf { state.tasks[it]?.title?.isNotBlank() == true && it != parent } ?: continue
+                if (link.id in closing.links) continue
+                val (parent, child) = TaskLoops.tasksOf(state, link) ?: continue
                 categories.getOrPut(child) { LinkedHashSet() } += parent
                 kids.getOrPut(parent) { LinkedHashSet() } += child
             }
@@ -349,6 +351,32 @@ object TaskLanes {
         out += under.pins[task].orEmpty().map { it.relativeTo }
         out += under.inTree.filterValues { WellKnownIds.ROOT_TASK in it }.keys.sortedBy { it.value }
         return out.filter { it in state.tasks && it != task }
+    }
+
+    /**
+     * `docs/general/DAG.md`: the priority of [task] relative to [to] as things stand: *"the multiplication of the priorities of all the
+     * descendants of A up to T, relative to the direct ascendant. If there are several paths, it is summed"*. So of a task that is
+     * under [to] and elsewhere too, the part it has under [to]. [priorities]: [SchedulerDomain.absoluteTaskPriorities].
+     */
+    fun relativePriority(state: SchedulerState, priorities: Map<TaskId, Double>, task: TaskId, to: TaskId): Double {
+        val under = underOf(state) ?: Under(state)
+        val places = TaskLoops.placesOf(state)
+        fun whole(t: TaskId): Double = if (t == WellKnownIds.ROOT_TASK) 1.0 else priorities[t] ?: 0.0
+        val inside = HashMap<TaskId, Double>()
+        // How much of a task's time is in [to]'s: one of several categories is in each of them all along.
+        fun insideOf(t: TaskId): Double {
+            if (t == to) return 1.0
+            if (t == WellKnownIds.ROOT_TASK) return 0.0
+            inside[t]?.let { return it }
+            val part = if (under.byCategories(t)) under.homesOf(t).maxOfOrNull(::insideOf) ?: 0.0 else {
+                val from = places[t].orEmpty().mapNotNull { cell -> SchedulerDomain.parentTaskId(state, cell)?.let { it to whole(it) * RelativePriorityDomain.cellShare(state, cell) } }
+                val all = from.sumOf { it.second }
+                if (all <= 0.0) 0.0 else from.sumOf { (parent, time) -> if (time > 0.0) time * insideOf(parent) else 0.0 } / all
+            }
+            inside[t] = part
+            return part
+        }
+        return whole(to).let { if (it <= 0.0) 0.0 else whole(task) * insideOf(task) / it }
     }
 
     /** The tasks each task is a category of, itself ([SchedulerState.elementCategories]). */

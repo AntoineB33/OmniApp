@@ -686,7 +686,8 @@ object SchedulerStateCodec {
             pressBindings = pressBindings.map { it.toPersisted() },
             deviceWindows = deviceWindows.map { it.toPersisted() },
             displayModes = displayModes.map { PersistedDisplayMode(it.element, it.mode.name) },
-            associations = associations.map { PersistedAssociation(it.a, it.b) },
+            associations = associations.map { PersistedAssociation(it.element, it.other, oneWay = true, it.rank) },
+            elementLists = elementLists.map { PersistedElementList(it.id, it.element, it.title, it.members) },
             elementCategories = elementCategories.map { it.toPersisted() },
             // (those the siblings of the task tree make of themselves are read off it: [SiblingsAsSubLists])
             categorySubLists = org.example.project.scheduler.domain.SiblingsAsSubLists.stored(this).map { PersistedSubListMember(it.element, it.list) },
@@ -1491,9 +1492,16 @@ object SchedulerStateCodec {
                     )
                 },
             ),
-            // New 2026-12-16: a payload written before has none; a pair with itself or twice is healed away.
+            // New 2026-12-16: a payload written before has none. A row written before 2026-12-30 said both ways.
             associations = org.example.project.scheduler.domain.Associations.healed(
-                associations.map { org.example.project.scheduler.domain.ElementAssociation(it.a, it.b) },
+                associations.flatMap {
+                    if (it.oneWay) listOf(org.example.project.scheduler.domain.ElementAssociation(it.a, it.b, it.rank))
+                    else org.example.project.scheduler.domain.Associations.eachOther(it.a, it.b)
+                },
+            ),
+            // New 2026-12-30: a payload written before has none.
+            elementLists = org.example.project.scheduler.domain.ElementLists.healed(
+                elementLists.map { org.example.project.scheduler.domain.ElementList(it.id, it.element, it.title, it.members) },
             ),
             // New 2026-12-28: a payload written before has neither.
             elementCategories = org.example.project.scheduler.domain.ElementCategories.healedCategories(elementCategories.map { it.toElementLink() }),
@@ -2059,6 +2067,8 @@ private data class PersistedState(
     val displayModes: List<PersistedDisplayMode> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
     val associations: List<PersistedAssociation> = emptyList(),
+    /** New 2026-12-30: absent from every older payload, which has none. */
+    val elementLists: List<PersistedElementList> = emptyList(),
     val elementCategories: List<PersistedElementLink> = emptyList(),
     val categorySubLists: List<PersistedSubListMember> = emptyList(),
     val categoryPriorities: List<PersistedCategoryPriority> = emptyList(),
@@ -2672,9 +2682,17 @@ private fun PersistedQuota.toQuotaEntry(): QuotaEntry =
 @Serializable
 private data class PersistedCategoryTime(val id: String = "", val atMillis: Long = 0L)
 
-/** User 2026-12-16: two elements associated ([org.example.project.scheduler.domain.ElementAssociation]). */
+/**
+ * User 2026-12-16: [b] in the "associations" list of [a] ([org.example.project.scheduler.domain.ElementAssociation]). [oneWay] is
+ * absent from a row written before 2026-12-30, which said two elements associated with each other
+ * ([org.example.project.scheduler.domain.Associations.eachOther]), as is [rank], its place in the list.
+ */
 @Serializable
-private data class PersistedAssociation(val a: String = "", val b: String = "")
+private data class PersistedAssociation(val a: String = "", val b: String = "", val oneWay: Boolean = false, val rank: Double = 0.0)
+
+/** `docs/general/window_row.md` § *Elements*: a titled list of elements ([org.example.project.scheduler.domain.ElementList]). */
+@Serializable
+private data class PersistedElementList(val id: String = "", val element: String = "", val title: String = "", val members: List<String> = emptyList())
 
 /** `docs/general/DAG.md`: the sub-list an element is in ([org.example.project.scheduler.domain.CategorySubListMember]). */
 @Serializable
@@ -3949,6 +3967,17 @@ internal object SettingEntries {
 
     private fun pair(prefix: String, a: String, b: String): String = "$prefix|$a|$b"
 
+    /** The elements (by key) the entry [key] is about, from what it held ([values], before and after): none for a setting of the account. */
+    fun elementsOf(key: String, values: List<String>): List<String> =
+        when (key.substringBefore('|')) {
+            // (whose list it is; what is put in it is not changed by it)
+            "association" -> values.map { it.substringBefore('\n') }
+            "elementCategory" -> values.mapNotNull { it.split('\n').getOrNull(1) }
+            "elementList" -> values.mapNotNull { runCatching { json.decodeFromString(PersistedElementList.serializer(), it).element }.getOrNull() }
+            "elementPriority", "subList" -> listOf(key.substringAfter('|'))
+            else -> emptyList()
+        }.distinct()
+
     fun of(s: SchedulerState): Map<String, String> =
         buildMap {
             put("automaticSchedule", s.automaticSchedule.toString())
@@ -3997,6 +4026,9 @@ internal object SettingEntries {
             }
             for (link in s.taskLinks) put("link|" + link.taskId.value, link.linkedTo.value)
             for (c in s.elementCategories) put("elementCategory|" + c.id, c.parent + "\n" + c.child + "\n" + c.rank)
+            for (a in s.associations) put("association|" + a.id, a.element + "\n" + a.other + "\n" + a.rank)
+            for (l in s.elementLists) put("elementList|" + l.id, json.encodeToString(PersistedElementList.serializer(), PersistedElementList(l.id, l.element, l.title, l.members)))
+            for (id in s.heldValues) put("held|$id", "true")
             for (m in s.categorySubLists) put("subList|" + m.element, m.list)
             for (p in s.elementPriorities) put("elementPriority|" + p.element, p.share.toString())
             for (p in s.categoryPriorities) put(pair("categoryPriority", p.task.value, p.relativeTo.value), p.share.toString())
@@ -4039,6 +4071,26 @@ internal object SettingEntries {
                 val row = value?.split('\n')?.takeIf { it.size == 3 }
                 s.copy(elementCategories = if (row == null) others else others + org.example.project.scheduler.domain.ElementLink(id, row[0], row[1], row[2].toDoubleOrNull() ?: 0.0))
             }
+            "association" -> {
+                val id = key.substringAfter('|')
+                val row = value?.split('\n')?.takeIf { it.size == 3 }?.let { org.example.project.scheduler.domain.ElementAssociation(it[0], it[1], it[2].toDoubleOrNull() ?: 0.0) }
+                val others = s.associations.filterNot { it.id == id }
+                s.copy(associations = if (row == null) others else others + row)
+            }
+            "elementList" -> {
+                val id = key.substringAfter('|')
+                val at = s.elementLists.indexOfFirst { it.id == id }
+                val row = value?.let { runCatching { json.decodeFromString(PersistedElementList.serializer(), it) }.getOrNull() }
+                    ?.let { org.example.project.scheduler.domain.ElementList(it.id, it.element, it.title, it.members) }
+                s.copy(
+                    elementLists = when {
+                        row == null -> s.elementLists.filterNot { it.id == id }
+                        at < 0 -> s.elementLists + row
+                        else -> s.elementLists.toMutableList().also { it[at] = row }
+                    },
+                )
+            }
+            "held" -> key.substringAfter('|').let { id -> s.copy(heldValues = if (value == null) s.heldValues - id else (s.heldValues + id).distinct()) }
             "subList" -> {
                 val element = key.substringAfter('|')
                 val others = s.categorySubLists.filterNot { it.element == element }

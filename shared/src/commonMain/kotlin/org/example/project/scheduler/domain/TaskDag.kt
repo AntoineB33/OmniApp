@@ -14,7 +14,8 @@ import org.example.project.scheduler.state.planQ
  *   something to its unpinned tasks. A task of several categories has them all above it.
  * - **The fewest nodes first**, a node being a row of the tree wholly expanded; **then the highest priorities**, the lowest of
  *   them first; then the first by id, so that the same account has the same DAG on every device and an edit elsewhere moves nothing.
- * - **"While keeping a lightweight app"**: a number of steps is counted, not timed ([CategoryDag.workFor]). Past it the best found
+ * - **"To keep a lightweight app, it doesn't need to completely reach those optimization goals"**: a number of steps is counted,
+ *   not timed ([CategoryDag.workFor]). Past it the best found
  *   is kept; [exhausted] says so, and [ROUND] is how the user asks for one more round.
  *
  * It says what time a group is given ([Placement.hosts]), not when its tasks may be on the line: that is the categories' and the

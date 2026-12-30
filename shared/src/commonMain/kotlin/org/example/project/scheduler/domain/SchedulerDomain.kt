@@ -946,68 +946,6 @@ object SchedulerDomain {
         return state.tasks[taskId]?.title?.isNotBlank() == true
     }
 
-    private class CycleMemo(val cells: Any, val lists: Any, val tasks: Any, val value: Set<TaskId>)
-
-    private var cycleMemo: CycleMemo? = null
-
-    /**
-     * docs/general/DAG.md (user 2026-12-20): the tasks that are **one of their own ascendants** — on a cycle
-     * of the tree (allowed since docs/general/window_row.md: any element a child of any element), a task under itself
-     * included. The strongly connected parts of the parent graph, read once per tree.
-     */
-    fun tasksAmongTheirAscendants(state: SchedulerState): Set<TaskId> {
-        cycleMemo?.let { m -> if (m.cells === state.cells && m.lists === state.lists && m.tasks === state.tasks) return m.value }
-        val children = HashMap<TaskId, MutableSet<TaskId>>()
-        val out = HashSet<TaskId>()
-        for (cell in state.cells.values) {
-            val t = cell.taskId ?: continue
-            if (!isPopulatedCell(state, cell.id)) continue
-            val p = parentTaskIdOfList(state, cell.parentListId) ?: continue
-            if (p == t) out += t else children.getOrPut(p) { LinkedHashSet() } += t
-        }
-        // Tarjan, iterative: every part of more than one task is a cycle.
-        val index = HashMap<TaskId, Int>()
-        val low = HashMap<TaskId, Int>()
-        val onStack = HashSet<TaskId>()
-        val stack = ArrayDeque<TaskId>()
-        var next = 0
-        for (start in children.keys.toList()) {
-            if (start in index) continue
-            val work = ArrayDeque<Pair<TaskId, Iterator<TaskId>>>()
-            index[start] = next; low[start] = next; next++
-            stack.addLast(start); onStack += start
-            work.addLast(start to children[start].orEmpty().iterator())
-            while (work.isNotEmpty()) {
-                val (v, it) = work.last()
-                if (it.hasNext()) {
-                    val w = it.next()
-                    if (w !in index) {
-                        index[w] = next; low[w] = next; next++
-                        stack.addLast(w); onStack += w
-                        work.addLast(w to children[w].orEmpty().iterator())
-                    } else if (w in onStack) {
-                        low[v] = minOf(low[v]!!, index[w]!!)
-                    }
-                } else {
-                    work.removeLast()
-                    work.lastOrNull()?.let { (u, _) -> low[u] = minOf(low[u]!!, low[v]!!) }
-                    if (low[v] == index[v]) {
-                        val part = ArrayList<TaskId>()
-                        while (true) {
-                            val w = stack.removeLast()
-                            onStack -= w
-                            part += w
-                            if (w == v) break
-                        }
-                        if (part.size > 1) out += part
-                    }
-                }
-            }
-        }
-        cycleMemo = CycleMemo(state.cells, state.lists, state.tasks, out)
-        return out
-    }
-
     /** [withEvolutions] false: the weights' answer alone, what a presence formula's `priority` reads ([PresenceEvolutions]). */
     fun absoluteTaskPriorities(state: SchedulerState, atMillis: Long? = null, withEvolutions: Boolean = true): Map<TaskId, Double> {
         // User rule 2026-11-16: a weight given as a formula of the instant is read at [atMillis] (null: now).
@@ -1036,11 +974,13 @@ object SchedulerDomain {
     private fun priorityReader(state: SchedulerState, under: TaskLanes.Under?, formulaWeight: (org.example.project.scheduler.model.Cell) -> Double): PriorityReader {
         fun weightOf(cell: org.example.project.scheduler.model.Cell, c: Int): Double =
             if (c == 0 && cell.weightFormula.isNotBlank()) formulaWeight(cell) else cell.priorityWeights.getOrElse(c) { defaultWeightAt(c) }
+        val closing = TaskLoops.of(state).cells
         val cellsByTask = HashMap<TaskId, MutableList<CellId>>()
         for (cell in state.cells.values) {
             val taskId = cell.taskId ?: continue
             if (!isPopulatedCell(state, cell.id)) continue
-            cellsByTask.getOrPut(taskId) { mutableListOf() }.add(cell.id)
+            val places = cellsByTask.getOrPut(taskId) { mutableListOf() }
+            if (cell.id !in closing) places.add(cell.id)
         }
 
         // Per-list cache of (column absolute weights, per-column populated sums).
@@ -1052,7 +992,7 @@ object SchedulerDomain {
                 val list = state.lists[listId]
                 val absW = columnAbsoluteWeights(list?.weightColumns ?: listOf(1.0))
                 val populated =
-                    list?.cellIds?.filter { isPopulatedCell(state, it) && (under == null || groupOf(state.cells.getValue(it)) == group) }.orEmpty()
+                    list?.cellIds?.filter { it !in closing && isPopulatedCell(state, it) && (under == null || groupOf(state.cells.getValue(it)) == group) }.orEmpty()
                 val colSums =
                     absW.indices.map { c ->
                         populated.sumOf { weightOf(state.cells[it]!!, c) }
@@ -1078,19 +1018,14 @@ object SchedulerDomain {
             return absW.indices.sumOf { c -> if (colSums[c] > 0.0) absW[c] else 0.0 }
         }
 
-        // `docs/general/DAG.md` (user 2026-12-20): *"If T is also one of its ascendants, its priority, if
-        // unpinned, is 0"* — and so is every share taken through it.
-        val none = tasksAmongTheirAscendants(state).filter { t -> state.relativePriorityPins.none { (key, cells) -> key.taskId == t && cells.isNotEmpty() } }
-
         return PriorityReader(cellsByTask.keys) { hosts ->
         val memo = HashMap<TaskId, Double>()
         val visiting = HashSet<TaskId>()
-        for (t in none) memo[t] = 0.0
 
         fun absolute(taskId: TaskId): Double {
             if (taskId == WellKnownIds.ROOT_TASK) return 1.0
             memo[taskId]?.let { return it }
-            if (!visiting.add(taskId)) return 0.0 // cycle guard (constraints forbid real cycles)
+            if (!visiting.add(taskId)) return 0.0 // (no loop is left: [TaskLoops])
             var sum = 0.0
             // `docs/general/DAG.md`: a task under no other gets its time from the tasks that are its categories.
             val byCategories = under?.byCategories(taskId) == true
@@ -1375,10 +1310,11 @@ object SchedulerDomain {
     /** [isLeafTask] by the task tree alone, the tasks it is a category of ([TaskLanes]) left aside. */
     internal fun isLeafInTree(state: SchedulerState, taskId: TaskId): Boolean {
         val task = state.tasks[taskId] ?: return true
-        if (task.childTaskIds.isNotEmpty()) return false
-        val childListId = task.childListId ?: return true
-        val list = state.lists[childListId] ?: return true
-        return list.cellIds.none { state.cells[it]?.taskId != null }
+        val cells = task.childListId?.let { state.lists[it] }?.cellIds.orEmpty()
+        // (a place that closes a loop is no sub-task: [TaskLoops])
+        val closing = TaskLoops.of(state).cells
+        if (closing.isNotEmpty() && cells.any { it in closing }) return cells.none { it !in closing && state.cells[it]?.taskId != null }
+        return task.childTaskIds.isEmpty() && cells.none { state.cells[it]?.taskId != null }
     }
 
     /**
@@ -7304,8 +7240,8 @@ object SchedulerDomain {
 
     /**
      * R96: *"If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that
-     * something is wrong with the rules."* *"The project defines what "reasonable" is, to keep determinism"*: for an edit, this many
-     * steps of the rules' evaluation ([org.example.project.scheduler.ruleline.RulesWork]), the same on every device.
+     * something is wrong with the rules."* *"The project defines what "reasonable" is"*: for an edit, this many steps of the rules'
+     * evaluation ([org.example.project.scheduler.ruleline.RulesWork]), and no clock, so that no device refuses what another takes.
      * Measured on 2026-12-27: 200 to 1,900 steps a millisecond on the desktop, so a fifth of a second for most rules and one at
      * the worst; no edit of the random accounts under rules asked for 11,000.
      */
@@ -8456,11 +8392,12 @@ object SchedulerDomain {
     }
 
     /** Blended priority weight of [cellId] across its sub-list's weight columns (PRD §5). */
-    fun cellPriorityWeight(state: SchedulerState, cellId: CellId): Double {
+    fun cellPriorityWeight(state: SchedulerState, cellId: CellId, closing: Set<CellId> = TaskLoops.of(state).cells): Double {
         val cell = state.cells[cellId] ?: return 0.0
+        if (cellId in closing) return 0.0
         val list = state.lists[cell.parentListId] ?: return 0.0
         val absW = columnAbsoluteWeights(list.weightColumns)
-        val populated = TaskLanes.sameGroup(state, cellId, list.cellIds.filter { isPopulatedCell(state, it) })
+        val populated = TaskLanes.sameGroup(state, cellId, list.cellIds.filter { it !in closing && isPopulatedCell(state, it) })
         var w = 0.0
         for (c in absW.indices) {
             val colSum = populated.sumOf { state.cells[it]!!.priorityWeights.getOrElse(c) { defaultWeightAt(c) } }

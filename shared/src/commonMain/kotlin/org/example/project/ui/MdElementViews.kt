@@ -64,11 +64,11 @@ internal fun MdElementsEditor(
     run: (SearchDomain.AddedCommand) -> Unit,
 ) {
     val keys = remember(added) { added.map(SearchDomain::keyOf) }
-    val shown = remember(state.mdElements, keys) { MdDomain.associatedWithAny(state, keys) }
+    val shown = remember(state.mdElements, state.associations, keys) { MdDomain.associatedWithAny(state, keys) }
     // User 2026-12-16 (*"By default, a task element is associated with an md file"*): elements with no notes of their own
     // show their kind's default notes ([org.example.project.scheduler.domain.ElementDefaults.notesOf]) — a task, an md file of its
     // own, empty — made theirs the first time one is written; its ✕ leaves them none.
-    val followed = remember(state.mdElements, state.heldValues, keys) {
+    val followed = remember(state.mdElements, state.associations, state.heldValues, keys) {
         if (shown.isNotEmpty()) emptyList()
         else keys.map { org.example.project.scheduler.domain.ElementDefaults.notesOf(state, it) }.distinct().singleOrNull()
             ?.takeIf { it.followed }?.mds.orEmpty()
@@ -119,37 +119,6 @@ internal fun MdTextEditor(
     }
 }
 
-/**
- * User rule 2026-11-19: what each added md element is associated with ([SearchDomain.AddedAction.MdAssociated]), by the
- * title of its row, each with the ✕ that dissociates them. [onOpen] opens the element, as a click on a result row does.
- */
-@Composable
-internal fun MdAssociatedEditor(
-    state: SchedulerState,
-    added: List<SearchDomain.Result>,
-    run: (SearchDomain.AddedCommand) -> Unit,
-) {
-    val ids = added.filter { it.kind == SearchDomain.Kind.Md }.mapNotNull { (it as? SearchDomain.ItemResult)?.id }.toSet()
-    val shown = state.mdElements.filter { it.id in ids }
-    val keys = shown.flatMap { it.of }.distinct()
-    val rows = remember(keys, state.tasks, state.mdElements, state.alarms, state.timers, state.chronos, state.quotas, state.chores, state.workplaceSetups) {
-        SearchDomain.resolve(state, keys).associateBy(SearchDomain::keyOf)
-    }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (keys.isEmpty()) NoteText("Associated with nothing.")
-        for (key in keys) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val row = rows[key]
-                Text(
-                    (row?.kind?.label ?: key.substringBefore('/')) + ": " + (row?.name ?: key.substringAfter('/')),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                CrossButton { shown.filter { key in it.of }.forEach { run(SearchDomain.AddedCommand.MdDissociate(it.id, listOf(key))) } }
-            }
-        }
-    }
-}
 
 /**
  * User rule 2026-11-21: *"In the actions of an md document, there must be one to open Claude Code to directly ask it
@@ -556,9 +525,9 @@ internal fun DisplayModeChips(
 }
 
 /**
- * User 2026-12-16 (*"The user can associate any element with any other element"*): the "Associated with" action's control —
- * the elements selector (any type), holding what every added element is associated with where they all share it; what is
- * chosen there becomes theirs ([org.example.project.scheduler.domain.Associations]).
+ * `docs/general/window_row.md` § *Elements*: the added elements' "associations" list — the elements selector (any type),
+ * holding what every one of them has in it where they all share it; what is chosen there becomes theirs
+ * ([org.example.project.scheduler.domain.Associations]).
  */
 @androidx.compose.runtime.Composable
 internal fun AssociationsField(
@@ -569,15 +538,59 @@ internal fun AssociationsField(
 ) {
     val keys = added.map(SearchDomain::keyOf)
     // A "New …" row's as it follows its default ([org.example.project.scheduler.domain.ElementDefaults.associationsOf]).
-    val shared = keys.map { k ->
-        if (org.example.project.scheduler.domain.ElementDefaults.isCreationKey(k)) org.example.project.scheduler.domain.ElementDefaults.associationsOf(state, k)
-        else org.example.project.scheduler.domain.Associations.of(state, k)
-    }.distinct().singleOrNull()
+    val shared = keys.map { org.example.project.scheduler.domain.ElementDefaults.associationsOf(state, it) }.distinct().singleOrNull()
     ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
         for (key in keys) {
             run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetAssociated(key, chosen - key)))
         }
     }, "$rowId/associated")
+}
+
+/** `docs/general/window_row.md` § *Elements*: *"a list shows which have this element in associations"* — of any element, and edited there. */
+@androidx.compose.runtime.Composable
+internal fun AssociatedInField(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val keys = added.map(SearchDomain::keyOf)
+    val shared = keys.map { org.example.project.scheduler.domain.Associations.having(state, it) }.distinct().singleOrNull()
+    ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
+        for (key in keys) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetAssociatedIn(key, chosen - key)))
+    }, "$rowId/associated-in")
+}
+
+/**
+ * `docs/general/window_row.md` § *Elements*: *"any element can get … any lists of elements with any title"* — the lists of
+ * each added element ([org.example.project.scheduler.domain.ElementLists]), each its title and the elements selector (any
+ * type), its ✕ deleting it, and the button making one more.
+ */
+@androidx.compose.runtime.Composable
+internal fun ElementListsEditor(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val lists = org.example.project.scheduler.domain.ElementLists
+    val elements = added.filterNot { org.example.project.scheduler.domain.ElementDefaults.isCreationKey(SearchDomain.keyOf(it)) }.distinctBy(SearchDomain::keyOf)
+    fun set(key: String, next: List<org.example.project.scheduler.domain.ElementList>) =
+        run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetElementLists(key, next)))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (element in elements) {
+            val key = SearchDomain.keyOf(element)
+            val own = lists.of(state, key)
+            if (elements.size > 1 && own.isNotEmpty()) NoteText(element.name)
+            for (list in own) androidx.compose.runtime.key(list.id) {
+                fun write(next: org.example.project.scheduler.domain.ElementList) = set(key, own.map { if (it.id == list.id) next else it })
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.weight(1f)) { CommitTextField(list.title, "title of the list", enabled = true) { write(list.copy(title = it.trim())) } }
+                        CrossButton { set(key, own - list) }
+                    }
+                    ElementSelectorField(state, null, list.members, { write(list.copy(members = it)) }, "$rowId/list/${list.id}")
+                }
+            }
+        }
+        FrameButton("Add a list", enabled = elements.isNotEmpty()) {
+            val now = org.example.project.time.SystemAppClock.nowMillis()
+            for (element in elements) {
+                val key = SearchDomain.keyOf(element)
+                set(key, lists.of(state, key) + org.example.project.scheduler.domain.ElementList(lists.idOf(key, now, state.elementLists.map { it.id }), key))
+            }
+        }
+    }
 }
 
 /** `docs/general/window_row.md` § *Elements*: the added elements' list of categories, any elements ([org.example.project.scheduler.domain.ElementCategories]). */
@@ -600,12 +613,14 @@ internal fun CategoryPriorityRows(state: SchedulerState, added: List<SearchDomai
     }
     if (rows.isEmpty()) return
     val priorities = domain.absoluteTaskPriorities(state)
+    val shares = androidx.compose.runtime.remember(
+        rows, priorities, state.tasks, state.cells, state.lists, state.elementCategories, state.categoryPriorities, state.categorySubLists,
+    ) { rows.associateWith { (task, to) -> lanes.relativePriority(state, priorities, task, to) } }
     androidx.compose.foundation.layout.Column {
         for ((task, to) in rows) androidx.compose.runtime.key(task, to) {
             val stated = state.categoryPriorities.firstOrNull { it.task == task && it.relativeTo == to }
-            val whole = priorities[to] ?: 0.0
             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                org.example.project.scheduler.ui.PercentInputField(stated?.share ?: if (whole > 0.0) (priorities[task] ?: 0.0) / whole else 0.0) {
+                org.example.project.scheduler.ui.PercentInputField(stated?.share ?: shares.getValue(task to to)) {
                     run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetRelativePriority(task, to, it)))
                 }
                 androidx.compose.material3.Text(" " + domain.taskTitleLabel(state, task) + ", relative to " + domain.taskTitleLabel(state, to) + if (stated == null) " (by default)" else " ")
@@ -650,7 +665,7 @@ internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result
 internal fun CategoryMembersField(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
     val categories = org.example.project.scheduler.domain.ElementCategories
     val keys = added.map(SearchDomain::keyOf)
-    val shared = androidx.compose.runtime.remember(keys, state.tasks, state.cells, state.lists, state.panels, state.categories, state.elementLinks, state.elementCategories) {
+    val shared = androidx.compose.runtime.remember(keys, state.tasks, state.cells, state.lists, state.panels, state.categories, state.elementLinks, state.elementCategories, state.mdElements) {
         keys.map { categories.membersOf(state, it).toSet() }.distinct().singleOrNull()
     }
     ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
@@ -681,10 +696,7 @@ internal fun ElementTimersEditor(state: SchedulerState, added: List<SearchDomain
     val byId = state.timers.associateBy { SearchDomain.Kind.Timer.name + "/" + it.id }
     val sets = keys.map { SearchDomain.timersOf(state, it).filterTo(LinkedHashSet()) { t -> t in byId } }
     val shared = sets.distinct().singleOrNull()
-    fun write(key: String, timers: Collection<String>) {
-        val other = org.example.project.scheduler.domain.Associations.of(state, key) - SearchDomain.timersOf(state, key).toSet()
-        run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetAssociated(key, (other + timers - key).toList())))
-    }
+    fun write(key: String, timers: Collection<String>) = run(SearchDomain.AddedCommand.OnState { SearchDomain.timersIntents(it, key, timers) })
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (timer in sets.flatten().distinct()) androidx.compose.runtime.key(timer) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -44,8 +44,8 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   first run that §7 or §13 decided.
 - **Nothing requires two devices to reach the same rules** (user rule, 2026-09-17). The step-bounded passes
   (rollout, seeds, improver) always run; what a fill is given WALL TIME for is reaching the best score (§ *The best
-  score* below). Where two devices' plans differ, the score decides (§ *One device plans*). The document's "deterministic" is there to
-  have the project define its vague words, and two connected devices do not run the scheduler on the same input (user, 2026-12-27). Do not reintroduce
+  score* below). Where two devices' plans differ, the score decides (§ *One device plans*). The user took "deterministic" out of
+  their document on 2026-12-30. Do not reintroduce
   "every device must land on the same answer" as a reason to refuse a solver or a wall-time budget.
 - **BOTH switch chords lay an ENTRY at the now-line and re-plan around it** (`SchedulerReducer.placeSwitchEntry`). It
   is an ordinary user-authored panel — `auto = false`, existence pin, built through the same two helpers the calendar's

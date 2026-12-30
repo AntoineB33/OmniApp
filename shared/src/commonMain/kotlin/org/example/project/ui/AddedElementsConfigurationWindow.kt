@@ -1900,15 +1900,17 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.ElementMd -> MdElementsEditor(state, added, run)
         SearchDomain.AddedAction.ElementDisplayMode -> DisplayModeChips(state, added, run)
         SearchDomain.AddedAction.ElementAssociations -> AssociationsField(state, added, run, rowId)
+        SearchDomain.AddedAction.ElementAssociatedIn -> AssociatedInField(state, added, run, rowId)
+        SearchDomain.AddedAction.ElementTitledLists -> ElementListsEditor(state, added, run, rowId)
         SearchDomain.AddedAction.ElementAllCategories -> CategoriesField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementSubList -> SubListField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementInCategory -> CategoryMembersField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementPriority -> ElementPriorityEditor(state, added, run)
         SearchDomain.AddedAction.ElementTimers -> ElementTimersEditor(state, added, handlers, run, rowId)
         SearchDomain.AddedAction.MdText -> MdTextEditor(state, added, run)
-        SearchDomain.AddedAction.MdAssociated -> MdAssociatedEditor(state, added, run)
         SearchDomain.AddedAction.MdAskClaude -> MdAskClaudeButton(state, added)
         // Retired ([SearchDomain.RETIRED_ACTIONS]): what an item of the lateral menu made from one before still draws.
+        SearchDomain.AddedAction.MdAssociated -> AssociationsField(state, added.filter { it.kind == SearchDomain.Kind.Md }, run, rowId)
         SearchDomain.AddedAction.ElementAddParent -> ElementParentEditor(state, added, config, run)
         SearchDomain.AddedAction.ElementRemoveParent -> {
             val children = added.map(SearchDomain::keyOf)
@@ -3985,7 +3987,7 @@ private fun elementCallerRows(
     fun write(next: List<org.example.project.scheduler.domain.PressBinding>) { if (next != bindings) onIntent(SchedulerIntent.SetPressBindings(next)) }
     val first = keys.firstOrNull() ?: return emptyList()
     return callers.map { press ->
-        val opened = remember(press, keys, state.elementCategories, state.elementLinks) { keys.associateWith { openedCallerConfig(state, it, press) } }
+        val opened = remember(press, keys, state.elementCategories, state.elementLinks, state.mdElements) { keys.associateWith { openedCallerConfig(state, it, press) } }
         val shown = windows.configOf(state.pressBindings, first, press, opened.getValue(first))
         val openedParts = openedCallerParts(press)
         val parts = openedParts.withFlags(windows.bindingOf(state.pressBindings, first, press)?.parts ?: openedParts.flagsText)

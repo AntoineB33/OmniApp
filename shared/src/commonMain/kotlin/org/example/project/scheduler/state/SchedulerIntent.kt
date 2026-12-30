@@ -973,7 +973,7 @@ sealed interface SchedulerIntent {
     /** § *Elements* too: the priority of [elements], no tasks, stated as [share]; null, back to the default ([org.example.project.scheduler.domain.ElementPriorities]). */
     data class SetElementPriority(val elements: List<String>, val share: Double?) : SchedulerIntent
 
-    /** § *Elements* too: a new timer associated with [elements]. */
+    /** § *Elements* too: a new timer, in the "associations" list of each of [elements]. */
     data class AddTimerTo(val elements: List<String>) : SchedulerIntent
 
     /** `docs/general/DAG.md`: *"The user can also launch a new calculation round"* of the minimum-node DAG ([org.example.project.scheduler.domain.TaskDag.oneMoreRound]). */
@@ -982,8 +982,17 @@ sealed interface SchedulerIntent {
     /** `docs/general/DAG.md`: the category sub-list [anchors] are in (a new one, in none) is [members]; refused where one is in another. */
     data class SetCategorySubList(val anchors: List<String>, val members: List<String>) : SchedulerIntent
 
-    /** User 2026-12-16: [element] associated with exactly [keys] ([org.example.project.scheduler.domain.Associations.withAssociated]). */
+    /** `docs/general/window_row.md` § *Elements*: the "associations" list of [element] is exactly [keys], any elements ([org.example.project.scheduler.domain.Associations.withList]). */
     data class SetAssociated(val element: String, val keys: List<String>) : SchedulerIntent
+
+    /** § *Elements* too: the elements that have [element] in their "associations" list are exactly [keys] ([org.example.project.scheduler.domain.Associations.withHaving]). */
+    data class SetAssociatedIn(val element: String, val keys: List<String>) : SchedulerIntent
+
+    /** Neither [element] in the "associations" list of any of [others], nor one of them in its own ([org.example.project.scheduler.domain.Associations.apart]). */
+    data class Dissociate(val element: String, val others: List<String>) : SchedulerIntent
+
+    /** § *Elements* too: the titled lists of elements of [element] are exactly [lists] ([org.example.project.scheduler.domain.ElementLists]). */
+    data class SetElementLists(val element: String, val lists: List<org.example.project.scheduler.domain.ElementList>) : SchedulerIntent
 
     /** User 2026-12-16: level [level] (≥ 2) of [kind]'s default configuration set to [row], or following its default where null. */
     data class SetDefaultLevel(val kind: String, val level: Int, val row: org.example.project.scheduler.domain.DefaultLevel?) : SchedulerIntent

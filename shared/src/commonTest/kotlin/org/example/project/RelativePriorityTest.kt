@@ -119,6 +119,28 @@ class RelativePriorityTest {
         assertClose(0.375, RelativePriorityDomain.relativePriority(f.state, f.write, WellKnownIds.ROOT_TASK))
     }
 
+    /** `docs/general/DAG.md`: *"If there are several paths, it is summed"*. A sub-list belongs to its task: what is in it is on every path to it. */
+    @Test
+    fun what_is_under_a_task_standing_in_two_places_is_on_both_paths() {
+        val f = fixture()
+        val sketchCell = f.state.lists[f.state.tasks[f.write]!!.childListId!!]!!.cellIds.first()
+        val s = SchedulerReducer.reduce(f.state, SchedulerIntent.SetCellTitle(sketchCell, "Sketch"))
+        val sketch = s.cells[sketchCell]!!.taskId!!
+        val notes = s.cells[f.notesCell]!!.taskId!!
+        fun relative(state: SchedulerState, to: TaskId) = RelativePriorityDomain.relativePriority(state, sketch, to)
+        assertEquals(
+            listOf(listOf(f.notesCell, f.writeUnderNotes, sketchCell), listOf(f.bookCell, f.chapterCell, f.writeUnderChapter, sketchCell)),
+            RelativePriorityDomain.occurrenceChains(s, sketch, WellKnownIds.ROOT_TASK),
+        )
+        assertClose(0.375, relative(s, WellKnownIds.ROOT_TASK))
+        assertClose(SchedulerDomain.absoluteTaskPriorities(s)[sketch]!!, relative(s, WellKnownIds.ROOT_TASK))
+        assertClose(0.25, relative(s, f.book))
+        assertClose(0.5, relative(s, notes))
+        val set = RelativePriorityDomain.setRelativePriority(s, sketch, WellKnownIds.ROOT_TASK, 0.6, emptySet())
+        assertClose(0.6, relative(set, WellKnownIds.ROOT_TASK), 1e-6)
+        assertClose(0.6, SchedulerDomain.absoluteTaskPriorities(set)[sketch]!!, 1e-6)
+    }
+
     @Test
     fun the_drop_down_offers_the_root_then_the_cell_s_ancestors_from_root_to_closest_parent() {
         val f = fixture()

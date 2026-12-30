@@ -72,11 +72,11 @@ object RelativePriorityDomain {
      * the sub-list's column weights (PRD §5). This is the factor the parent's priority is multiplied by,
      * so a chain of shares multiplied together is the sub-tree's priority contribution.
      */
-    fun cellShare(state: SchedulerState, cellId: CellId): Double {
+    fun cellShare(state: SchedulerState, cellId: CellId, closing: Set<CellId> = TaskLoops.of(state).cells): Double {
         val cell = state.cells[cellId] ?: return 0.0
-        val total = listWeightSum(state, cell)
+        val total = listWeightSum(state, cell, closing)
         if (total <= 0.0) return 0.0
-        return SchedulerDomain.cellPriorityWeight(state, cellId) / total
+        return SchedulerDomain.cellPriorityWeight(state, cellId, closing) / total
     }
 
     /**
@@ -84,10 +84,10 @@ object RelativePriorityDomain {
      * weights over the columns that have a non-zero total, since each column's values sum back to its own
      * total (the same reduction [SchedulerDomain.absoluteTaskPriorities] makes).
      */
-    private fun listWeightSum(state: SchedulerState, cell: org.example.project.scheduler.model.Cell): Double {
+    private fun listWeightSum(state: SchedulerState, cell: org.example.project.scheduler.model.Cell, closing: Set<CellId>): Double {
         val list = state.lists[cell.parentListId] ?: return 0.0
         val absW = SchedulerDomain.columnAbsoluteWeights(list.weightColumns)
-        val populated = TaskLanes.sameGroup(state, cell.id, list.cellIds.filter { SchedulerDomain.isPopulatedCell(state, it) })
+        val populated = TaskLanes.sameGroup(state, cell.id, list.cellIds.filter { it !in closing && SchedulerDomain.isPopulatedCell(state, it) })
         var sum = 0.0
         for (c in absW.indices) {
             val colSum = populated.sumOf { id ->
@@ -137,11 +137,14 @@ object RelativePriorityDomain {
         return result
     }
 
+    /** The most paths a task is read on, against a tree standing in itself many times over. */
+    private const val MOST_CHAINS = 256
+
     /**
-     * One chain per occurrence of [taskId] **under** [relativeTo]: the cells from the one sitting directly
-     * in [relativeTo]'s sub-list down to the occurrence itself. An occurrence outside [relativeTo]'s
-     * sub-tree contributes no chain (its priority is not part of [relativeTo]'s), which is exactly why the
-     * window lists one tree per chain rather than one per cell.
+     * One chain per PATH from [relativeTo] down to [taskId] (`docs/general/DAG.md`: *"If there are several paths, it is summed"*): the
+     * cells from the one sitting directly in [relativeTo]'s sub-list down to the occurrence itself. A sub-list belongs to
+     * its task, so an occurrence in the sub-list of a task that stands in two places is on two paths. One outside [relativeTo]'s
+     * sub-tree contributes no chain (its priority is not part of [relativeTo]'s), nor does a place that closes a loop ([TaskLoops]).
      *
      * Ordered like [SchedulerDomain.sortOccurrences] (shallowest first, then by id) so the window's rows
      * are stable across edits.
@@ -152,32 +155,19 @@ object RelativePriorityDomain {
         relativeTo: TaskId,
     ): List<List<CellId>> {
         if (taskId == relativeTo) return emptyList()
-        val occurrences = state.cells.values
-            .filter { it.taskId == taskId && SchedulerDomain.isPopulatedCell(state, it.id) }
-            .map { it.id }
-        val chains = mutableListOf<List<CellId>>()
-        for (occurrence in SchedulerDomain.sortOccurrences(state, occurrences)) {
-            val chain = ArrayDeque(listOf(occurrence))
-            var current = occurrence
-            var reached = false
-            val guard = HashSet<CellId>()
-            while (guard.add(current)) {
-                val parentCell = parentCellOf(state, current)
-                if (parentCell == null) {
-                    // Walked out of the top of the tree (a drawing with no root row): the enclosing
-                    // task is the tree's root.
-                    reached = relativeTo == WellKnownIds.ROOT_TASK
-                    break
-                }
-                if (state.cells[parentCell]?.taskId == relativeTo) {
-                    reached = true
-                    break
-                }
-                chain.addFirst(parentCell)
-                current = parentCell
-            }
-            if (reached) chains.add(chain.toList())
+        val places = TaskLoops.placesOf(state)
+        val under = HashMap<TaskId, Boolean>()
+        fun isUnder(task: TaskId): Boolean = task != WellKnownIds.ROOT_TASK && under.getOrElse(task) {
+            places[task].orEmpty().any { cell -> SchedulerDomain.parentTaskId(state, cell).let { it == relativeTo || it != null && isUnder(it) } }.also { under[task] = it }
         }
+        val chains = ArrayList<List<CellId>>()
+        fun up(cell: CellId, below: List<CellId>) {
+            val parent = SchedulerDomain.parentTaskId(state, cell) ?: return
+            val chain = listOf(cell) + below
+            if (parent == relativeTo) chains += chain
+            else if (isUnder(parent)) for (place in SchedulerDomain.sortOccurrences(state, places[parent].orEmpty())) if (chains.size < MOST_CHAINS) up(place, chain)
+        }
+        for (occurrence in SchedulerDomain.sortOccurrences(state, places[taskId].orEmpty())) if (chains.size < MOST_CHAINS) up(occurrence, emptyList())
         return chains
     }
 
@@ -228,12 +218,12 @@ object RelativePriorityDomain {
         occurrenceChains(state, taskId, relativeTo).sumOf { chain -> chainProduct(state, chain) }
 
     /** The combined share a set of chains holds of their common ancestor: `Σ chains Π cells`. */
-    fun chainsProduct(state: SchedulerState, chains: List<List<CellId>>): Double =
-        chains.sumOf { chain -> chainProduct(state, chain) }
+    fun chainsProduct(state: SchedulerState, chains: List<List<CellId>>, closing: Set<CellId> = TaskLoops.of(state).cells): Double =
+        chains.sumOf { chain -> chainProduct(state, chain, closing) }
 
-    private fun chainProduct(state: SchedulerState, chain: List<CellId>): Double {
+    private fun chainProduct(state: SchedulerState, chain: List<CellId>, closing: Set<CellId> = TaskLoops.of(state).cells): Double {
         var product = 1.0
-        for (cellId in chain) product *= cellShare(state, cellId)
+        for (cellId in chain) product *= cellShare(state, cellId, closing)
         return product
     }
 
@@ -288,13 +278,15 @@ object RelativePriorityDomain {
         if (chains.isEmpty()) return state
         val onChains = chains.flatten().distinct()
         if (onChains.none { it !in pinned }) return state
-        val scaled = scaleChainsShare(state, chains, onChains, target, pinned)
-        val scaledMiss = abs(chainsProduct(scaled, chains) - target)
+        // Weights alone move below, and no weight closes a loop: read once, not at each step of the solve.
+        val closing = TaskLoops.of(state).cells
+        val scaled = scaleChainsShare(state, chains, onChains, target, pinned, closing)
+        val scaledMiss = abs(chainsProduct(scaled, chains, closing) - target)
         if (scaledMiss <= EPSILON) return scaled
         // No factor lands. Add instead — and keep whichever of the two got closer, so the fallback can only
         // ever improve on the factor and never undo it.
-        val shifted = shiftChainsShare(state, chains, onChains, target, pinned)
-        return if (abs(chainsProduct(shifted, chains) - target) < scaledMiss) shifted else scaled
+        val shifted = shiftChainsShare(state, chains, onChains, target, pinned, closing)
+        return if (abs(chainsProduct(shifted, chains, closing) - target) < scaledMiss) shifted else scaled
     }
 
     /**
@@ -308,10 +300,11 @@ object RelativePriorityDomain {
         onChains: List<CellId>,
         target: Double,
         pinned: Set<CellId>,
+        closing: Set<CellId>,
     ): SchedulerState {
         // A cell shared by two chains is scaled once; a cell with no share at all cannot be scaled into one
         // — that cell is exactly what [shiftChainsShare] exists for.
-        val scalable = onChains.filter { cellShare(state, it) > 0.0 }
+        val scalable = onChains.filter { cellShare(state, it, closing) > 0.0 }
         val movable = scalable.filter { it !in pinned }
         if (movable.isEmpty()) return state
         // Grouped by sub-list: the cells of one list share a denominator, so they are solved together (a
@@ -326,15 +319,15 @@ object RelativePriorityDomain {
             var result = state
             for ((listId, cellIds) in byList) {
                 val targets = cellIds.associateWith {
-                    val share = cellShare(state, it)
+                    val share = cellShare(state, it, closing)
                     if (it in pinned) share else (share * factor).coerceIn(0.0, MAX_SHARE)
                 }
-                result = setListShares(result, listId, targets)
+                result = setListShares(result, listId, targets, closing)
             }
             return result
         }
 
-        fun valueAt(factor: Double): Double = chainsProduct(scaled(factor), chains)
+        fun valueAt(factor: Double): Double = chainsProduct(scaled(factor), chains, closing)
 
         if (abs(valueAt(1.0) - target) <= EPSILON) return state
         // Bracket the factor: 0 shrinks every movable cell as far as it goes, and the ceiling is grown
@@ -372,6 +365,7 @@ object RelativePriorityDomain {
         onChains: List<CellId>,
         target: Double,
         pinned: Set<CellId>,
+        closing: Set<CellId>,
     ): SchedulerState {
         val movable = onChains.filter { it !in pinned && state.cells[it] != null }
         if (movable.isEmpty()) return state
@@ -399,12 +393,12 @@ object RelativePriorityDomain {
                 },
             )
             for ((listId, held) in heldByList) {
-                result = setListShares(result, listId, held.associateWith { cellShare(state, it) })
+                result = setListShares(result, listId, held.associateWith { cellShare(state, it, closing) }, closing)
             }
             return result
         }
 
-        fun valueAt(delta: Double): Double = chainsProduct(shifted(delta), chains)
+        fun valueAt(delta: Double): Double = chainsProduct(shifted(delta), chains, closing)
 
         if (abs(valueAt(0.0) - target) <= EPSILON) return state
         val delta =
@@ -456,14 +450,15 @@ object RelativePriorityDomain {
         state: SchedulerState,
         listId: CellListId,
         targets: Map<CellId, Double>,
+        closing: Set<CellId>,
     ): SchedulerState {
         var result = state
         repeat(MAX_ITERATIONS) {
             var worst = 0.0
             for ((cellId, target) in targets) {
-                val before = cellShare(result, cellId)
-                result = setCellShare(result, cellId, target)
-                val after = cellShare(result, cellId)
+                val before = cellShare(result, cellId, closing)
+                result = setCellShare(result, cellId, target, closing)
+                val after = cellShare(result, cellId, closing)
                 // A cell that cannot move at all (all-zero weights) must not keep the loop spinning.
                 if (after != before || abs(after - target) <= EPSILON) {
                     worst = maxOf(worst, abs(after - target))
@@ -475,13 +470,13 @@ object RelativePriorityDomain {
     }
 
     /** Scale [cellId]'s weight vector so its share of its sub-list becomes [target] (siblings fixed). */
-    private fun setCellShare(state: SchedulerState, cellId: CellId, target: Double): SchedulerState {
+    private fun setCellShare(state: SchedulerState, cellId: CellId, target: Double, closing: Set<CellId>): SchedulerState {
         val cell = state.cells[cellId] ?: return state
         if (cell.priorityWeights.all { it <= 0.0 }) return state
 
         fun shareWith(scale: Double): Double {
             val scaled = cell.copy(priorityWeights = cell.priorityWeights.map { it * scale })
-            return cellShare(state.copy(cells = state.cells + (cellId to scaled)), cellId)
+            return cellShare(state.copy(cells = state.cells + (cellId to scaled)), cellId, closing)
         }
 
         // Grow the bracket until it covers the target (the share tends to its column ceiling, not to 1) —

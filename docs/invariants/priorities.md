@@ -12,6 +12,11 @@ Global rules that always apply: `AGENTS.md`.
 - Right-clicking a cell's **percentage** opens "relative priority" / "priority weights" — not the row's §13
   menu. It consumes the press; the row's handler skips consumed presses.
 - Relative priority with `t_r == MAIN` is **exactly** `absoluteTaskPriorities`. Keep that identity.
+- **Relative to an ascendant A, every path from A counts** (`docs/general/DAG.md`: *"If there are several paths, it is summed"*;
+  2026-12-30). `RelativePriorityDomain.occurrenceChains` gives one chain per PATH, not per cell: a task in the sub-list of a task that
+  stands twice under A is on two (256 at most). A place that closes a loop is on none (`TaskLoops`). **What a priority is by default,
+  relative to one of the task's categories, is `TaskLanes.relativePriority`**: the part of the task's time that is in A's, so what the
+  task has elsewhere is not counted (`RelativePriorityTest`, `TaskDagTest`).
 - **Both windows are also a task's actions** (user rule 2026-11-20: *"The priority weights table and the relative
   priority manager must actually be found in the action section."*). "Relative priority" draws each added task's
   manager — `RelativePriorityWindow` itself with `embedded = true` (no frame, at most `EMBEDDED_PRIORITY_MAX_HEIGHT`

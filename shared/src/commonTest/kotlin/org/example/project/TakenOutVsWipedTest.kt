@@ -6,7 +6,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.example.project.scheduler.domain.Associations
 import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.domain.ElementList
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.PanelPins
 import org.example.project.scheduler.model.TaskId
@@ -94,6 +96,26 @@ class TakenOutVsWipedTest {
         assertEquals(cellsBefore, back.cells.values.count { it.taskId == work }, "…its rows")
         assertTrue(back.panels.any { it.taskId == work }, "…its blocks")
         assertEquals(listOf(range), back.tasks[work]?.record, "…its recorded time")
+    }
+
+    @Test
+    fun wiping_out_takes_it_out_of_the_associations_and_the_lists_of_the_others() {
+        var (s, work) = state()
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(rootCells(s).last(), "Swim"))
+        fun key(title: String) = SearchDomain.taskKey(s.tasks.values.single { it.title == title }.id)
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetAssociated(key("Read"), listOf(key("Work"), key("Swim"))))
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetAssociated(key("Work"), listOf(key("Swim"))))
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetElementLists(key("Read"), listOf(ElementList("l", key("Read"), "After it", listOf(key("Work"), key("Swim"))))))
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetElementLists(key("Work"), listOf(ElementList("m", key("Work"), "Its own", listOf(key("Read"))))))
+
+        val wiped = SchedulerReducer.reduce(s, SchedulerIntent.WipeTasks(listOf(work)))
+        assertEquals(listOf(key("Read") to key("Swim")), wiped.associations.map { it.element to it.other })
+        assertEquals(listOf("After it" to listOf(key("Swim"))), wiped.elementLists.map { it.title to it.members })
+
+        val back = SchedulerReducer.reduce(wiped, SchedulerIntent.Undo)
+        assertEquals(s.associations.toSet(), back.associations.toSet())
+        assertEquals(listOf(key("Work"), key("Swim")), Associations.of(back, key("Read")).toList(), "each back where it was in its list")
+        assertEquals(s.elementLists, back.elementLists)
     }
 
     @Test

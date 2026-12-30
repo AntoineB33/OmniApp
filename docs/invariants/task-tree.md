@@ -7,15 +7,19 @@ Global rules that always apply: `AGENTS.md`.
 
 ### Cycles are allowed (user 2026-12-20)
 
-`docs/general/window_row.md`: *"Any element can be associated with any element, as children, parents, or neither one of
-them."* `ElementTree.canLink`, `SchedulerDomain.canAssignTaskId` / `canMoveTaskIntoList` and `TaskPathsDomain.canAddUnder`
-no longer refuse a task under its own descendant or under itself (PRD §1 Constraint 2 is gone; Constraint 1, one task
+`ElementTree.canLink`, `SchedulerDomain.canAssignTaskId` / `canMoveTaskIntoList` and `TaskPathsDomain.canAddUnder`
+do not refuse a task under its own descendant or under itself (PRD §1 Constraint 2 is gone; Constraint 1, one task
 once per list, stays). One move is still refused: a task's LAST cells into its own sub-tree (`canMoveTaskIntoList`),
 which would leave it nowhere the tree reaches. So **every walk of the tree must end on a cycle**: walk each list once, or stop where a path
 meets a cell or task it already holds. The drawing (`visibleRows`, `CellListSection`) draws a row met again on its own
-path and does not walk under it a second time; a deep copy copies a task met again without its children. A task that is
-one of its own ascendants (`SchedulerDomain.tasksAmongTheirAscendants`) has a priority of 0 unless pinned, and so has
-every share taken through it. `TaskTreeCyclesTest` walks, draws, copies, plans and undoes over a cycle.
+path and does not walk under it a second time; a deep copy copies a task met again without its children.
+
+**What is under what has no loop all the same** (`docs/general/DAG.md`; `TaskLoops`, 2026-12-30): the place that closes one is
+drawn and counts for nothing. It takes no part of its list's time and gives its task none, and what it is under is planned where
+nothing else is under that. It is the place that leads no further from the root than what it is under, so a task keeps the place it
+is highest at, whatever order the tree is read in. Until then such a task's priority was 0 unless pinned; the user took that sentence
+out. **Every reading of a task's places for a priority goes through `TaskLoops.placesOf`.** `TaskTreeCyclesTest` walks, draws, copies,
+plans and undoes over a cycle.
 
 ### A refused change: its row's parent red, the change shown, nothing written (user 2026-12-20)
 
@@ -114,13 +118,14 @@ User rule 2026-11-19: *"Add the md element type. In the action section for an el
 add md elements. It replaces the current text of a task element. Association between elements doesn't mean one is the
 child of the other."* (`MdDomain`, `MdElementTest`).
 
-- **An md element (`Kind.Md`, `MdElement`) is a text and the keys of the elements it is associated with (`of`).** An
-  association is no link of `ElementTree`: neither stands above the other, nothing of the tree reads it, and it is kept on
-  the md element alone. Found in Search by its whole text, named by its first line that says something.
-- **Every element's actions hold "Md elements"** (`AddedAction.ElementMd`, `MdElementsEditor`): the md elements associated
-  with the added ones, each drawn as markdown and turned into its field by a click (`MdBlock`, written as typed, one
-  History Unit per field); clicking rendered text puts the edit caret at the corresponding source position, across
-  markdown formatting; its ✕ dissociating it (the md element stays); and "Add an md element", associated with them all.
+- **An md element (`Kind.Md`, `MdElement`) is a text and its "associations" list (`of`: the keys of the elements it is
+  about; `Associations`).** An association is no link of `ElementTree`: neither stands above the other, and nothing of the
+  tree reads it. Found in Search by its whole text, named by its first line that says something.
+- **Every element's actions hold "Notes (md elements)"** (`AddedAction.ElementMd`, `MdElementsEditor`): the md elements that
+  have one of the added ones in their list or are in its list (`MdDomain.associatedWith`), each drawn as markdown and turned
+  into its field by a click (`MdBlock`, written as typed, one History Unit per field); clicking rendered text puts the edit
+  caret at the corresponding source position, across markdown formatting; its ✕ taking it off both ways
+  (`SchedulerIntent.Dissociate`; the md element stays); and "Add an md element", about them all.
   An md element's own: Text, Associated with, New, Duplicate, Delete.
 - **A task has no text of its own any more.** `MdDomain.liftTaskTexts` is the one place a task's text becomes an md
   element: on decode (what an older build wrote; the id `md-task-<task id>`, so two devices lift into one row) and wherever
@@ -140,8 +145,10 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   link showing the old title shows the new one (`MdDomain.withLinksFollowingRenames`, the ONE place, inside the reducer's
   `SetMdElements`). A link to an md element deleted keeps its name, and names whatever md element takes it next.
   **The child is derived from the text, never stored**: `ElementTree.childrenOf` / `parentsOf` / `parentIndex` read it
-  (`MdDomain.childIdsOf`, the one funnel), and no ✕ of the tree takes it out (`canUnlink`): the text does. A plain link
-  makes neither a parent nor a child, and neither does an association.
+  (`MdDomain.childIdsOf`, the one funnel), and no ✕ of the tree takes it out (`canUnlink`): the text does. **The md element with
+  the child link is a category of the one it names** (`ElementCategories.of`, 2026-12-30), as the task a task is under is; taken
+  off that one's categories, the link stays, a plain one (`MdDomain.withoutChildLinks`). A plain link makes neither a parent nor a
+  child, and neither does an association.
 - **`[[` or `[[>` typed in an md text shows the other md elements** (user rule 2026-11-25: *"there must be a pop-up window
   to show all the md files except the current one, with the md creation row at the top."*; `MdDomain.openLinkAt`,
   `completeLink`, `MdLinkPopup`). While the caret stands in a link on its line, a Search window of every md element but
@@ -159,16 +166,13 @@ child of the other."* (`MdDomain`, `MdElementTest`).
 - **An account's md elements are ONE folder on the device, in step with the app both ways** (user rule 2026-12-09;
   `<state dir>/md/<account partition>`; a phone writes its own and reads nothing back, the web has none,
   `docs/PLATFORMS.md`; `MdFolderHandle`, `openMdFolder`). Each md element is its file (`MdDomain.folderFiles`): its text,
-  links written as file links, then the eight lists of `docs/general/md files.md` between two `omniapp:lists` comments, an
-  empty one left out (`MdDomain.withLists`, `relations`: derived, never stored nor synced; they replaced the `parents:` /
-  `children:` header on 2026-12-22); and a `CLAUDE.md` guide. **How that document is read**:
-  "in an app" is a path through no category; a parent or child is the nearest md element along it, siblings have a direct
-  parent in common. "In a category DAG" is the one the app makes (`CategoryDag`, user 2026-12-22): each file in one node,
-  its categories being that node's and those of every node above it (a category the user put under another brings that one
-  too), a category on as many nodes as it takes, as few nodes as possible up to a counted amount of work; siblings are
-  the files of the same node or of nodes with a common parent, children and parents those of the nodes directly below and
-  above. Where as few nodes do, the category of more files is higher, then the first by title, so every device
-  makes the same one. The folder is written again whenever what its
+  links written as file links, then the six lists of `docs/general/md files.md` between two `omniapp:lists` comments, an
+  empty one left out (`MdDomain.withLists`, `relations`: derived, never stored nor synced); and a `CLAUDE.md` guide. **How that
+  document is read** (2026-12-30, six lists for nine): the siblings, children and parents of a file are the md elements beside it, right
+  under it and right above it in the minimum-node category DAG, the only tree `docs/general/DAG.md` has. They are read off the rows
+  the Life context button shows (`SearchDomain.categoryTreeOf`), so a file never says another tree than the app. What is no md element (a
+  category "Sport", a task) is a parent no file can name; two at the root are siblings where one sub-list holds them. The folder is
+  written again whenever what its
   files say may have changed (App.kt, conflated, off the frame thread), and **what is changed there outside the app is
   read back on the system's event** (a `WatchService`, as the Claude Code logs; no timer): a file edited is its md
   element's new text, the lists ignored (`MdDomain.bodyOf`); a new `.md` file a new md element; a file deleted deletes
@@ -1195,21 +1199,23 @@ suggestions before it was ever entered.
   nothing else of the source level goes with it. A "New …" row's values are read as its default configuration's
   (`SearchDomain.defaultOf`); an alarm's or reminder's time there is when a new one is set (`NewElementTimes`).
 - **The values every element has have defaults too** (user 2026-12-16, *"By default, a task element is associated with an
-  md file"*; `ElementDefaults`): display mode, "Associated with", parents and notes on every "New …" row and its levels,
+  md file"*; `ElementDefaults`): display mode, "Associations", parents and notes on every "New …" row and its levels,
   stored by the row's key (`Creation/Kind[@n]`) in the stores an element's are in — no second store. A level with none
   follows the next, the app's at the end; `heldValues` marks one held empty. An element's **display mode and notes
   follow** its kind's default until it has its own: a task's notes are an md file of its own, empty by the app's default,
   **made the first time it is written** (never an md row per task in advance, `server-quota.md`), its ✕ leaving it none.
-  **"Associated with" and parents are relations, given** to an element when it is made (`ElementDefaults.settleNew`, after
+  **"Associations" and parents are relations, given** to an element when it is made (`ElementDefaults.settleNew`, after
   every reduction, free while no "New …" row holds one; parents through `ElementTree.parentIntents`, a task's being its
   places and categories). A level row keeps its own id in the actions window: typed defaults read the shifted fields,
   these four its key.
-- **Any element can be associated with any other** (user 2026-12-16, *"in the actions of a timer, the user can associate
-  categories, tasks, windows, a category with another category"*; `AddedAction.ElementAssociations` "Associated with",
-  `Associations`): no parent and no child, both ways, never with itself. **One funnel, `Associations.of` / `withAssociated`**:
-  a pair with an md element is stored in that md element's `of` (what "Notes" and the md element's own "Associated with"
-  read), every other pair is a synced `associations` row. Its control is the elements selector, any type; a value of any
-  element (`ANY_ELEMENT_VALUE_ACTIONS`), given to other elements by its pairs.
+- **Every element has an "associations" list, of any elements** (`docs/general/window_row.md` § *Elements*: *"a list shows which have
+  this element in associations"*; `Associations`, `AssociationsTest`): no parent and no child, never itself, and **one way** since
+  2026-12-30: what A has in its list does not have A in theirs. "Associations" (`AddedAction.ElementAssociations`) is that list, "In
+  the associations of" (`ElementAssociatedIn`) those that have it in theirs; each is edited from either side, any type, and is a value of
+  any element (`ANY_ELEMENT_VALUE_ACTIONS`), given to other elements by its pairs. **One funnel, `Associations`**: an md element's
+  list is its `of`, any other's is its synced `associations` rows. Its notes and its timers go with an element whichever of the two has
+  the other (`either`). A row written before said both ways, and is read as one in each list (`eachOther`); a pair with an md element
+  stays in the md element's.
 
 - **A window is a kind too** (`Kind.Window`), and the one kind whose rows are not the account's: `App` hands
   them in (`SearchDomain.WindowEntry`, built by `searchWindowEntries` off `WindowFrameHost.registrations` — the
@@ -2087,6 +2093,9 @@ suggestions before it was ever entered.
   of its rows), "move this row up" / "down", "show the hidden rows". Kept per element, read in one place
   (`SearchDomain.shownActionGroups`, its `laidOut`). A row of several elements is hidden where all of them hide it. The row a window is
   pinned on is always shown, and a row the order does not name stays after the one it follows by default: a new action is never lost.
+- **"Lists of elements"** (`ElementTitledLists`, `ElementLists`, `ElementListsTest`, 2026-12-30: *"any lists of elements with any title"*):
+  as many as the user makes on any element, each a title and the elements put in it, given to other elements by their pairs. What they mean is
+  the user's: nothing in the app reads them.
 - **"Elements in this category"** lists what has the element as a category and edits it (`ElementCategories.membersOf`,
   `SetCategoryMembers`), a category object or any other element; it writes what "All its categories" of those elements writes.
 - **"Priority"** (`ElementPriorities`) is any element's that is no task: stated, or an equal part of what its categories have left, 0 under
@@ -2383,15 +2392,18 @@ suggestions before it was ever entered.
   configuration that for the tree system replaces parent-children with a minimum-node DAG, based on the categories
   associated with the elements"*; `Config.categoryTree`, `Setting.CategoryTree`, `SearchDomain.categoryTreeOf`,
   `CategoryTreeTest`). The rows the configuration keeps are laid out through the md files' own DAG (`CategoryDag`,
-  `ElementTree.categoriesAbove`): each element once in it, every category above it being one of its own. A node is its
+  `ElementTree.categoriesAbove`): each element once in it, what is above it being its categories and what those are in. **A
+  category stands under its own categories wherever it is** (`CategoryDag`'s `over`, 2026-12-30: *"Every element in the DAG must have
+  all the elements in its "category" list to be in its ascendants"*), and may stand under others; of two that are each in the other,
+  which no DAG can satisfy, the first is above. That costs seldom a node more than there could be (`CategoryDagTest`). A node is its
   category's own row, drawn under each node right above it ("also in …" names the others) with how many elements it holds;
   what has no category stays at the root. **No other row opens on anything**, a task's sub-tree included, and wears no arrow.
   Typed into, every row flat. It is a `NavigationTree` like "Tree to navigate", over which it wins, and is left out of the
   same lists. A category stands at several nodes, so a node's rows are found by `nodeKeyOf`, never by the row's key. On in
   the Life context button's window (every md element, `LIFE_CONTEXT`).
 - **CATEGORY SUB-LISTS SHAPE THAT TREE** (user 2026-12-28, `docs/general/DAG.md`; `CategoryLayout`, `ElementCategories`,
-  `CategorySubListTest`). `CategoryLayout` is the one layout, read by "Tree by categories" and by the notes' lists
-  (`MdDomain.relations`); with no sub-list it is `CategoryDag`'s, node for node. A sub-list is laid as one element, whose categories
+  `CategorySubListTest`). `CategoryLayout` is the one layout; the notes' lists are read off the tree it makes
+  (`MdDomain.relations`). With no sub-list it is `CategoryDag`'s, node for node. A sub-list is laid as one element, whose categories
   are those ALL its members have, in a node of its own: its category's row once more where something else is under it, a node
   naming its members where no category is left. A category that is in a sub-list has that place alone, so what is of two such
   categories is under both. What the DAG of the tasks has under others (`TaskDag.hostKeys`) stands under those. A category only some members have is not said by the tree. A row the configuration keeps is never

@@ -92,7 +92,7 @@ object CategoryLayout {
             val above = roots.flatMapTo(HashSet()) { carried(it) + it }
             fun rest(item: Item) = item.set.filterTo(LinkedHashSet()) { it !in above && it !in fixed }
             val (straight, deeper) = here.partition { rest(it).isEmpty() }
-            val dag = CategoryDag.of(deeper.associate { it.key to rest(it) }, titles, order, (work / under.size).coerceAtLeast(1)) { carried(it).size }
+            val dag = CategoryDag.of(deeper.associate { it.key to rest(it) }, titles, order, (work / under.size).coerceAtLeast(1), ::carried)
             val byKey = deeper.associateBy { it.key }
             val made = dag.map { Made(it.category, null) }
             val hasNodes = dag.flatMapTo(HashSet()) { it.parents }

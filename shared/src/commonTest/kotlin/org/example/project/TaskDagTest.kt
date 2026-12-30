@@ -69,6 +69,25 @@ class TaskDagTest {
         )
     }
 
+    /** Relative to one of the places its category stands in: what it has there, over what that one has. */
+    @Test
+    fun a_priority_relative_to_an_ascendant_is_read_on_the_paths_from_it() {
+        val s = created("X", "Y", "P", "Q", "T").under("main", "X", "Y").under("X", "P", "Q").under("Y", "P").categories("T", "P")
+        val priorities = SchedulerDomain.absoluteTaskPriorities(s)
+        fun of(to: String) = TaskLanes.relativePriority(s, priorities, s.id("T"), s.id(to))
+        assertEquals(listOf(0.75, 1.0, 0.5, 1.0, 0.0), listOf("main", "P", "X", "Y", "Q").map { kotlin.math.round(of(it) * 1e9) / 1e9 })
+    }
+
+    /** No DAG has two tasks each above the other: the link that closes the loop counts for nothing, whichever was given first. */
+    @Test
+    fun two_tasks_that_are_each_a_category_of_the_other() {
+        for (s in listOf(created("A", "B").categories("A", "main", "B").categories("B", "A"), created("A", "B").categories("B", "A").categories("A", "main", "B"))) {
+            assertEquals(1.0, s.of("A"), 1e-9)
+            assertEquals(1.0, s.of("B"), 1e-9)
+            assertEquals(setOf(s.id("B")), SchedulerDomain.schedulableLeaves(s).toSet())
+        }
+    }
+
     /** Where a pinned task is under one that is not, that one has what it takes of their parent. */
     @Test
     fun what_is_pinned_below_is_taken_first() {

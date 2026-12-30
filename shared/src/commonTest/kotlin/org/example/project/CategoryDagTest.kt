@@ -60,6 +60,47 @@ class CategoryDagTest {
         }
     }
 
+    /**
+     * `docs/general/DAG.md`: *"Every element in the DAG must have all the elements in its "category" list to be in its ascendants"*: the
+     * categories too, in each place they have. Against every such DAG over four categories.
+     */
+    @Test
+    fun a_category_in_a_category_stands_under_it_wherever_it_is() {
+        // (each family of sets of categories where each set is reached from the smaller ones)
+        val families = (0 until (1 shl 15)).filter { family ->
+            (1..15).all { s ->
+                (family shr (s - 1)) and 1 == 0 ||
+                    (s and (1..15).filter { it != s && it and s == it && (family shr (it - 1)) and 1 == 1 }.fold(0) { a, b -> a or b }.inv()).countOneBits() <= 1
+            }
+        }
+        val r = Random(4)
+        var more = 0
+        repeat(400) { round ->
+            // What each is in, at any height: only ones before it, whatever their names.
+            val over = IntArray(4)
+            for (c in 0..3) for (o in 0 until c) if (r.nextInt(3) == 0) over[c] = over[c] or (1 shl o) or over[o]
+            fun closed(s: Int) = (0..3).filter { (s shr it) and 1 == 1 }.fold(s) { a, c -> a or over[c] }
+            val wanted = List(1 + r.nextInt(6)) { closed(1 + r.nextInt(15)) }.toSet()
+            val names = listOf("a", "b", "c", "d").shuffled(r)
+            fun named(s: Int) = (0..3).filter { (s shr it) and 1 == 1 }.map(names::get).toSet()
+            val nodes = CategoryDag.of(wanted.associate { "f$it" to named(it) }, emptyMap()) { named(over[names.indexOf(it)]) }
+            val above = ArrayList<Set<String>>()
+            for (node in nodes) {
+                val up = node.parents.flatMapTo(HashSet()) { above[it] }
+                assertTrue(up.containsAll(named(over[names.indexOf(node.category)])), "round $round: ${node.category} under $up")
+                above += up + node.category
+                for (f in node.files) assertEquals(named(f.drop(1).toInt()), above.last(), "round $round")
+            }
+            assertEquals(wanted.map { "f$it" }.toSet(), nodes.flatMap { it.files }.toSet(), "round $round")
+            val mask = wanted.fold(0) { a, s -> a or (1 shl (s - 1)) }
+            val open = (1..15).filter { closed(it) != it }.fold(0) { a, s -> a or (1 shl (s - 1)) }
+            val fewest = families.filter { it and mask == mask && it and open == 0 }.minOf { it.countOneBits() }
+            more += nodes.size - fewest
+            assertTrue(nodes.size in fewest..fewest + 1, "round $round: ${nodes.size} nodes where $fewest do")
+        }
+        println("categories in categories: $more nodes more than there could be, in 400 DAGs")
+    }
+
     /** A large account, and one made to be hard: no significant CPU, and the same answer whatever the order of the files' sets. */
     @Test
     fun it_costs_little_whatever_the_files() {

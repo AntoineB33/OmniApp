@@ -86,6 +86,24 @@ class WidthSharingTest {
         assertSlice(layout.getValue("c").single(), 1.36f, 4.92f, 0f, 0.5f, layer = 1)
     }
 
+    /** *"The smaller one S (or one of them if there is a tie) is placed above the other one B in the z axis, starting below the title of B."* */
+    @Test
+    fun of_two_equal_ones_that_do_not_fit_one_is_above_the_other() {
+        val layout = drawn(block("a", 1f, 5f, 0.6), block("b", 1f, 5f, 0.6))
+        assertSlice(layout.getValue("a").single(), 1f, 5f, 0f, 0.6f)
+        assertSlice(layout.getValue("b").single(), 1.36f, 4.92f, 0f, 0.6f, layer = 1)
+    }
+
+    /** *"With D 50% added, two pairs stacked horizontally."* */
+    @Test
+    fun of_four_halves_two_share_and_the_two_others_are_each_above_one_of_them() {
+        val layout = drawn(block("a", 1f, 5f, 0.5), block("b", 1f, 5f, 0.5), block("c", 1f, 5f, 0.5), block("d", 1f, 5f, 0.5))
+        assertSlice(layout.getValue("a").single(), 1f, 5f, 0f, 0.5f)
+        assertSlice(layout.getValue("b").single(), 1f, 5f, 0.5f, 0.5f)
+        assertSlice(layout.getValue("c").single(), 1.36f, 4.92f, 0f, 0.5f, layer = 1)
+        assertSlice(layout.getValue("d").single(), 1.36f, 4.92f, 0.5f, 0.5f, layer = 1)
+    }
+
     @Test
     fun a_short_block_above_another_never_disappears() {
         for (from in listOf(1f, 1.1f, 4.7f, 4.95f)) for (length in listOf(0.02f, 0.05f)) {

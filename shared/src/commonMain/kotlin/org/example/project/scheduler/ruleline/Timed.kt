@@ -31,8 +31,8 @@ class TimedError(message: String) : IllegalArgumentException(message)
 class TimedTooSlow(message: String, /** The rule that took the most of it, as the user wrote it ([RulesWork.slowest]). */ val rule: String? = null) : IllegalStateException(message)
 
 /**
- * **What "reasonable time" is** (`docs/scheduler/scheduler requirements.md`: *"The project defines what "reasonable" is, to keep
- * determinism"*): a count of what the evaluation does — a step of a search, an interval of the line read —, never a clock. The
+ * **What "reasonable time" is** (`docs/scheduler/scheduler requirements.md`: *"The project defines what "reasonable" is"*): a
+ * count of what the evaluation does — a step of a search, an interval of the line read —, never a clock. The
  * same rules on the same line cost the same on every device, however slow or busy: all of them refuse the same edits. Shared
  * by the evaluations that answer one question. An answer kept from before is charged what it cost ([spend]), or whether an
  * edit is refused would depend on what was asked earlier.

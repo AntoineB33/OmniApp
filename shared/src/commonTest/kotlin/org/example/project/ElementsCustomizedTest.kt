@@ -88,7 +88,7 @@ class ElementsCustomizedTest {
         val s = account.then(SchedulerIntent.AddTimerTo(listOf(a, b)))
         val timer = "Timer/" + s.timers.single().id
         assertEquals(listOf(timer), SearchDomain.timersOf(s, a))
-        assertEquals(setOf(a, b), Associations.of(s, timer))
+        assertEquals(setOf(a, b), Associations.having(s, timer))
         assertTrue(AddedAction.ElementTimers in offered(s, rowsOf(s, a).single()))
     }
 

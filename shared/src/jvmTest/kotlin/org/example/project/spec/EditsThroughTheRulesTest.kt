@@ -115,6 +115,24 @@ class EditsThroughTheRulesTest {
 
     // ----- ahead of the chip -----------------------------------------------------------------------
 
+    /**
+     * *"user edit 1: add A at 1 / user edit 2: remove A at 1 / Now the line only has a no A period"*, under `"A → B"`: B, which
+     * only A brought, leaves with it.
+     */
+    @Test
+    fun once_an_element_is_added_and_removed_the_line_only_has_its_removal() {
+        // Ahead of the chip, what the rules ask is laid by the plan, whose own runs are not looked at here.
+        fun SchedulerState.planned() =
+            copy(panels = SchedulerDomain.fillSchedule(this, now, kotlinx.datetime.TimeZone.currentSystemDefault(), now + 150 * m).filter { !it.auto || SchedulerDomain.isRuleLaid(it) })
+        val empty = SchedulerReducer.reduce(account("", "Read"), SchedulerIntent.AddPeriodKind("gym")).rules("- \"gym\" → \"quiet\"").planned()
+        assertEquals("", empty.line())
+        val added = empty.period("gym", 60, 120).planned()
+        assertEquals(listOf(60..120), added.laid("quiet"))
+        val removed = added.remove("gym").planned()
+        assertEquals(listOf("no gym"), removed.panels.map { it.title })
+        assertEquals(listOf(60..120), removed.edits("no gym"))
+    }
+
     private val noReadAfterGym = "- \"gym\" → no \"Read\" on [r, r + 30min]"
 
     @Test

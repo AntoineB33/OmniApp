@@ -95,9 +95,11 @@ class CategoryTreeTest {
                 val places = HashMap<String, MutableSet<String>>()
                 val reached = HashMap<String, MutableSet<String>>()
                 val open = HashSet<String>()
+                val nodes = HashMap<String, Pair<String, MutableSet<String>>>()
                 fun walk(row: SearchDomain.Result, path: List<String>, holder: String) {
                     val key = SearchDomain.keyOf(row)
                     seen += key
+                    (row as? SearchDomain.ItemResult)?.node?.let { nodes.getOrPut(it) { key to HashSet() }.second += path }
                     if ((row as? SearchDomain.ItemResult)?.node == null) {
                         // (a node under several is reached by several ways: together they are its categories)
                         reached.getOrPut(key, ::HashSet) += path
@@ -108,6 +110,8 @@ class CategoryTreeTest {
                 }
                 tree.roots.forEach { walk(it, emptyList(), "") }
                 for ((key, categories) in reached) assertEquals(above(key) - key, categories.toSet(), "round $round $key")
+                // `DAG.md`: every element, a category's row too: each of its places is under all it is in (but for what is in it, in a circle).
+                for ((key, up) in nodes.values) assertEquals(emptySet(), above(key).filter { it != key && key !in above(it) }.toSet() - up, "round $round $key")
                 assertEquals(emptySet(), listed.map(SearchDomain::keyOf).toSet() - seen, "round $round: a listed row is not drawn")
                 assertTrue(places.values.all { it.size == 1 }, "round $round: an element in two nodes")
                 assertEquals(tree.roots.size, tree.roots.map(SearchDomain::keyOf).toSet().size, "round $round")

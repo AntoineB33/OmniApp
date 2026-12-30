@@ -189,8 +189,12 @@ object SnapshotMerge {
                 deviceWindows = mergeKeyedList(base.deviceWindows, local.deviceWindows, remote.deviceWindows, { it.id }, { k -> n("deviceWindows")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // Row by row: each element's display mode.
                 displayModes = mergeKeyedList(base.displayModes, local.displayModes, remote.displayModes, { it.element }, { k -> n("displayModes")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
-                // Row by row: each pair, added or taken out on either side.
+                // Row by row: each element of a list, put in or taken out on either side.
                 associations = mergeKeyedList(base.associations, local.associations, remote.associations, { it.id }, { k -> n("associations")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                // Row by row: each titled list, what either side put in it or took out of it kept.
+                elementLists = mergeKeyedList(base.elementLists, local.elementLists, remote.elementLists, { it.id }, { k -> n("elementLists")(k.toString()) }) { b, l, r, lw ->
+                    l.copy(title = pick(b?.title, l.title, r.title, lw), members = mergeOrdered(b?.members, l.members, r.members, lw))
+                },
                 elementCategories = mergeKeyedList(base.elementCategories, local.elementCategories, remote.elementCategories, { it.id }, { k -> n("elementCategories")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // By element: put in two sub-lists on two devices, it is in one.
                 categorySubLists = mergeKeyedList(base.categorySubLists, local.categorySubLists, remote.categorySubLists, { it.element }, { k -> n("categorySubLists")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },

@@ -406,7 +406,7 @@ class UserRulesTest {
     }
 
     /**
-     * *"The project defines what "reasonable" is, to keep determinism."* What the rules cost is a count: the same whenever it is
+     * *"The project defines what "reasonable" is."* What the rules cost is a count: the same whenever it is
      * asked, and an answer kept from before is refused under the limit that refuses it computed.
      */
     @Test

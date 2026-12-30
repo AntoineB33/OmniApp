@@ -1013,11 +1013,13 @@ data class SchedulerState(
      */
     val displayModes: List<org.example.project.scheduler.domain.ElementDisplayMode> = emptyList(),
     /**
-     * User 2026-12-16: **the elements associated with each other**, both ways, where neither is an md element (an md element
-     * keeps its own, [org.example.project.scheduler.domain.MdElement.of]); read and written through
-     * [org.example.project.scheduler.domain.Associations] alone. Synced one row each.
+     * `docs/general/window_row.md` § *Elements*: **the "associations" list of every element** but an md element, which keeps its
+     * own ([org.example.project.scheduler.domain.MdElement.of]); read and written through
+     * [org.example.project.scheduler.domain.Associations] alone. Synced.
      */
     val associations: List<org.example.project.scheduler.domain.ElementAssociation> = emptyList(),
+    /** `docs/general/window_row.md` § *Elements*: **the lists of elements the user made on an element and titled** ([org.example.project.scheduler.domain.ElementLists]). Synced one row each. */
+    val elementLists: List<org.example.project.scheduler.domain.ElementList> = emptyList(),
     /**
      * `docs/general/DAG.md`: **the elements that are a category of another without being a category object** (the task A of
      * the task F); read and written through [org.example.project.scheduler.domain.ElementCategories] alone. Synced one row each.

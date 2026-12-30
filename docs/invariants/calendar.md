@@ -1115,7 +1115,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   its weight. Together at most 100 %: side by side, stacked from the left. More: each layer is filled from the left, the
   smaller percentage above (then the shorter, `stackOrder`), and the one above starts below the title of the one under it
   and ends a bit before its end (`layoutWithStacks`; clamped, so a short block is never hidden whole). Three of 50 %: two
-  share, the third is above the first. The column, its drag preview and its presses read the ONE `panelLayout`.
+  share, the third is above the first; a fourth is above the second. The column, its drag preview and its presses read the ONE
+  `panelLayout`.
 - **A task with children has no block**, even scheduled, its past runs included (`panelsWithABlock`).
 - **Every block is opaque** (same section): the wash of a block with no task colour is composited on the background, so
   nothing under it changes its colour.

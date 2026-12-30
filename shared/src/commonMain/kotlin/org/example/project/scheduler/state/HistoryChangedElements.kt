@@ -159,6 +159,9 @@ val Delta.changedElements: Set<ChangedElement>
                 delta.categories.touched.forEach { add(ChangedElement(SearchDomain.Kind.Category, it.value)) }
                 delta.tree?.let { addTasksOf(it) }
                 addPanels(delta.panels.before.values + delta.panels.after.values)
+                delta.values.touched.flatMap { key ->
+                    org.example.project.scheduler.persistence.SettingEntries.elementsOf(key, listOfNotNull(delta.values.before[key], delta.values.after[key]))
+                }.forEach { key -> org.example.project.scheduler.domain.ElementTree.kindOf(key)?.let { add(ChangedElement(it, key.substringAfter('/'))) } }
             }
             is ExternalDelta ->
                 when {
