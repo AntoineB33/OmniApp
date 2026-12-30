@@ -80,3 +80,7 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
   a break that begins in a lock can differ from the one it puts there. The line has the right one (`BreakMachine`).
 - **A few accounts in a thousand** of `RandomAccountsTest`'s kind (tasks off the screen that refuse breaks, or a rule that asks for a task
   because of a break) get a plan whose breaks do not settle: 2 of 1,862 new ones, 2026-12-26.
+- **A stray piece of a task done away from the screen**: who filled a break stays there, 5 minutes in the middle of another task's run, once that
+  break has moved (`SchedulerDomain.heldToItsBreaks` lays the last plan again wherever it is still allowed). On a made-up account of three tasks, one
+  done away from the screen, with the default breaks: 154 plans of 181 around a block placed by hand, and without one 14 of 60 with nights, none of 60
+  without (2026-12-30; as before `BlockRhythm`). An account with no such task has none.
