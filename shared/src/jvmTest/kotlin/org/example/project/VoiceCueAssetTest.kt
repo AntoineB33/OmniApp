@@ -27,4 +27,13 @@ class VoiceCueAssetTest {
             assertEquals("WAVE", String(bytes, 8, 4, Charsets.US_ASCII), "$cue is not a WAVE file")
         }
     }
+
+    /** The next blink is asked for every [org.example.project.scheduler.domain.BlinkSet.CYCLE_MILLIS]: a longer clip would lag behind the count. */
+    @Test
+    fun the_blinks_tones_fit_in_their_cycle() = runBlocking {
+        val bytes = assertNotNull(voiceCueBytes(VoiceCue.BlinkCycle))
+        val format = javax.sound.sampled.AudioSystem.getAudioFileFormat(java.io.ByteArrayInputStream(bytes))
+        val millis = format.frameLength * 1000L / format.format.frameRate.toLong()
+        assertTrue(millis in 5_000L until org.example.project.scheduler.domain.BlinkSet.CYCLE_MILLIS, "$millis ms")
+    }
 }

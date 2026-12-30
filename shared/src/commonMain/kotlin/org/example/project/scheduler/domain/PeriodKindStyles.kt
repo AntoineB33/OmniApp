@@ -305,6 +305,11 @@ data class PeriodKindStyle(
      * ([PeriodKinds.defaultStyle]).
      */
     val tellsTimeline: Boolean = false,
+    /**
+     * User 2026-12-30: whether an eye break of the kind starts with the guided squeeze-blinks when a set is due
+     * ([BlinkSet]). On by default for the 5 and 15 minute breaks; no other kind is announced where it starts.
+     */
+    val guidesBlinks: Boolean = false,
 )
 
 /**
@@ -377,6 +382,9 @@ class PeriodKindConfig(
 
     /** Whether a notification about a period of [kind] lists the timeline over it and after it ([PeriodKindStyle.tellsTimeline]). */
     fun tellsTimeline(kind: String): Boolean = style(kind).tellsTimeline
+
+    /** Whether an eye break of [kind] starts with the guided blinks when a set is due ([PeriodKindStyle.guidesBlinks]). */
+    fun guidesBlinks(kind: String): Boolean = style(kind).guidesBlinks
 
     /**
      * **Every kind in force wherever a period of [kind] is** — [kind] itself first, then what the rules its period

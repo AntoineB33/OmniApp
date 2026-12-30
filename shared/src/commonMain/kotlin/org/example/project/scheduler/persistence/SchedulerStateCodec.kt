@@ -870,6 +870,7 @@ object SchedulerStateCodec {
             sleep = sleep?.toPersistedSleep(),
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
+            lastBlinkSetMillis = lastBlinkSetMillis,
             modeSwitches = modeSwitches,
             modeActions = modeActions,
             // PRD §7 "Switch task": the outstanding refusal, flattened to its two scalars.
@@ -1667,6 +1668,7 @@ object SchedulerStateCodec {
             sleep = sleep?.toSleepSchedule(),
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
+            lastBlinkSetMillis = lastBlinkSetMillis,
             modeSwitches = modeSwitches,
             modeActions = modeActions,
             // PRD §7 "Switch task": both halves are needed for a refusal to mean anything, so a payload
@@ -2205,6 +2207,8 @@ private data class PersistedState(
     // The instant the current sleep session began (see [SchedulerState.sleepingSinceMillis]); a missing value
     // decodes to null (payloads written before past-sleep materialization existed decode with no live band).
     val sleepingSinceMillis: Long? = null,
+    // When the last set of guided blinks began ([SchedulerState.lastBlinkSetMillis]), 2026-12-30. Absent: none yet, one is due.
+    val lastBlinkSetMillis: Long? = null,
     // The user's modes as they were switched ([SchedulerState.modeSwitches]); none in a payload written before 2026-12-25: those
     // on by default, which is what the app did.
     @Serializable(with = org.example.project.scheduler.domain.ModeSwitchesSerializer::class)
@@ -3264,6 +3268,7 @@ private fun PeriodKindStyle.toPersistedStyle(kind: String): PersistedPeriodKindS
     PersistedPeriodKindStyle(
         id = kind, drawing = drawing.name, folded = true, notices = notices,
         tellsTimeline = tellsTimeline.takeIf { it != PeriodKinds.defaultStyle(kind).tellsTimeline },
+        guidesBlinks = guidesBlinks.takeIf { it != PeriodKinds.defaultStyle(kind).guidesBlinks },
     )
 
 /** A unit written before the notices (or the timeline switch) existed carries none: the kind's default, as the state's own rows read. */
@@ -3272,6 +3277,7 @@ private fun PersistedPeriodKindStyle.toStyle(): PeriodKindStyle =
         PeriodDrawing.entries.firstOrNull { it.name == drawing } ?: PeriodKinds.defaultStyle(id).drawing,
         notices ?: PeriodKinds.defaultStyle(id).notices,
         tellsTimeline ?: PeriodKinds.defaultStyle(id).tellsTimeline,
+        guidesBlinks ?: PeriodKinds.defaultStyle(id).guidesBlinks,
     )
 
 /**
@@ -3627,6 +3633,8 @@ private data class PersistedPeriodKindStyle(
     val notices: List<Long>? = null,
     /** [PeriodKindStyle.tellsTimeline] — written since 2026-10-16, and only where it is not the kind's default. Absent: the default. */
     val tellsTimeline: Boolean? = null,
+    /** [PeriodKindStyle.guidesBlinks] — written since 2026-12-30, and only where it is not the kind's default. Absent: the default. */
+    val guidesBlinks: Boolean? = null,
 )
 
 /** The drawings four built-in kinds shipped with until 2026-10-02, when their default became [PeriodDrawing.None]. */
@@ -3651,7 +3659,9 @@ private fun List<PersistedPeriodKindStyle>.toPeriodKindStyles(kinds: List<String
         val drawing = stored?.takeUnless { !p.folded && it == LEGACY_DEFAULT_DRAWINGS[kind] } ?: PeriodKinds.defaultStyle(kind).drawing
         // Absent: the kind's default (a row written before the notices existed); present, healed to one value.
         val notices = p.notices?.let(PeriodKinds::normalizedNotices) ?: PeriodKinds.defaultStyle(kind).notices
-        out[kind] = PeriodKindStyle(drawing, notices, p.tellsTimeline ?: PeriodKinds.defaultStyle(kind).tellsTimeline)
+        out[kind] = PeriodKindStyle(
+            drawing, notices, p.tellsTimeline ?: PeriodKinds.defaultStyle(kind).tellsTimeline, p.guidesBlinks ?: PeriodKinds.defaultStyle(kind).guidesBlinks,
+        )
     }
     // A style at the kind's default (only its old companion set was stored) is no override any more.
     return out.filter { (kind, style) -> PeriodKinds.isUserDefined(kind) || style != PeriodKinds.defaultStyle(kind) }

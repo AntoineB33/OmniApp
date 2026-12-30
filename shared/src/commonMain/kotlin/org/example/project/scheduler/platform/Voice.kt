@@ -23,6 +23,12 @@ enum class VoiceCue(val resourcePath: String, val fallbackText: String) {
     LookAway("files/voice_look_away.wav", "Look 20 feet away"),
     ResumeWork("files/voice_resume_work.wav", "Resume your work"),
     PauseOver("files/voice_pause_over.wav", "Your pause is over. You can resume your work."),
+
+    /**
+     * One guided squeeze-blink ([org.example.project.scheduler.domain.BlinkSet]): three tones rather than a voice, made by
+     * `scripts/make-blink-cue.js` — a low one to close (0 s), a higher one to squeeze (2 s), a bright one to open (4 s).
+     */
+    BlinkCycle("files/blink_cycle.wav", "Close. Squeeze. Open."),
 }
 
 /**

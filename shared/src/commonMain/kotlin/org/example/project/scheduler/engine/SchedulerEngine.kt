@@ -967,6 +967,19 @@ class SchedulerEngine(
     private var sidePoseNotifiedDue = mapOf<String, Long>()
     private var manualLookAwayJob: Job? = null
 
+    // The set of guided blinks asked for by the break last announced ([startBlinkSet]), and whether its tones are sounding.
+    private var blinkSet: Job? = null
+
+    @Volatile
+    private var blinkTones = false
+
+    // The last action told on this device, and the last one a peer's rows brought: the tones are the last used device's.
+    @Volatile
+    private var lastHandsMillis = Long.MIN_VALUE
+
+    @Volatile
+    private var lastPeerActionSecond = Long.MIN_VALUE
+
     // Real-time lateness bookkeeping, one per sweep loop (see [BoundarySweep]): the fire/stale decision for
     // every crossed boundary is exact real-clock arithmetic, never a sim-distance heuristic, so the triggers
     // do not depend on how the sweeps' wake-ups align with the calendar. Fields (not locals) so a
@@ -1659,6 +1672,8 @@ class SchedulerEngine(
      */
     fun userAction(atMillis: Long = clock.nowMillis()) {
         noteUserAction(atMillis.floorDiv(1000))
+        lastHandsMillis = maxOf(lastHandsMillis, atMillis)
+        if (blinkTones) stopBlinkSet("the user acted")
         if (!inRest(atMillis)) return
         pendingAction.value = atMillis
     }
@@ -1737,6 +1752,7 @@ class SchedulerEngine(
         if (account != actionsAccount && readActionRows.isNotEmpty()) {
             readActionRows.clear()
             userActions.clear()
+            lastPeerActionSecond = Long.MIN_VALUE
         }
         val first = readActionRows.isEmpty()
         actionsAccount = account
@@ -1750,6 +1766,7 @@ class SchedulerEngine(
         rows.forEach { if (it.deviceId != own || rowsKept.isClosed(it.startMillis, now)) readActionRows += it.deviceId to it.startMillis }
         val peers = rows.filter { it.deviceId != own }.flatMap(rowsKept::secondsOf)
         userActions.add(rows.filter { it.deviceId == own }.flatMap(rowsKept::secondsOf) + peers)
+        peers.maxOrNull()?.let { lastPeerActionSecond = maxOf(lastPeerActionSecond, it) }
         return peers
     }
 
@@ -1810,7 +1827,8 @@ class SchedulerEngine(
         if (previous != null && previous != signal) {
             noteScreenEdge()
             // Unlocking is an action of the user's that the input hooks do not see (it happens on the lock's own screen).
-            if (signal) userAction(now)
+            // (a phone's screen goes off by itself long before a set ends, and that is told from no lock of the user's)
+            if (signal) userAction(now) else if (deviceKind != DeviceKind.Phone) stopBlinkSet("device locked")
         }
     }
 
@@ -4954,12 +4972,15 @@ class SchedulerEngine(
                                         // reading the calendar's undragged run places it with.
                                         val poseEnd = due +
                                             (st.screenBreaks.firstOrNull { it.title == title }?.durationMillis ?: 0L)
+                                        val blinks = blinksAsked(st, title)
+                                        if (blinks) startBlinkSet(title)
                                         notifyUser(
                                             org.example.project.scheduler.state.NotificationTitles.SCREEN_BREAK,
-                                            screenBreakNotificationBody(st, title, due, poseEnd),
+                                            screenBreakNotificationBody(st, title, due, poseEnd, blinks),
                                             spoken = SpokenMessages.screenBreak(
                                                 title,
                                                 SchedulerDomain.screenBreakFollowOn(st.panels, due, poseEnd),
+                                                blinks,
                                             ),
                                             target = NotificationTarget.Calendar,
                                         )
@@ -5132,17 +5153,97 @@ class SchedulerEngine(
      * ([SchedulerDomain.screenBreakStartNotificationMessage]) and, where the break's kind asks for it (user rule
      * 2026-10-16, on by default for the 5 and 15 minute breaks), the timeline over the break and right after it.
      */
-    private fun screenBreakNotificationBody(st: SchedulerState, title: String, startMillis: Long, endMillis: Long): String =
+    private fun screenBreakNotificationBody(st: SchedulerState, title: String, startMillis: Long, endMillis: Long, blinks: Boolean = false): String =
         SchedulerDomain.withTimelineLines(
-            SchedulerDomain.screenBreakStartNotificationMessage(st.panels, title, startMillis, endMillis),
+            SchedulerDomain.screenBreakStartNotificationMessage(st.panels, title, startMillis, endMillis) +
+                if (blinks) "\n" + org.example.project.scheduler.domain.BlinkSet.PROMPT else "",
             SchedulerDomain.notificationTimelineLines(
                 st, SchedulerDomain.screenBreakKindOf(st.screenBreaks, title), startMillis, endMillis, tz,
             ),
         )
 
+    /** Whether the break [title] starts with the guided blinks: the kind asks for them, a set is due, and this is the device last used. */
+    private fun blinksAsked(st: SchedulerState, title: String): Boolean {
+        val kind = SchedulerDomain.screenBreakKindOf(st.screenBreaks, title) ?: return false
+        if (!st.periodKindConfig.guidesBlinks(kind)) return false
+        if (!org.example.project.scheduler.domain.BlinkSet.isDue(st.lastBlinkSetMillis, clock.nowMillis())) return false
+        val peer = lastPeerActionSecond
+        // (what the peers did is known as their rows arrive: one not heard of yet keeps this device's tones)
+        return peer == Long.MIN_VALUE || maxOf(lastHandsMillis.floorDiv(1000), lastActionElsewhere(peer * 1000) ?: Long.MIN_VALUE) >= peer
+    }
+
+    /** The second of the last action on this device since [fromMillis] that no event told of (a phone's other apps), or null. */
+    private fun lastActionElsewhere(fromMillis: Long): Long? =
+        lastActionBetween?.let { ask -> runCatching { ask(fromMillis, clock.nowMillis()) }.getOrNull() }?.floorDiv(1000)
+
+    /**
+     * **The guided squeeze-blinks** ([org.example.project.scheduler.domain.BlinkSet]) of the break [title], announced now: once the hands have been
+     * off the device for `SETTLE_MILLIS`, one [VoiceCue.BlinkCycle] a blink. From the ANNOUNCEMENT, not from where the break is entered: in the default mode
+     * a break due at a screen is entered only once the screen is off ([tellDue]), where the device says nothing.
+     *
+     * An action or a lock stops the tones and the set is not done: it is asked again by the next break announced, never by this one, which an
+     * action only pushes on. Heard to its end, it is the account's last set. Tones, not a phrase: the voice switch says nothing of them.
+     */
+    private fun startBlinkSet(title: String) {
+        val rule = org.example.project.scheduler.domain.BlinkSet
+        blinkSet?.cancel()
+        val announcedAt = clock.nowMillis()
+        blinkSet = scope.launch {
+            while (true) {
+                val from = maxOf(announcedAt, lastHandsMillis, lastActionElsewhere(announcedAt)?.times(1000) ?: Long.MIN_VALUE) + rule.SETTLE_MILLIS
+                if (from > announcedAt + rule.GIVE_UP_MILLIS) {
+                    Diagnostics.log("guided blinks: not started, the user is still acting")
+                    return@launch
+                }
+                val left = from - clock.nowMillis()
+                if (left <= 0L) break
+                delay(left)
+            }
+            val startedAt = clock.nowMillis()
+            blinkTones = true
+            try {
+                repeat(rule.BLINKS) {
+                    val st = vm.state.value
+                    val kind = SchedulerDomain.screenBreakKindOf(st.screenBreaks, title)
+                    val refused =
+                        when {
+                            !st.notificationsEnabled || st.soundMuted -> "muted"
+                            kind == null || !st.periodKindConfig.guidesBlinks(kind) -> "switched off"
+                            deviceKind != DeviceKind.Phone && !deviceUnlocked() -> "device locked"
+                            lastActionElsewhere(startedAt)?.let { it * 1000 > startedAt } == true -> "the user acted"
+                            else -> null
+                        }
+                    if (refused != null) {
+                        Diagnostics.log("guided blinks: stopped at ${it + 1} of ${rule.BLINKS}, $refused")
+                        return@launch
+                    }
+                    speak(VoiceUtterance.of(VoiceCue.BlinkCycle))
+                    delay(rule.CYCLE_MILLIS)
+                }
+            } finally {
+                blinkTones = false
+            }
+            vm.dispatchNow(SchedulerIntent.RecordBlinkSet(announcedAt))
+            notifyUser(
+                org.example.project.scheduler.state.NotificationTitles.BLINKS_DONE, rule.DONE,
+                spoken = SpokenMessages.BLINKS_DONE, target = NotificationTarget.Calendar,
+            )
+        }
+    }
+
+    /** Stops the set asked for, its tone cut where it is: it stays due. */
+    private fun stopBlinkSet(why: String) {
+        val job = blinkSet?.takeIf { it.isActive } ?: return
+        val sounding = blinkTones
+        job.cancel()
+        Diagnostics.log("guided blinks: stopped, $why")
+        if (sounding) stopSpeech()
+    }
+
     fun restartLookAway() {
         val st = vm.state.value
         val lookAway = SchedulerDomain.LOOK_AWAY
+        stopBlinkSet("a look-away was asked for")
         stopSpeech()
         pendingEnds = emptySet()
         manualLookAwayJob?.cancel()

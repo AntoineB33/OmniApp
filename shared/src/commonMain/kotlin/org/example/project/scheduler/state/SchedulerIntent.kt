@@ -570,6 +570,17 @@ sealed interface SchedulerIntent {
         val tellsTimeline: Boolean,
     ) : SchedulerIntent
 
+    /** User 2026-12-30: whether an eye break of [kind] starts with the guided blinks (`PeriodKindStyle.guidesBlinks`). One History Unit. */
+    data class SetPeriodGuidesBlinks(
+        val kind: String,
+        val guidesBlinks: Boolean,
+    ) : SchedulerIntent
+
+    /** The engine's: a set of guided blinks that began at [atMillis] was heard to its end ([SchedulerState.lastBlinkSetMillis]). No History Unit. */
+    data class RecordBlinkSet(
+        val atMillis: Long,
+    ) : SchedulerIntent
+
     /**
      * PRD §7 *Search*, the added elements' **Reset** on the default periods (user rule 2026-10-01): every kind of
      * [kinds] the app ships (`PeriodKinds.isUserDefined` false — named by its id, the fixed name) goes back to how it

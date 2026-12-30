@@ -252,6 +252,22 @@ needs the eyes.
 - The **end** of a break is a notification, not only a voice cue (§ *The Notifications switch* below).
 - A screen-break panel has **no Edit** (no editable object behind it). A sleep band's menu leads with Edit.
 
+### The guided blinks
+
+User 2026-12-30 (*"15 gentle squeeze-blinks … starting a 5min or 15min break"*). `BlinkSet` says what a set is and when one
+is due, `SchedulerEngine.startBlinkSet` plays it, `PeriodKindStyle.guidesBlinks` switches it (a period action of the eye breaks). `BlinkSetTest`.
+
+- **Due 5 h after the last set began, never "n a day"**: nothing to define for a night awake, and missed sets do not pile up.
+- **It starts from the ANNOUNCEMENT, not from where the break is entered**: in the default mode a break due at a screen is entered only once the screen is
+  off, where the device says nothing.
+- **The tones wait for 10 s without an action** (2 min at most): the announcement falls over a sentence being typed. An action or a lock stops them
+  at once, and the set stays due for the next break ANNOUNCED — a break an action pushed on is not announced again, nor are they.
+- **A phone's screen going off does not stop them**: it goes off by itself before a set ends, and nothing tells that from the user's lock.
+- **Only a set heard to its end counts** (`SchedulerState.lastBlinkSetMillis`): not recomputable, so synced; merged to the latest; in no history.
+- **The device last used guides, alone.** What the peers did is known as their rows arrive, so two devices used within one sync can both sound.
+- **One clip a blink** (`VoiceCue.BlinkCycle`, shorter than its 6 s cycle), asked for by the engine: the count and the stop are the engine's on every platform.
+  Tones, not a phrase: the Notifications switch and the device's mute silence them, the voice switch does not.
+
 ### Notification / voice-cue triggers
 
 Must be **mathematically accurate** — a pure function of which boundary instants the line crossed (each fires exactly

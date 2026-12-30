@@ -132,7 +132,8 @@ class EveryValueWritesTest {
         val missing = SearchDomain.AddedAction.entries.filter { action ->
             val kind = action.section ?: return@filter false
             if (SearchDomain.isSetAction(action) || action in SearchDomain.NO_VALUE_ACTIONS || action in SearchDomain.RETIRED_ACTIONS) return@filter false
-            val sample = rows(account, kind).take(1)
+            // (the guided blinks are the eye breaks' own, and no other period's)
+            val sample = rows(account, kind).filter { action != AddedAction.PeriodGuidesBlinks || SearchDomain.isEyeBreak(it) }.take(1)
             sample.isEmpty() || !SearchDomain.hasValuePairs(account, action, sample)
         }
         assertEquals(emptyList(), missing, "actions with neither the button nor a reason")

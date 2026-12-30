@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### Fifteen guided squeeze-blinks at the start of an eye break — 2026-12-30
+
+User: *"15 gentle squeeze-blinks, 3×/day, starting a 5min or 15min break"*, then *"Should there be a sound for when to close, when to close firmly, and when
+to open?"*, and *"Build it"*.
+- **An eye break asks for them when the last set was at least 5 h ago**, which is about three a day and needs no definition of a day.
+- **Three tones a blink**: close, squeeze, open, 2 s each, 90 s in all, once the hands have been off the device for 10 s. An action or a lock stops them, and the
+  set is asked again at the next break. "Blinks done" at the end.
+- **On by default**, switched off in the eye break's actions ("Guided blinks at the start"). The time of the last set is synced
+  (`lastBlinkSetMillis`, absent in what older builds wrote: one is due); a write is one small edit, a few a day.
+- `BlinkSetTest`; the clip is made by `scripts/make-blink-cue.js`. Client rebuild; no Supabase deploy.
+
 ### No piece of a task where a break was — 2026-12-30
 
 User, of the 5 minutes of a task a plan kept in the middle of another one's run: *"fix it, if you think it contradicts with the docs I wrote."* It

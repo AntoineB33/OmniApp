@@ -42,13 +42,16 @@ internal object SpokenMessages {
     fun currentTask(title: String): String = "Current task: $title"
 
     /** A screen break whose wording no recording fixes (a rest pose): its name, and what it runs out into. */
-    fun screenBreak(title: String, followOn: SchedulerDomain.ScreenBreakFollowOn?): String =
+    fun screenBreak(title: String, followOn: SchedulerDomain.ScreenBreakFollowOn?, blinks: Boolean = false): String =
         "Break: $title" +
             when (followOn) {
                 SchedulerDomain.ScreenBreakFollowOn.UserPeriod -> ", then a no-screen period"
                 SchedulerDomain.ScreenBreakFollowOn.BeforeBed -> ", then the hour before bed"
                 null -> ""
-            }
+            } + if (blinks) ". " + org.example.project.scheduler.domain.BlinkSet.PROMPT + "." else ""
+
+    /** The set of guided blinks was heard to its end ([org.example.project.scheduler.domain.BlinkSet]). */
+    const val BLINKS_DONE: String = "Blinks done. Keep resting your eyes."
 
     /** A ring: what rings, and its name when it has one. */
     fun ring(kind: RingKind, label: String): String {

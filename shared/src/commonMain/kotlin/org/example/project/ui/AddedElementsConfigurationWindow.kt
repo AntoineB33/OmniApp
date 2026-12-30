@@ -2911,6 +2911,29 @@ private fun AddedActionBlocks(
                 )
             }
         }
+        // User 2026-12-30: whether an eye break starts with the guided squeeze-blinks — one switch over the added breaks.
+        SearchDomain.AddedAction.PeriodGuidesBlinks -> {
+            val breaks = added.filter(SearchDomain::isEyeBreak).mapNotNull { (it as? SearchDomain.ItemResult)?.id }.distinct()
+            val values = breaks.map { state.periodKindConfig.guidesBlinks(it) }.distinct()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0, SearchDomain.AddedAction.PeriodGuidesBlinks.name)) {
+                androidx.compose.material3.Switch(
+                    checked = values.singleOrNull() == true,
+                    enabled = breaks.isNotEmpty(),
+                    onCheckedChange = { on ->
+                        breaks.forEach { run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetPeriodGuidesBlinks(it, on))) }
+                    },
+                )
+                Text(
+                    when {
+                        values.size > 1 -> "mixed"
+                        values.singleOrNull() == true -> "15 gentle squeeze-blinks with a tone to close, squeeze and open, when the last set was 5 h ago"
+                        else -> "no blinks asked for"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         SearchDomain.AddedAction.PeriodCombinations -> {
             // ONE list: every rule naming an added period, once (it was a section per period, a rule naming two of
             // them drawn twice).

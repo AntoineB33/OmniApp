@@ -46,6 +46,7 @@ class LineWritersTest {
             "MadeIn" to USER,
             // Not an element of the line.
             "RecordNotification" to NOT_THE_LINE,
+            "RecordBlinkSet" to NOT_THE_LINE,
             "SetAlarmEnabled" to NOT_THE_LINE,
             "SetNotificationsEnabled" to NOT_THE_LINE,
         )

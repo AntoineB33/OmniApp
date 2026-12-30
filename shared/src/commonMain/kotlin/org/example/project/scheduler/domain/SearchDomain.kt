@@ -8213,6 +8213,8 @@ object SearchDomain {
          * for the 5 and 15 minute screen breaks.
          */
         PeriodTellsTimeline(Kind.RestrictivePeriod, "Notifications tell the timeline"),
+        /** User 2026-12-30: an eye break starts with the guided squeeze-blinks ([BlinkSet]). The eye breaks' own, and no other period's ([isEyeBreak]). */
+        PeriodGuidesBlinks(Kind.RestrictivePeriod, "Guided blinks at the start"),
         /**
          * User rule 2026-10-13: *"add the button to open a calendar window that shows all the notifications selected,
          * which are all the notifications of the macro group in the action section"* — a calendar window whose chips
@@ -8450,6 +8452,7 @@ object SearchDomain {
             AddedAction.CategoryQuotasProgressOn -> category()?.quotasProgressOn
             AddedAction.PeriodNotices -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.notices(it) }
             AddedAction.PeriodTellsTimeline -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.tellsTimeline(it) }
+            AddedAction.PeriodGuidesBlinks -> id?.takeIf { isEyeBreak(row) }?.let { state.periodKindConfig.guidesBlinks(it) }
             AddedAction.WorkplaceTitle -> state.workplaceSetups.firstOrNull { it.id == id }?.title
             AddedAction.WorkplaceOsChoice -> (made as? WorkplaceSetup ?: state.workplaceSetups.firstOrNull { it.id == id })?.os
             AddedAction.WorkplaceWindows -> (made as? WorkplaceSetup ?: state.workplaceSetups.firstOrNull { it.id == id })?.windows
@@ -8818,6 +8821,11 @@ object SearchDomain {
                 val tells = state.periodKindConfig.tellsTimeline(kind)
                 ids().map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetPeriodTellsTimeline(it, tells))) }
             }
+            AddedAction.PeriodGuidesBlinks -> id?.takeIf { isEyeBreak(from) }?.let { kind ->
+                val guides = state.periodKindConfig.guidesBlinks(kind)
+                to.filter(::isEyeBreak).mapNotNull { (it as? ItemResult)?.id }.distinct()
+                    .map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetPeriodGuidesBlinks(it, guides))) }
+            }
             AddedAction.WorkplaceTitle -> titles(Kind.WorkplaceSetup, state.workplaceSetups.firstOrNull { it.id == id }?.title)
             // Computed on the state written ([AddedCommand.OnState]): a "New workplace setup" target keeps its other fields.
             AddedAction.WorkplaceOsChoice -> workplace?.let { s -> one(AddedCommand.OnState { st -> workplaceEdits(st, workplaceIds()) { it.copy(os = s.os) } }) }
@@ -9178,6 +9186,7 @@ object SearchDomain {
                 val severalChronos = added.count { it.kind == Kind.Chrono } > 1
                 // The Sleep schedule is the Sleep period's: listed where that period is added.
                 val sleepAdded = added.any(::isSleepPeriod)
+                val eyeBreakAdded = added.any(::isEyeBreak)
                 // A tree's actions are those of every task belonging to a tree (user rule 2026-11-13).
                 val treeRootAdded = added.any(::belongsToTree)
                 (
@@ -9185,6 +9194,7 @@ object SearchDomain {
                         (severalTimers || it != AddedAction.TimerLowestCountdown) &&
                             (severalChronos || it != AddedAction.ChronoHighestCount) &&
                             (sleepAdded || it != AddedAction.PeriodSleepSchedule) &&
+                            (eyeBreakAdded || it != AddedAction.PeriodGuidesBlinks) &&
                             (treeRootAdded || it != AddedAction.TaskTreeName) &&
                             // A node of the tree changes nothing itself: no state to show.
                             (it != AddedAction.ConfigurationStates || added.any { row -> settingOf(row) != null }) &&
@@ -9357,6 +9367,10 @@ object SearchDomain {
     /** Whether [result] is the Sleep period — the one element the Sleep schedule's fields are an action of. */
     fun isSleepPeriod(result: Result): Boolean =
         result is ItemResult && result.kind == Kind.RestrictivePeriod && result.id == PeriodKinds.SLEEP
+
+    /** Whether [result] is an eye break announced where it starts: what the guided blinks are an action of ([BlinkSet]). */
+    fun isEyeBreak(result: Result): Boolean =
+        result is ItemResult && result.kind == Kind.RestrictivePeriod && (result.id == PeriodKinds.BREAK_5MIN || result.id == PeriodKinds.BREAK_15MIN)
 
     /**
      * The actions about a SET of elements as such — a command every member takes alike (make one, copy them, delete
@@ -9909,7 +9923,7 @@ object SearchDomain {
             ),
         ),
         Kind.RestrictivePeriod to listOf(
-            ActionCategory("period-notices", "Notifications", listOf(AddedAction.PeriodNotices, AddedAction.PeriodTellsTimeline)),
+            ActionCategory("period-notices", "Notifications", listOf(AddedAction.PeriodNotices, AddedAction.PeriodTellsTimeline, AddedAction.PeriodGuidesBlinks)),
         ),
     )
 
@@ -10412,6 +10426,7 @@ object SearchDomain {
             AddedAction.PeriodDrawing -> "period"
             AddedAction.PeriodNotices -> "notification notify alert remind warn ahead advance"
             AddedAction.PeriodTellsTimeline -> "notification notify timeline tasks during after next list what comes"
+            AddedAction.PeriodGuidesBlinks -> "blink squeeze eyes exercise sound tones notification"
             AddedAction.NotificationCalendar -> "open a calendar with these notifications chips"
             AddedAction.PeriodSleepSchedule ->
                 "wake up go to bed stop screens goal time date total sleep time no screen before bed"
@@ -10797,7 +10812,7 @@ object SearchDomain {
             if (element.kind == Kind.Creation && kind != Kind.Creation) actions.filter { it in DEFAULT_CONFIGURATION_ACTIONS }
             // The Sleep schedule is the Sleep period's own, and no other period's.
             else actions.filter {
-                (it != AddedAction.PeriodSleepSchedule || isSleepPeriod(element)) && (it != AddedAction.TaskTreeName || belongsToTree(element)) &&
+                (it != AddedAction.PeriodSleepSchedule || isSleepPeriod(element)) && (it != AddedAction.PeriodGuidesBlinks || isEyeBreak(element)) && (it != AddedAction.TaskTreeName || belongsToTree(element)) &&
                     it !in DEFAULT_ONLY_ACTIONS
             }
         fun own(actions: List<AddedAction>) =

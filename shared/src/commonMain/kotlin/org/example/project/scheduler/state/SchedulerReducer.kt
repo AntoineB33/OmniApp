@@ -744,6 +744,9 @@ object SchedulerReducer {
             is SchedulerIntent.SetPeriodNotices -> settingsUnit(state, "Period notifications") { reduceSetPeriodNotices(it, intent.kind, intent.notices) }
             is SchedulerIntent.SetPeriodTellsTimeline ->
                 settingsUnit(state, "Period notifications tell the timeline") { reduceSetPeriodTellsTimeline(it, intent.kind, intent.tellsTimeline) }
+            is SchedulerIntent.SetPeriodGuidesBlinks ->
+                settingsUnit(state, if (intent.guidesBlinks) "Guided blinks on" else "Guided blinks off") { reduceSetPeriodGuidesBlinks(it, intent.kind, intent.guidesBlinks) }
+            is SchedulerIntent.RecordBlinkSet -> if (state.lastBlinkSetMillis == intent.atMillis) state else state.copy(lastBlinkSetMillis = intent.atMillis)
             is SchedulerIntent.SetPeriodCombinations ->
                 settingsUnit(state, "Period combinations") { reduceSetPeriodCombinations(it, intent.combinations) }
             is SchedulerIntent.ResetPeriodKinds -> settingsUnit(state, "Reset periods") { reduceResetPeriodKinds(it, intent.kinds) }
@@ -7318,6 +7321,15 @@ private fun reduceSetPeriodTellsTimeline(state: SchedulerState, kindRaw: String,
     val current = state.periodKindConfig.style(kind)
     if (current.tellsTimeline == on) return state
     return state.withPeriodKindStyle(kind, current.copy(tellsTimeline = on))
+}
+
+/** Whether an eye break of [kindRaw] starts with the guided blinks (user 2026-12-30); the same is a no-op. */
+private fun reduceSetPeriodGuidesBlinks(state: SchedulerState, kindRaw: String, on: Boolean): SchedulerState {
+    val kind = PeriodKinds.normalize(kindRaw)
+    if (kind !in state.allPeriodKinds) return state
+    val current = state.periodKindConfig.style(kind)
+    if (current.guidesBlinks == on) return state
+    return state.withPeriodKindStyle(kind, current.copy(guidesBlinks = on))
 }
 
 /** Stores [style] for [kind] as an override — or drops the override when [style] is the kind's default. */
