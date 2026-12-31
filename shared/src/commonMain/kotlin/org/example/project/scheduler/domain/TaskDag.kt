@@ -62,6 +62,16 @@ object TaskDag {
         return out
     }
 
+    /** The elements [key] takes in beside those that must be under it ([GraphRule.Kind.AllowsOthers]). */
+    fun takenIn(state: SchedulerState, key: String): List<String> = takenIn(state)[key].orEmpty()
+
+    /** [takenIn] of every element that takes some. */
+    fun takenIn(state: SchedulerState): Map<String, List<String>> {
+        if (state.graphRules.none { it.kind == GraphRule.Kind.AllowsOthers }) return emptyMap()
+        val under = TaskLanes.underOf(state) ?: return emptyMap()
+        return under.guestsFor(under.placement.hosts).entries.associate { (p, of) -> SearchDomain.taskKey(p) to of.map(SearchDomain::taskKey) }
+    }
+
     private fun workOf(state: SchedulerState): Int {
         var work = CategoryDag.workFor(state.planQ()).toLong()
         repeat(roundOf(state)) { work *= PER_ROUND }

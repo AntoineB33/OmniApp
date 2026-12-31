@@ -279,13 +279,63 @@ object TaskLanes {
         fun groupOf(parent: TaskId, list: String?): List<TaskId> = kids[parent].orEmpty().filter { group[it] == list && parent in homesOf(it) }
 
         /**
-         * What each unpinned child of [parent] in [list] is given beside what is pinned under it ([neededBy]): *"all the direct children
-         * of P share the priority of P, minus what must be taken from descendants of P with pinned priorities"*. [room]: [roomOf] them.
+         * `docs/general/directed graph.md`: **what the tasks that allow other descendants take beside those they must have**
+         * ([GraphRule.Kind.AllowsOthers]), by the task taking them, as the groups stand under [hosts]: *"For every element, all the places
+         * in the graph it can take will have it present there, starting from first layers"*. A task goes right under P where
+         * - its categories are all above it there, and one of its parents where the tree has it;
+         * - no sub-list keeps it out: it is in none, nothing under it is in one of what is above, and P holds none (*"with no other
+         *   elements in the sub-list"*);
+         * - no list of the graph refuses it, and it is not under P already, nor above it (a loop counts for nothing: of two that
+         *   would each take the other, the highest does, then the first by id).
          */
-        fun freeShare(parent: TaskId, list: String?, room: Double, absolute: (TaskId) -> Double): Double {
+        internal fun guestsFor(hosts: Map<TaskDag.Group, List<TaskId>>): Map<TaskId, List<TaskId>> {
+            if (rules.open.isEmpty()) return emptyMap()
+            val taken = LinkedHashMap<TaskId, ArrayList<TaskId>>()
+            val takers = HashMap<TaskId, ArrayList<TaskId>>()
+            fun up(t: TaskId, guests: Boolean): LinkedHashSet<TaskId> {
+                val out = LinkedHashSet<TaskId>()
+                val open = ArrayDeque(listOf(t))
+                while (open.isNotEmpty()) {
+                    val x = open.removeFirst()
+                    val over = above(x).flatMap { home -> hosts[TaskDag.Group(home, group[x])].orEmpty() + home } + if (guests) takers[x].orEmpty() else emptyList()
+                    for (o in over) if (out.add(o)) open.addLast(o)
+                }
+                return out
+            }
+            val holding = hosts.values.flatMapTo(HashSet()) { it }
+            val open = rules.open.filter { it in reached && it !in holding && kids[it].orEmpty().none { k -> k in group } }
+                .map { it to up(it, guests = false) }.sortedWith(compareBy({ it.second.size }, { it.first.value }))
+            if (open.isEmpty()) return emptyMap()
+            val loose = reached.filter { it !in group && !needsSeveral(it) }.sortedBy { it.value }
+            for ((p, above) in open) {
+                val there = above + p
+                val lists = there.mapNotNullTo(HashSet()) { group[it] }
+                for (t in loose) {
+                    if (t in there || p in up(t, guests = true) || t in up(p, guests = true) || p in up(t, guests = false)) continue
+                    if (!categories[t].orEmpty().all { it in there } || inTree[t].let { it != null && it.none { home -> home in there } }) continue
+                    val under = subtree(t)
+                    if (under.any { group[it] in lists || it in there || rules.notAbove[it]?.any { no -> no in there } == true }) continue
+                    taken.getOrPut(p, ::ArrayList) += t
+                    takers.getOrPut(t, ::ArrayList) += p
+                }
+            }
+            return taken
+        }
+
+        /** Those of [guests] that take a part of what they are under: one whose priority is pinned has that one, wherever it stands. */
+        internal fun sharing(guests: Map<TaskId, List<TaskId>>): Map<TaskId, List<TaskId>> =
+            if (guests.isEmpty() || pins.isEmpty()) guests else guests.mapValues { (_, of) -> of.filter { pinOf(it) == null } }.filterValues { it.isNotEmpty() }
+
+        /**
+         * What each unpinned child of [parent] in [list] is given beside what is pinned under it ([neededBy]): *"all the direct children
+         * of P share the priority of P, minus what must be taken from descendants of P with pinned priorities"*. [room]: [roomOf] them. [guests]: how many
+         * more share it, taken in by [parent] ([guestsFor]).
+         */
+        fun freeShare(parent: TaskId, list: String?, room: Double, absolute: (TaskId) -> Double, guests: Int = 0): Double {
             val (pinned, free) = groupOf(parent, list).partition { byCategories(it) && pinOf(it) != null }
-            if (free.isEmpty() || room <= 0.0) return 0.0
-            return (room - pinned.sumOf(absolute) - neededBy(free, parent, absolute)).coerceAtLeast(0.0) / free.size
+            val sharing = free.size + if (list == null) guests else 0
+            if (sharing == 0 || room <= 0.0) return 0.0
+            return (room - pinned.sumOf(absolute) - neededBy(free, parent, absolute)).coerceAtLeast(0.0) / sharing
         }
     }
 
@@ -307,24 +357,24 @@ object TaskLanes {
     }
 
     /** The priority of a task its categories alone give one ([Under.byCategories]): the one stated, else its part of what its siblings leave of each of its categories. */
-    internal fun priorityByCategories(under: Under, task: TaskId, hosts: Map<TaskDag.Group, List<TaskId>>, absolute: (TaskId) -> Double): Double {
+    internal fun priorityByCategories(under: Under, task: TaskId, hosts: Map<TaskDag.Group, List<TaskId>>, absolute: (TaskId) -> Double, guests: (TaskId) -> Int = { 0 }): Double {
         under.pinOf(task)?.let { return it.share * absolute(it.relativeTo) }
         val list = under.group[task]
         val homes = under.homesOf(task)
         homes.singleOrNull()?.let { p ->
-            return under.freeShare(p, list, under.roomOf(p, list, hosts, absolute), absolute) + under.neededBy(listOf(task), p, absolute)
+            return under.freeShare(p, list, under.roomOf(p, list, hosts, absolute), absolute, guests(p)) + under.neededBy(listOf(task), p, absolute)
         }
         // Of several: there where they all are — as often as chance has it where no path of the DAG goes through them all.
         val there = under.meeting(homes, hosts, absolute) ?: homes.fold(1.0) { q, p -> q * absolute(p) }
-        return there * homes.minOf { p -> absolute(p).let { if (it <= 0.0) 0.0 else under.freeShare(p, list, it, absolute) / it } }
+        return there * homes.minOf { p -> absolute(p).let { if (it <= 0.0) 0.0 else under.freeShare(p, list, it, absolute, guests(p)) / it } }
     }
 
     /** What the children of [parent] in the tree and in [list] share, beside those its categories give it. */
-    internal fun partInTree(under: Under, parent: TaskId, list: String?, hosts: Map<TaskDag.Group, List<TaskId>>, absolute: (TaskId) -> Double): Double {
+    internal fun partInTree(under: Under, parent: TaskId, list: String?, hosts: Map<TaskDag.Group, List<TaskId>>, absolute: (TaskId) -> Double, guests: Int = 0): Double {
         val room = under.roomOf(parent, list, hosts, absolute)
         val members = under.groupOf(parent, list)
-        if (under.pins.isEmpty() && members.none(under::byCategories)) return room
-        return under.freeShare(parent, list, room, absolute) * members.count { !under.byCategories(it) }
+        if (guests == 0 && under.pins.isEmpty() && members.none(under::byCategories)) return room
+        return under.freeShare(parent, list, room, absolute, guests) * members.count { !under.byCategories(it) }
     }
 
     // ----- The lanes ----------------------------------------------------------------------------------
@@ -366,6 +416,8 @@ object TaskLanes {
         val places = TaskLoops.placesOf(state)
         fun whole(t: TaskId): Double = if (t == WellKnownIds.ROOT_TASK) 1.0 else priorities[t] ?: 0.0
         val inside = HashMap<TaskId, Double>()
+        val guests = under.sharing(under.guestsFor(under.placement.hosts))
+        val takers = guests.entries.flatMap { (p, of) -> of.map { it to p } }.groupBy({ it.first }, { it.second })
         // How much of a task's time is in [to]'s: one of several categories is in each of them all along.
         fun insideOf(t: TaskId): Double {
             if (t == to) return 1.0
@@ -376,8 +428,12 @@ object TaskLanes {
                 val all = from.sumOf { it.second }
                 if (all <= 0.0) 0.0 else from.sumOf { (parent, time) -> if (time > 0.0) time * insideOf(parent) else 0.0 } / all
             }
-            inside[t] = part
-            return part
+            // (and what it has under each task that takes it in)
+            val more = takers[t].orEmpty().map { p -> p to under.freeShare(p, null, whole(p), ::whole, guests.getValue(p).size) }
+            val all = whole(t)
+            val total = if (more.isEmpty() || all <= 0.0) part else (part * (all - more.sumOf { it.second }).coerceAtLeast(0.0) + more.sumOf { (p, time) -> time * insideOf(p) }) / all
+            inside[t] = total
+            return total
         }
         return whole(to).let { if (it <= 0.0) 0.0 else whole(task) * insideOf(task) / it }
     }

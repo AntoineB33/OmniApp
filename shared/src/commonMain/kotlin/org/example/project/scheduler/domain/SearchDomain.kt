@@ -8567,7 +8567,8 @@ object SearchDomain {
             AddedAction.ElementAllCategories -> names(ElementCategories.of(state, keyOf(row)))
             AddedAction.ElementSubList -> names(ElementCategories.besides(state, keyOf(row)))
             AddedAction.ElementNever ->
-                "above: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory)) + "; below: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub))
+                "above: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory)) + "; below: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub)) +
+                    if (GraphRules.allowsOthers(state, keyOf(row))) "; others allowed below" else ""
             AddedAction.ElementInCategory -> names(ElementCategories.membersOf(state, keyOf(row)))
             AddedAction.ElementPriority -> formatNumber(ElementPriorities.of(state, keyOf(row)) * 100.0) + " %"
             AddedAction.ElementTimers -> names(timersOf(state, keyOf(row)))
@@ -10368,7 +10369,7 @@ object SearchDomain {
             AddedAction.ElementTitledLists -> "list lists of elements title titled own named collection group add new"
             AddedAction.ElementAllCategories -> "categories category add remove task element dag tree"
             AddedAction.ElementSubList -> "category sub-list siblings group dag tree associated node forbidden mid-node between"
-            AddedAction.ElementNever -> "anti-category anti-sub anti category categories sub forbidden not ascendants descendants graph tree"
+            AddedAction.ElementNever -> "anti-category anti-sub anti category categories sub forbidden not ascendants descendants graph tree allow allows other others option"
             AddedAction.ElementInCategory -> "members elements in category contains holds list add remove dag tree"
             AddedAction.ElementPriority -> "priority value percentage share importance"
             AddedAction.ElementTimers -> "timers timer countdown add new run start"
@@ -11505,6 +11506,13 @@ object SearchDomain {
         nodes.forEachIndexed { i, node ->
             rowsOf[node.id] = byTitle(under[i]).map { rowOf(it, i) } + node.elements.sortedBy(place::getValue).map(byKey::getValue)
         }
+        // What a task takes in beside what must be under it stands there too, with what is under it ([TaskDag.takenIn]).
+        for ((taker, of) in TaskDag.takenIn(state)) {
+            val taken = of.mapNotNull { key -> nodes.indices.firstOrNull { nodes[it].category == key }?.let { rowOf(it, null) } ?: byKey[key] }
+            if (taken.isEmpty()) continue
+            val at = nodes.filter { it.category == taker }.map { it.id }.ifEmpty { listOf(taker).filter(byKey::containsKey) }
+            for (id in at) rowsOf[id] = rowsOf[id].orEmpty() + taken.sortedBy { it.name.lowercase() }
+        }
         val top = nodes.indices.filter { nodes[it].parents.isEmpty() }
         val roots = byTitle(top).map { rowOf(it, null) }
         // A row the configuration keeps is never dropped: one no node reaches (categories in each other's sub-lists) stands at the root.
@@ -11530,7 +11538,7 @@ object SearchDomain {
         // docs/general/window_row.md § Caller: "the caller uses the current DAG to know what row to show" — in a window laid out
         // as no DAG too. An element that is nobody's category has no place in it: its own children.
         val categories = ElementTree.categoriesAbove(state)
-        val below = ElementCategories.directIndex(state).keys.filter { it != key && key in categories(it) }
+        val below = ElementCategories.directIndex(state).keys.filter { it != key && key in categories(it) } + TaskDag.takenIn(state, key)
         return if (below.isNotEmpty()) plain.copy(
             treeRoot = key, categoryTree = true, kinds = below.mapNotNullTo(LinkedHashSet()) { ElementTree.kindOf(it) }, filters = Filters(),
         )

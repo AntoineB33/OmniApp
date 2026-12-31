@@ -440,6 +440,13 @@ User 2026-12-28 (`docs/general/directed graph.md`; `TaskLanes`, `SchedulerDomain
 - **What must not be above, below or between** (`GraphRules`, 2026-12-31): the "anti-category" and "anti-sub" lists of an element and the
   "forbidden mid-node" list of a sub-list, one synced `GraphRule` row each. An edit that puts an element under what a list keeps it from is
   refused (`GraphRules.settle`, the one place, after every edit); the graph chooses no order they refuse (`TaskDag.mayStand`).
+- **A task allows no other descendants than those it must have, unless the user says so** (`docs/general/directed graph.md` § *Task trees default values*:
+  "checked by default"; `GraphRule.Kind.AllowsOthers`, no row while checked; `Under.guestsFor`, the one place). Unchecked, it takes in every task
+  that can stand right under it: its categories are all above it there, and a sub-list, a list of the graph or a loop does not keep it out. Each
+  stands there **beside** where it was, shares the task's time with its other children, and one that is pinned keeps its priority.
+  **Agent readings**: what stands under another it comes with is not repeated beside it; a task that holds a sub-list takes none in (*"with no
+  other elements in the sub-list"*); of two that would take each other in, the highest does, then the first by id; a task that needs several
+  categories at once stays where they meet. It says what time a task is given, never that it must run during the one that takes it in.
 - **A sub-list's node P is a category all its members have** (`ElementCategories.associatedTo`), never stored beside them: what joins the
   sub-list gets it. The direct parents and children of an element are its places in the tree (`ElementTree`).
 - **A task that arrives beside tasks of a sub-list joins it** (user 2026-12-29; `SiblingsAsSubLists.afterEdit`, run after every edit, undo

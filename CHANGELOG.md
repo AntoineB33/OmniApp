@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### A task may allow other descendants than those it must have — 2026-12-31
+
+User, `docs/general/directed graph.md` § *Task trees default values*: *"it has an option checked by default saying that the element allows no
+other descendants than its "sub" list and those that need to be its descendant"*, and *"Go on with it"*.
+- **"Allows no other below than those that must be there"**, in a task's "Never above or below". Unchecked, the tasks that can stand under it do,
+  beside where they were: their priority is the sum of both, and the category tree and the arrow's pop-up show them there.
+- **A sub-list lets no other in**, so tasks that are siblings in the task tree are not taken in by each other.
+- **Older rows**: checked, as every task was.
+- `TaskDagTest`. Client rebuild; no Supabase deploy.
+
 ### A sub-list on every branch, and the lists of what must not be there — 2026-12-31
 
 User, `docs/general/directed graph.md` § *Definition* (which replaces `DAG.md`).

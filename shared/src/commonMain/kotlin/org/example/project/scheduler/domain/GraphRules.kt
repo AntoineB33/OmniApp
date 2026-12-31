@@ -15,9 +15,15 @@ data class GraphRule(val element: String, val kind: Kind, val other: String) {
         AntiSub,
         /** [element] is the id of a sub-list: [other] must not stand between it and the node it is associated to. */
         MidNode,
+        /** [element] allows other descendants than those it must have; [other] is [ANY]. No row: it does not, the default. */
+        AllowsOthers,
     }
 
     val id: String get() = kind.name + "|" + element + "|" + other
+
+    companion object {
+        const val ANY: String = "*"
+    }
 }
 
 /**
@@ -33,14 +39,23 @@ data class GraphRule(val element: String, val kind: Kind, val other: String) {
  */
 object GraphRules {
     /** The lists an element has, those of a sub-list aside. */
-    val OF_ELEMENTS: List<GraphRule.Kind> = listOf(GraphRule.Kind.AntiCategory, GraphRule.Kind.AntiSub)
+    val OF_ELEMENTS: List<GraphRule.Kind> = listOf(GraphRule.Kind.AntiCategory, GraphRule.Kind.AntiSub, GraphRule.Kind.AllowsOthers)
+
+    /** Whether [element] allows other descendants than those it must have ([TaskLanes.Under.guestsFor]). */
+    fun allowsOthers(state: SchedulerState, element: String): Boolean = of(state, element, GraphRule.Kind.AllowsOthers).isNotEmpty()
 
     fun of(state: SchedulerState, element: String, kind: GraphRule.Kind): List<String> =
         state.graphRules.filter { it.element == element && it.kind == kind }.map { it.other }
 
     /** [state] with the list [kind] of [element] being exactly [others]. */
     fun with(state: SchedulerState, element: String, kind: GraphRule.Kind, others: Collection<String>): SchedulerState {
-        val wanted = others.filterTo(LinkedHashSet()) { ElementCategories.canBe(element, it) || (kind == GraphRule.Kind.MidNode && ElementCategories.isElement(it)) }
+        val wanted = others.filterTo(LinkedHashSet()) {
+            when (kind) {
+                GraphRule.Kind.AllowsOthers -> it == GraphRule.ANY
+                GraphRule.Kind.MidNode -> ElementCategories.isElement(it)
+                else -> ElementCategories.canBe(element, it)
+            }
+        }
         if (element.isBlank() || (kind != GraphRule.Kind.MidNode && !ElementCategories.isElement(element))) return state
         val now = of(state, element, kind)
         if (now.toSet() == wanted) return state
@@ -58,10 +73,13 @@ object GraphRules {
         val notAbove = HashMap<TaskId, HashSet<TaskId>>()
         /** What must not stand between each sub-list and its parent. */
         val notBetween = HashMap<String, HashSet<TaskId>>()
+        /** The tasks that allow other descendants than those they must have. */
+        val open = LinkedHashSet<TaskId>()
         val isEmpty: Boolean get() = notAbove.isEmpty() && notBetween.isEmpty()
 
         init {
             for (rule in rules) {
+                if (rule.kind == GraphRule.Kind.AllowsOthers) { TaskLanes.taskOf(rule.element)?.let(open::add); continue }
                 val other = TaskLanes.taskOf(rule.other) ?: continue
                 if (rule.kind == GraphRule.Kind.MidNode) { notBetween.getOrPut(rule.element, ::HashSet) += other; continue }
                 val element = TaskLanes.taskOf(rule.element) ?: continue
@@ -77,7 +95,7 @@ object GraphRules {
             when (it.kind) {
                 GraphRule.Kind.AntiCategory -> it.element to it.other
                 GraphRule.Kind.AntiSub -> it.other to it.element
-                GraphRule.Kind.MidNode -> null
+                GraphRule.Kind.MidNode, GraphRule.Kind.AllowsOthers -> null
             }
         }
         if (pairs.isEmpty()) return emptySet()

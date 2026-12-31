@@ -1019,6 +1019,10 @@ object SchedulerDomain {
         }
 
         return PriorityReader(cellsByTask.keys) { hosts ->
+        // What the tasks that allow other descendants take in ([TaskLanes.Under.guestsFor]).
+        val guests = under?.let { it.sharing(it.guestsFor(hosts)) }.orEmpty()
+        val takers = guests.entries.flatMap { (p, of) -> of.map { it to p } }.groupBy({ it.first }, { it.second })
+        fun guestsOf(p: TaskId): Int = guests[p]?.size ?: 0
         val memo = HashMap<TaskId, Double>()
         val visiting = HashSet<TaskId>()
 
@@ -1029,16 +1033,17 @@ object SchedulerDomain {
             var sum = 0.0
             // `docs/general/directed graph.md`: a task under no other gets its time from the tasks that are its categories.
             val byCategories = under?.byCategories(taskId) == true
-            if (byCategories) sum = TaskLanes.priorityByCategories(under!!, taskId, hosts, ::absolute)
+            if (byCategories) sum = TaskLanes.priorityByCategories(under!!, taskId, hosts, ::absolute, ::guestsOf)
             else for (cellId in cellsByTask[taskId].orEmpty()) {
                 val cell = state.cells[cellId] ?: continue
                 val totalWeight = listWeightSum(cell.parentListId, groupOf(cell))
                 if (totalWeight == 0.0) continue
                 val parent = parentTaskIdOfList(state, cell.parentListId) ?: continue
-                val room = if (under == null) absolute(parent) else TaskLanes.partInTree(under, parent, groupOf(cell), hosts, ::absolute)
+                val room = if (under == null) absolute(parent) else TaskLanes.partInTree(under, parent, groupOf(cell), hosts, ::absolute, guestsOf(parent))
                 sum += room * (cellWeight(cell) / totalWeight)
                 if (under != null && under.pins.isNotEmpty()) sum += under.neededBy(listOf(taskId), parent, ::absolute)
             }
+            takers[taskId]?.let { of -> sum = (sum + of.sumOf { p -> under!!.freeShare(p, null, absolute(p), ::absolute, guestsOf(p)) }).coerceAtMost(1.0) }
             visiting.remove(taskId)
             memo[taskId] = sum
             return sum

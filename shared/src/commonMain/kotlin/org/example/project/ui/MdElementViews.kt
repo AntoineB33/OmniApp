@@ -681,6 +681,17 @@ internal fun GraphRulesFields(state: SchedulerState, added: List<SearchDomain.Re
         GraphRulesField(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiCategory, run, rowId)
         NoteText("Never below, among what is in this category:")
         GraphRulesField(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiSub, run, rowId)
+        // (the graph takes tasks alone in)
+        if (keys.isNotEmpty() && added.all { it is SearchDomain.TaskResult }) {
+            val rules = org.example.project.scheduler.domain.GraphRules
+            PinSwitchRow("Allows no other below than those that must be there", keys.none { rules.allowsOthers(state, it) }) { closed ->
+                for (key in keys) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetGraphRules(key, org.example.project.scheduler.domain.GraphRule.Kind.AllowsOthers, if (closed) emptyList() else listOf(org.example.project.scheduler.domain.GraphRule.ANY))))
+            }
+            for (key in keys) if (rules.allowsOthers(state, key)) {
+                val taken = SearchDomain.resolve(state, org.example.project.scheduler.domain.TaskDag.takenIn(state, key), { emptyMap() }).joinToString(", ") { it.name }
+                NoteText(if (taken.isEmpty()) "No other task can stand there now: those of a sub-list keep to it." else "Also below it: $taken")
+            }
+        }
     }
 }
 

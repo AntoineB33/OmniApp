@@ -75,6 +75,79 @@ class TaskDagTest {
         assertEquals(s.elementCategories.toSet(), three.then(SchedulerIntent.Undo).elementCategories.toSet())
     }
 
+    private fun SchedulerState.open(vararg of: String) = of.fold(this) { s, t -> s.then(SchedulerIntent.SetGraphRules(s.key(t), GraphRule.Kind.AllowsOthers, listOf(GraphRule.ANY))) }
+    private fun SchedulerState.below(title: String) = TaskDag.takenIn(this, key(title)).map { k -> tasks.getValue(TaskId(k.substringAfter('/'))).title }.toSet()
+
+    /** *"it has an option checked by default saying that the element allows no other descendants than its "sub" list and those that need to be"*. */
+    @Test
+    fun a_task_that_allows_others_takes_in_those_that_can_stand_there() {
+        // P, Q and R under main in no sub-list, K under Q.
+        val closed = listOf("P", "Q", "R").fold(created("P", "Q", "R", "K")) { s, t -> s.categories(t, "main") }.categories("K", "Q")
+        assertEquals(emptySet(), closed.below("P"))
+        for (t in listOf("P", "Q", "R", "K")) assertEquals(1.0 / 3, closed.of(t), 1e-9, t)
+        val s = closed.open("P")
+        // K comes with Q, where its category is.
+        assertEquals(setOf("Q", "R"), s.below("P"))
+        for ((t, share) in listOf("P" to 1.0 / 3, "Q" to 0.5, "R" to 0.5, "K" to 0.5)) assertEquals(share, s.of(t), 1e-9, t)
+        // Relative to P: what it has there.
+        val priorities = SchedulerDomain.absoluteTaskPriorities(s)
+        assertEquals(0.5, TaskLanes.relativePriority(s, priorities, s.id("Q"), s.id("P")), 1e-9)
+        assertEquals(0.5, TaskLanes.relativePriority(s, priorities, s.id("K"), s.id("P")), 1e-9)
+        assertEquals(0.5, TaskLanes.relativePriority(s, priorities, s.id("Q"), s.id("main")), 1e-9)
+        // Drawn there, and still where it was.
+        val tree = SearchDomain.categoryTreeOf(s, SearchDomain.resolve(s, listOf("main", "P", "Q", "R", "K").map { s.key(it) }))
+        fun lines(row: SearchDomain.Result, depth: Int): List<String> =
+            listOf("  ".repeat(depth) + row.name) + tree.rowsOf[SearchDomain.nodeKeyOf(row)].orEmpty().flatMap { lines(it, depth + 1) }
+        assertEquals(listOf("Task trees", "  main", "    P", "      Q", "        K", "      R", "    Q", "      K", "    R").sorted(), tree.roots.flatMap { lines(it, 0) }.sorted())
+        // What a list refuses stays out; one that is pinned keeps its priority; checked again, all is as it was.
+        assertEquals(setOf("R"), s.never(s.key("P"), GraphRule.Kind.AntiSub, "Q").below("P"))
+        assertEquals(setOf("R"), s.never(s.key("P"), GraphRule.Kind.AntiSub, "K").below("P"))
+        val pinned = s.pin("Q", 0.2)
+        assertEquals(0.2, pinned.of("Q"), 1e-9)
+        assertEquals(0.4 + 0.4, pinned.of("R"), 1e-9)
+        assertEquals(SchedulerDomain.absoluteTaskPriorities(closed), SchedulerDomain.absoluteTaskPriorities(s.never(s.key("P"), GraphRule.Kind.AllowsOthers)))
+        assertEquals(SchedulerDomain.absoluteTaskPriorities(closed), SchedulerDomain.absoluteTaskPriorities(s.then(SchedulerIntent.Undo)))
+        assertEquals(s.graphRules, assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(s))).graphRules)
+        assertTrue(SchedulerDomain.schedulingSignature(s) != SchedulerDomain.schedulingSignature(closed))
+    }
+
+    @Test
+    fun a_sub_list_lets_no_other_in() {
+        // Kept apart from P by their sub-list, or beside the sub-list P holds.
+        val tree = created("P", "Q", "X", "Y", "L").under("main", "P", "Q").under("P", "X", "Y").categories("L", "main")
+        assertEquals(emptySet(), tree.open("P").below("P"))
+        val leaf = tree.open("X")
+        assertTrue("Y" !in leaf.below("X") && "Q" !in leaf.below("X"), leaf.below("X").toString())
+    }
+
+    /** Two that would each take the other: one does, and no priority is counted round the loop. */
+    @Test
+    fun whatever_allows_others_no_task_is_above_itself() {
+        val two = listOf("P", "Q").fold(created("P", "Q")) { s, t -> s.categories(t, "main") }.open("P", "Q")
+        assertEquals(listOf(emptySet(), setOf("Q")), listOf(two.below("P"), two.below("Q")).let { (p, q) -> if (p.isEmpty()) listOf(p, q.map { "Q" }.toSet()) else listOf(q, p) })
+        val names = ('A'..'J').map { it.toString() }
+        var taken = 0
+        repeat(60) { seed ->
+            val r = Random(seed)
+            var s = created(*names.toTypedArray())
+            for ((i, t) in names.withIndex()) s = s.categories(t, *(names.take(i).filter { r.nextInt(5) == 0 }.take(2).ifEmpty { listOf("main") }).toTypedArray())
+            if (r.nextBoolean()) names.shuffled(r).chunked(3).take(1).forEach { s = s.subList(*it.toTypedArray()) }
+            for (t in names) if (r.nextInt(6) == 0) s = s.pin(t, r.nextInt(1, 4) / 10.0)
+            s = s.open(*names.filter { r.nextInt(3) == 0 }.toTypedArray())
+            val under = assertNotNull(TaskLanes.underOf(s))
+            val guests = under.guestsFor(under.placement.hosts)
+            taken += guests.values.sumOf { it.size }
+            fun loops(t: TaskId, path: Set<TaskId>): Boolean =
+                t in path || ((under.above(t).flatMap { under.placement.hosts[TaskDag.Group(it, under.group[t])] ?: listOf(it) } + guests.filterValues { t in it }.keys).any { loops(it, path + t) })
+            for (t in guests.values.flatten()) assertTrue(!loops(t, emptySet()), "seed $seed: $t in $guests")
+            for ((p, of) in guests) for (t in of) assertTrue(!TreeConstraints.apart(s, p, t), "seed $seed: $p and $t")
+            val p = SchedulerDomain.absoluteTaskPriorities(s)
+            assertTrue(p.values.all { it.isFinite() && it >= 0.0 && it <= 1.0 + 1e-9 }, "seed $seed: $p")
+            assertEquals(p, SchedulerDomain.absoluteTaskPriorities(assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(s)))), "seed $seed")
+        }
+        assertTrue(taken > 30, "$taken taken in")
+    }
+
     @Test
     fun what_a_list_forbids_is_refused() {
         val s = created("A", "B", "C").let { it.never(it.key("C"), GraphRule.Kind.AntiCategory, "A") }
