@@ -67,11 +67,12 @@ class CalendarSpaceLocksToNowTest {
             val window = scene.nodes().last { it.config.contains(GeneralMdMarks.Frame) }.boundsInWindow
             fun inWindow() = scene.nodes().filter { window.contains(it.boundsInWindow.center) }
             // Where each hour is drawn: what a scroll moves, and the lock puts back.
-            // Measured from the calendar's own month: a press in the window may scroll the list the calendar stands in.
-            fun monthTop() = inWindow().first { it.text()?.matches(Regex("[A-Z][a-z]+ 20\\d\\d")) == true }.boundsInWindow.top
+            // Measured from the calendar's own month, where it is laid out and not where it is seen: a press on the bare
+            // calendar selects its row, and the list scrolls that row's bottom edge into view, its month out at the top.
+            fun monthTop() = scene.nodes().first { it.text()?.matches(Regex("[A-Z][a-z]+ 20\\d\\d")) == true && it.positionInWindow.x > window.left }.positionInWindow.y
             fun hours(): Map<String, Float> =
                 inWindow().filter { it.text()?.matches(Regex("\\d{1,2}(:\\d\\d)?( ?[AP]M)?")) == true && it.boundsInWindow.left < window.left + 120f }
-                    .associate { it.text()!! to it.boundsInWindow.top - monthTop() }
+                    .associate { it.text()!! to it.positionInWindow.y - monthTop() }
             fun same(a: Map<String, Float>, b: Map<String, Float>): Boolean {
                 val both = a.keys intersect b.keys
                 return both.isNotEmpty() && both.all { abs(a.getValue(it) - b.getValue(it)) < 12f }
@@ -85,16 +86,17 @@ class CalendarSpaceLocksToNowTest {
                 return hours().also { println("scrolled: $it"); assertFalse(same(locked, it), "the scroll moved the calendar: $locked then $it") }
             }
 
-            scrollAway()
-            scene.click(grid)
-            scene.space()
-            assertTrue(same(locked, hours()), "after a click on the calendar: $locked, now ${hours()}")
-
+            // The row before the calendar: a click on the calendar may scroll the row out of view.
             scrollAway()
             val row: Rect = inWindow().first { it.text() == "Calendar" && it.boundsInWindow.top > window.top + 40f }.boundsInWindow
             scene.click(row.center)
             scene.space()
             assertTrue(same(locked, hours()), "after a click on a row of its window: $locked, now ${hours()}")
+
+            scrollAway()
+            scene.click(grid)
+            scene.space()
+            assertTrue(same(locked, hours()), "after a click on the calendar: $locked, now ${hours()}")
 
             val away = scrollAway()
             val bar = inWindow().first { it.config.contains(SemanticsActions.SetText) }.boundsInWindow
