@@ -868,6 +868,20 @@ mode switched on last holds. A plan is made as if the mode lasted.
       with `q ≥ ANTICIPATION_MIN_Q` (0.5, above every automatic `q`) on a device whose automatic `q` would be the highest;
       otherwise only while one plan takes 200 ms at most, and all of them no more than 500 ms past what the re-lays of the moves it
       answered would have taken. On the user's account (141 tasks, a day shown) a plan takes 0.2 to 0.3 s: no script there.
+  - **Two equal tasks and nothing else: the schedule is CALCULATED, and no scheduler is called for as long as the hand holds**
+    (2026-12-31, the same example; `EqualTasks`, `SchedulerReducer.calculatedPlanOf`, `EqualTasksTest`,
+    `HeldScriptTest.a_block_dragged_for_minutes_calls_no_scheduler`).
+    - **Why**: the script above is renewed every seven seconds, and a hand that turns back is planned: ten minutes of drag called
+      the schedulers thousands of times.
+    - **What it depends on**: where the blocks are, every "no A" the hand left (user 2026-12-31: *Keep "no A"*), the chip, and what the
+      past leads to (`ScheduleFill.joinedAtLine`). It is tried at every move, whatever `q` and the device's means; the press's run ends
+      at its first plan. The calendar scrolled further is answered up to there (`Anticipation.shownFurther`).
+    - **What it declines**, back to the script above: another number of tasks, other priorities or minimums, screen breaks, sleep, the
+      user's rules, quantities, goals, periods that are not wholly yes or no (`SchedulerDomain.mayBeCalculated`,
+      `EqualTasks.problemOf`). It must decline what it does not model, never approximate it.
+    - **It looks to no end, the schedulers to a horizon**: judged on a horizon the two can differ. Known: one drag, block 90 min behind
+      the line, planned 120 h ahead, where the score prefers the scheduler's plan; not at 96 h nor at 168 h.
+    - `SchedulerEngine.calculatesHeld` turns it off, for the tests of the script above.
   - **Without a script, a press that anticipates keeps its run and lays it at every new position** (2026-12-20;
     `anticipatesHeldMoves`, `Anticipation.relay`): one fill of the state the hand now makes, the rules the press's run has found
     competing in it as a seed (`RefreshSchedule` with a negative `generation`: no granted search, nothing recorded or published,

@@ -112,7 +112,7 @@ class HeldBlockBestScheduleTest : HeldBlockExample() {
     }
 
     /** The drag itself, through the engine: the press [pressed] minutes ahead, its run let to plan its whole reach, then the hand moves. */
-    private fun drag(anticipating: Boolean, pressed: Long = 150): List<Judged> {
+    private fun drag(anticipating: Boolean, pressed: Long = 150, calculated: Boolean = false): List<Judged> {
         val judged = ArrayList<Judged>()
         CalendarHorizonFixture.show(12 * HOUR)
         runTest {
@@ -125,6 +125,7 @@ class HeldBlockBestScheduleTest : HeldBlockExample() {
                     tz = TimeZone.UTC, deviceKind = DeviceKind.Desktop, screenActive = { true }, runReachMillis = 12 * HOUR,
                 )
             engine.anticipates = { _, _, _ -> anticipating }
+            engine.calculatesHeld = calculated
             val s = account(NOW)
             engine.planHeld(heldAt(s, NOW, pressed))
             settle(this)
@@ -154,6 +155,12 @@ class HeldBlockBestScheduleTest : HeldBlockExample() {
     fun a_drag_that_anticipates_shows_the_best_schedule_as_the_block_moves() {
         // (pressed at 50 min, the block's panel is stretched to 110 min: moved to the line, the block lies inside it)
         for (pressed in listOf(150L, 50, 100)) assertWithin(BEST, "pressed at $pressed min, then moved", drag(anticipating = true, pressed))
+    }
+
+    /** As in the app, where the example's schedule is calculated ([org.example.project.scheduler.domain.EqualTasks]). */
+    @Test
+    fun a_drag_that_is_calculated_shows_the_best_schedule_as_the_block_moves() {
+        for (pressed in listOf(150L, 50, 100)) assertWithin(0.0005, "pressed at $pressed min, calculated", drag(anticipating = false, pressed, calculated = true))
     }
 
     @Test

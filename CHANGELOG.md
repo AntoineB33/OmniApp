@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### Two equal tasks: a dragged block calls no scheduler — 2026-12-31
+
+User: *"The app would easily end up with a generated script that guarantees the best possible schedule and doesn't call the schedulers as long as
+the user just keeps dragging the block"*, *"Make the fix"*, and, of what is left where the block went, *"Keep "no A""*.
+- **Before**: the script of a held block was renewed every seven seconds and a hand that turned back was planned: 8,754 runs in ten minutes of drag.
+- **Now**, with two tasks of equal priority and minimum and nothing else: the schedule is calculated at each move (`EqualTasks`). No run.
+- **Any other account** is as before.
+- `EqualTasksTest`, `HeldScriptTest`, `HeldBlockBestScheduleTest`. Nothing persisted changes. Client rebuild; no Supabase deploy.
+
 ### A sub-list on every branch from several nodes — 2026-12-31
 
 User, `docs/general/directed graph.md` § *Definition*: *"A "sub-list" associated to nodes P means that any branch from a node P has at one point this

@@ -62,6 +62,8 @@ class HeldScriptTest : HeldBlockExample() {
         /** Whether *"q is high and the resources are high too"*; if not, the script may take [advanceMillis] more than it saves. */
         rich: Boolean = true,
         advanceMillis: Long = 0L,
+        /** Whether the example's schedule is calculated, as in the app; if not, it stands for the accounts whose script is made of plans. */
+        calculated: Boolean = false,
     ) {
         val now: Long get() = NOW + scope.testScheduler.currentTime
         val shownUntil = NOW + 12 * HOUR
@@ -82,6 +84,7 @@ class HeldScriptTest : HeldBlockExample() {
             // (the first stage of a press is always easy here: what is decided after it is the rest)
             engine.anticipates = { _, _, relayMillis -> rich || relayMillis != Long.MAX_VALUE }
             engine.heldScriptAdvanceMillis = advanceMillis
+            engine.calculatesHeld = calculated
             engine.heldRelaySink = { waited++ }
             engine.setCalendarHorizon(shownUntil)
             // (another test's engine may still run on a thread of its own)
@@ -131,9 +134,11 @@ class HeldScriptTest : HeldBlockExample() {
      * the app's own score, "no A" where the block was being no part of the example's ([cost]). In runs five seconds short of
      * their minimum ([org.example.project.scheduler.domain.ScheduleFill.Result.over]).
      */
-    private fun over(rig: Rig, held: SchedulerState, drawn: SchedulerState, what: String): Double {
-        val rules = SchedulerDomain.planInForce(drawn, rig.now)
-        val found = SchedulerReducer.planOfHeld(held, rig.now, rig.shownUntil + 4 * HOUR, emptyList(), rules, 0L)!!
+    private fun over(rig: Rig, held: SchedulerState, drawn: SchedulerState, what: String): Double = over(rig.now, rig.shownUntil, held, drawn, what)
+
+    private fun over(now: Long, shownUntil: Long, held: SchedulerState, drawn: SchedulerState, what: String): Double {
+        val rules = SchedulerDomain.planInForce(drawn, now)
+        val found = SchedulerReducer.planOfHeld(held, now, shownUntil + 4 * HOUR, emptyList(), rules, 0L)!!
         return assertNotNull(found.over, "$what: it may be laid as it is")
     }
 
@@ -318,6 +323,64 @@ class HeldScriptTest : HeldBlockExample() {
         hand.at(0)
         rig.rest()
         assertNotNull(hand.at(1).said)
+    }
+
+    /**
+     * The same on the calendar, the chip going on and the hand turning back over "no A" it left: *"doesn't call the schedulers as
+     * long as the user just keeps dragging the block"*. Ten minutes of dragging, a position every two seconds; what was drawn is
+     * judged once the hand is done, the judge being a run of the scheduler itself.
+     */
+    @Test
+    fun a_block_dragged_for_minutes_calls_no_scheduler() = runTest {
+        val rig = Rig(this, calculated = true)
+        val hand = Hand(rig, account(NOW))
+        hand.at(0)
+        rig.rest()
+        val runs = rig.runs
+        val late = ArrayList<Long>()
+        class Drawn(val what: String, val at: Long, val held: SchedulerState, val plan: SchedulerState)
+        val drawn = ArrayList<Drawn>()
+        for (x in (1L..75L) + (74L downTo -100L) + (-99L..-50L)) {
+            advanceTimeBy(2_000)
+            val preview = hand.at(x)
+            if (preview.said == null) late += x
+            runCurrent()
+            drawn += Drawn("moved by $x min, ${(rig.now - NOW) / 1000} s after the press", rig.now, preview.state, assertNotNull(hand.drawn(preview), "moved by $x min"))
+        }
+        val called = rig.runs - runs
+        println("dragged for ${(rig.now - NOW) / 1000} s: $called runs of the scheduler, ${late.size} frames that had to wait")
+        val overs = LinkedHashMap<String, Double>()
+        for (d in drawn.filterIndexed { i, _ -> i % 6 == 0 }) overs[d.what] = over(d.at, rig.shownUntil, d.held, d.plan, d.what)
+        println("worst ${overs.entries.sortedByDescending { it.value }.take(8)}, ${overs.values.count { it > 1.0 }} of ${overs.size} over 1")
+        assertEquals(0, called, "the schedulers are not called while the block is dragged")
+        assertEquals(emptyList(), late, "every move has its schedule in the frame that draws it")
+        assertTrue(overs.values.all { it <= 12.0 }, "very good everywhere: $overs")
+    }
+
+    /** Whatever the device can spend, and by its bounds too; the calendar scrolled while the hand rests has the rest of it. */
+    @Test
+    fun what_is_calculated_needs_no_means_and_follows_the_calendar() = runTest {
+        for (edge in CalendarEdge.entries) {
+            val rig = Rig(this, rich = false, advanceMillis = -1L, calculated = true)
+            rig.engine.anticipates = { _, _, _ -> false }
+            val hand = Hand(rig, account(NOW), edge)
+            hand.at(if (edge == CalendarEdge.End) 1 else -1)
+            rig.rest()
+            val runs = rig.runs
+            val drawn = (2L..60L).map { if (edge == CalendarEdge.End) it else -it }.map { x ->
+                advanceTimeBy(1_000)
+                val preview = hand.at(x)
+                Triple(x, preview.state, assertNotNull(preview.said, "$edge moved by $x min")).also { runCurrent() } to rig.now
+            }
+            rig.engine.setCalendarHorizon(NOW + 60 * HOUR)
+            runCurrent()
+            assertEquals(0, rig.runs - runs, "$edge: no scheduler is called")
+            val shown = assertNotNull(rig.engine.heldPlan.value).planned.panels.filter { it.auto }.maxOf { it.endEpochMillis }
+            assertTrue(shown >= NOW + 60 * HOUR, "$edge: the hand at rest, the calendar has all it shows, to ${(shown - NOW) / HOUR} h")
+            val overs = drawn.filterIndexed { i, _ -> i % 5 == 0 }.associate { (d, now) -> d.first to over(now, rig.shownUntil, d.second, d.third, "$edge moved by ${d.first} min") }
+            assertVeryGood("$edge held, calculated", overs)
+            rig.engine.planHeld(null)
+        }
     }
 
     /** A schedule is the best one from where the chip was: as the chip moves on, the script is made again from where it is. */

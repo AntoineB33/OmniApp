@@ -464,9 +464,7 @@ internal object ScheduleFill {
 
         val model = modelOf(input, quantities, from, to)
         val line = (input.nowMillis ?: input.startMillis).coerceIn(from, input.startMillis)
-        val joinTo = line + joinSpanMillis(model)
-        val scratch = modelOf(input, quantities, line, joinTo)
-        val joined = org.example.project.perf.Perf.measure("fill.join") { join(model, input.history, line, scratch, joinPlanner(scratch)) }
+        val joined = joinAt(input, quantities, model, line)
         val cursor = carryOn(model, joined.cursor, input.history, line, input.startMillis)
         // The result's own continuation from x competes as a seed where this fill starts at the line (an extension
         // carries on its kept head instead): the search keeps it unless it finds better from the same state.
@@ -893,6 +891,21 @@ internal object ScheduleFill {
 
     /** The longest stretch x is chosen over ([joinSpanMillis]). */
     private const val JOIN_REACH_CAP_MILLIS: Long = 45L * 24 * HOUR_MILLIS
+
+    /** The result without the past, joined at [lineMillis] ([join]). */
+    private fun joinAt(input: Input, quantities: List<PlanQuantity>, model: ScoreModel, lineMillis: Long): Join {
+        val scratch = modelOf(input, quantities, lineMillis, lineMillis + joinSpanMillis(model))
+        return org.example.project.perf.Perf.measure("fill.join") { join(model, input.history, lineMillis, scratch, joinPlanner(scratch)) }
+    }
+
+    /**
+     * What a plan of [input] made at the line goes on from, which is all it knows of the past, with the model it is on: for a schedule
+     * that is calculated ([EqualTasks]).
+     */
+    fun joinedAtLine(input: Input): Pair<ScoreModel, ScoreCursor> {
+        val model = modelOf(input, emptyList(), input.startMillis - input.lookbackMillis, input.horizonMillis)
+        return model to joinAt(input, emptyList(), model, input.startMillis).cursor
+    }
 
     /** The planner of the result without the past over [scratch]: the window rules alone ([ScheduleOptimizer.windowPlan]). */
     private fun joinPlanner(scratch: ScoreModel): (ScoreCursor, Double) -> List<ScheduleOptimizer.Run> =

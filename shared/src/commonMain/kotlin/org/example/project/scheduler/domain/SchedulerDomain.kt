@@ -6107,7 +6107,16 @@ object SchedulerDomain {
         // Whether each run names who would be there if its own task could not ([alternativeTaskAt]). Nobody asks it of a held
         // block's plans, and with many tasks naming them all is half the work of a plan.
         alternatives: Boolean = true,
+        // The schedule as a calculation, no scheduler run ([EqualTasks]): [NotCalculated] where the state is not one of those it is for.
+        calculated: Boolean = false,
     ): List<TaskPanel> {
+        if (calculated) {
+            if (!mayBeCalculated(state)) throw NotCalculated()
+            return fillScheduleUninstrumented(
+                state, nowMillis, timeZone, horizonMillis, null, tpMode, frozenBreaks = frozenBreaks, alternatives = false, calculated = true,
+                idleSink = { idle -> idleSink?.invoke(idle()) },
+            )
+        }
         fillObserver?.invoke()
         // What is laid over the plan ([TaskLanes]) is laid once the plan is made, which knows nothing of it.
         val lanes = TaskLanes.of(state)?.takeIf { it.over.isNotEmpty() }
@@ -6202,6 +6211,14 @@ object SchedulerDomain {
         )
         return panels
     }
+
+    /** The schedule of this state is not one that is calculated ([EqualTasks]). */
+    internal class NotCalculated : RuntimeException()
+
+    /** What tells most accounts from those of [EqualTasks] before anything is read of the line: two tasks, no break, no rule of the user's. */
+    internal fun mayBeCalculated(state: SchedulerState): Boolean =
+        state.automaticSchedule && state.screenBreaks.isEmpty() && state.userRules.isBlank() && state.panels.none(::isLaneRun) &&
+            state.tasks.keys.asSequence().filter { isPlaceableTask(state, it) && isLeafTask(state, it) }.take(3).count() == 2 && TaskLanes.of(state)?.over.isNullOrEmpty()
 
     /** One lane of [TaskLanes] for [fillScheduleUninstrumented] to lay: its tasks, the part of the time each is given, and where the fill starts. */
     private class LaneFill(val tasks: List<TaskId>, val shares: Map<TaskId, Double>, val startMillis: Long)
@@ -7389,6 +7406,8 @@ object SchedulerDomain {
         overSink: ((Double?) -> Unit)? = null,
         /** Whether each run names who would be there if its own task could not ([fillSchedule]). */
         alternatives: Boolean = true,
+        /** The runs are [EqualTasks]' ([fillSchedule]). */
+        calculated: Boolean = false,
     ): List<TaskPanel> {
         val horizon = maxOf(horizonMillis, nowMillis)
         // `docs/scheduler/scheduler requirements.md`: the pre-placed tasks and restrictive periods can be in infinite patterns.
@@ -7808,7 +7827,8 @@ object SchedulerDomain {
             quantityMostSink(fillInput.quantities.zip(ScheduleFill.quantityMost(fillInput)))
             return emptyList()
         }
-        val filled = ScheduleFill.run(fillInput)
+        val filled =
+            if (calculated) ScheduleFill.Result(EqualTasks.plan(fillInput) ?: throw NotCalculated(), null) else ScheduleFill.run(fillInput)
         if (checked != null) overSink?.invoke(filled.over)
         if (found != null) return emptyList()
         cycleSink?.invoke(filled.cycle)

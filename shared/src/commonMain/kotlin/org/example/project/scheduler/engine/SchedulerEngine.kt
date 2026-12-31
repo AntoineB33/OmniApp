@@ -924,6 +924,7 @@ class SchedulerEngine(
      */
     fun setCalendarHorizon(endMillis: Long?) {
         _calendarHorizonEndMillis.value = endMillis
+        anticipation?.shownFurther()
     }
 
     /** How far a run goes when nothing else bounds it: the ceiling where the work budget decides, else a week. */
@@ -2972,6 +2973,8 @@ class SchedulerEngine(
             if (first) anticipation.decide(mark.elapsedNow().inWholeMilliseconds)
             first = false
             anticipation.found(planned)
+            // The script is found, and it says the schedule wherever the hand goes: nothing is left to look for.
+            if (anticipation.calculates) throw kotlinx.coroutines.CancellationException("the schedule of what is held is calculated")
         }
 
         override fun stage(horizonEndMillis: Long) {
@@ -3063,14 +3066,45 @@ class SchedulerEngine(
         private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
         private var relays: Job? = null
 
+        /**
+         * Whether the schedule is calculated from where the block, the "no A" it left and the chip are
+         * ([SchedulerReducer.calculatedPlanOf]): the whole of the script then, for as long as the hand holds the block, whatever
+         * the device can spend — it costs less than one re-lay.
+         */
+        @Volatile
+        var calculates = false
+            private set
+
+        private fun calculated(held: SchedulerState): SchedulerState? {
+            val now = clock.nowMillis()
+            // (a day where no calendar says how far it shows)
+            val shown = maxOf(_calendarHorizonEndMillis.value ?: (now + HELD_SCRIPT_SEARCH_MILLIS), now)
+            calculatedUntil = shown + HELD_SCRIPT_PAST_SHOWN_MILLIS
+            return SchedulerReducer.calculatedPlanOf(held, now, calculatedUntil)
+        }
+
+        /** How far what was calculated last goes. */
+        @Volatile
+        private var calculatedUntil = 0L
+
+        /** The calendar shows another stretch: no run goes on to reach it, so a hand that rests is answered up to there. */
+        fun shownFurther() {
+            if (!calculates || shownUntil() <= calculatedUntil) return
+            hand.said = false
+            wake.trySend(Unit)
+        }
+
         fun decide(firstStageMillis: Long) {
-            on = anticipates(vm.state.value.planQ(), heldResourcesHigh(), firstStageMillis)
+            calculates = calculatesHeld && calculated(source) != null
+            on = calculates || anticipates(vm.state.value.planQ(), heldResourcesHigh(), firstStageMillis)
             if (on == true) relays = scope.launch { for (signal in wake) answer() }
         }
 
         fun found(planned: SchedulerState) {
-            val press = HeldPlan(source, planned)
+            val press = HeldPlan(source, (if (calculates) calculated(source) else null) ?: planned)
             found = press
+            // (the run ends here: a move that is not one of those calculated is planned as far as the calendar shows)
+            if (calculates) reached = maxOf(shownUntil(), clock.nowMillis())
             val now = hand
             if (now.held === source && !now.answered()) _heldPlan.value = press
             if (now.held !== source || (scripts && maker == null)) wake.trySend(Unit)
@@ -3107,7 +3141,8 @@ class SchedulerEngine(
         }
 
         /** What the script says of [held], the hand being at [place]; null where it does not answer. */
-        fun answerAt(held: SchedulerState, place: HeldPlace): SchedulerState? = said { it.at(held, place, clock.nowMillis()) }
+        fun answerAt(held: SchedulerState, place: HeldPlace): SchedulerState? =
+            (if (calculates) calculated(held) else null) ?: said { it.at(held, place, clock.nowMillis()) }
 
         /** What [read] finds in the script, or in the one before it. */
         private inline fun <T : Any> said(read: (HeldScript) -> T?): T? {
@@ -3165,6 +3200,8 @@ class SchedulerEngine(
             val at = hand
             // (the script may have come to where the hand is since the calendar read it there)
             if (!at.said && at.place != null) answerAt(at.held, at.place)?.let { publish(at, it) }
+            else if (!at.said && calculates) calculated(at.held)?.let { publish(at, it) }
+            if (at.said && calculates) return
             val maker = if (at.place == null) null else makerNow()
             if (maker == null || at.place == null) {
                 if (at.held !== source && !at.said) relay(at.held, press)
@@ -3252,6 +3289,9 @@ class SchedulerEngine(
 
     /** Told the cost of every plan a move of a held press waited for ([Anticipation]) — a test's view of them. */
     internal var heldRelaySink: (millis: Long) -> Unit = {}
+
+    /** Whether what is held is calculated where it can be ([Anticipation.calculates]); a test of the scripts that are not turns it off. */
+    internal var calculatesHeld: Boolean = true
 
     /** [HELD_SCRIPT_ADVANCE_MILLIS]; a test lets a script be made whole, or not at all. */
     internal var heldScriptAdvanceMillis: Long = HELD_SCRIPT_ADVANCE_MILLIS

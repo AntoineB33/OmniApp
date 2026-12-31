@@ -1293,7 +1293,10 @@ object SchedulerReducer {
      * in-reducer re-plans answering a press carry, and a press must be in the state before it returns — so
      * that rule is held here, where every fill passes, rather than in whichever seam was installed.
      */
-    private fun abandoned(generation: Long): Boolean = generation != 0L && planAbandoned(generation)
+    private fun abandoned(generation: Long): Boolean = generation != 0L && generation != CALCULATED && planAbandoned(generation)
+
+    /** The generation of a plan that is calculated in the frame that asks for it ([calculatedPlanOf]): nobody's run, never superseded. */
+    private const val CALCULATED: Long = Long.MIN_VALUE
 
     /**
      * Run [plan] unless it is abandoned part-way ([planAbandoned]), in which case [state] is handed back
@@ -4483,6 +4486,7 @@ object SchedulerReducer {
         checked: List<RulePlacement>? = null,
         overSink: ((Double?) -> Unit)? = null,
         giveUp: () -> Boolean = { false },
+        calculated: Boolean = false,
     ): SchedulerState {
         // Superseded before it even got the CPU (a burst of edits, a stage queued behind a longer one):
         // stop before the advance rather than at the first checkpoint inside the search.
@@ -4522,6 +4526,7 @@ object SchedulerReducer {
                 checked = checked,
                 overSink = overSink,
                 alternatives = generation >= 0L, // (a run on a held input, below)
+                calculated = calculated,
             )
         if (instant) org.example.project.perf.InstantTrace.mark("fill done")
         // A run asked for whole is its series and its last script at once; one asked for up to a cap goes on.
@@ -4534,6 +4539,21 @@ object SchedulerReducer {
         // A run on a HELD input (a negative generation, `SchedulerEngine.planHeld`) is nobody's set of rules yet.
         if (generation >= 0L) recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
         return result
+    }
+
+    /**
+     * The best schedule of [held] up to [untilMillis] where it is a calculation and no run of a scheduler
+     * ([org.example.project.scheduler.domain.EqualTasks]); null where it is not one.
+     */
+    fun calculatedPlanOf(held: SchedulerState, nowMillis: Long, untilMillis: Long): SchedulerState? {
+        if (!SchedulerDomain.mayBeCalculated(held)) return null
+        return try {
+            org.example.project.perf.Perf.measure("scheduler.calculated") {
+                reduceRefreshSchedule(held, nowMillis, generation = CALCULATED, untilMillis = untilMillis, calculated = true)
+            }
+        } catch (e: SchedulerDomain.NotCalculated) {
+            null
+        }
     }
 
     /**
