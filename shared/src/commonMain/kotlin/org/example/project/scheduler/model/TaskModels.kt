@@ -322,7 +322,21 @@ data class ScreenBreak(
      * migration 20260724000000). Blank on an ad-hoc break, which simply has no server-side configuration.
      */
     val key: String = "",
+    /** The goals it is placed for, once the account changed them ([org.example.project.scheduler.domain.EyeGoals.on]). Null: the text's, at this length and wait. */
+    val goals: List<EyeGoal>? = null,
 )
+
+/**
+ * One goal of the eye breaks (`docs/scheduler/default constraints and optimization goals.md`): in `[s, s + withinMillis]`, from every `s` with
+ * "high eye-strain" ([light]: "light eye-strain") on, one of the [rests] of "eye rest and moving" or "sleep".
+ */
+data class EyeGoal(val light: Boolean, val withinMillis: Long, val rests: List<EyeRest>)
+
+/** [count] separate stretches of [lengthMillis] on end, each. */
+data class EyeRest(val count: Int, val lengthMillis: Long)
+
+/** The guided squeeze-blinks of a day: [times] of them, as many as leaves [leastApartMillis] to [mostApartMillis] between them. */
+data class BlinkGoal(val times: Int = 3, val leastApartMillis: Long = 3 * 60 * 60_000L, val mostApartMillis: Long = 8 * 60 * 60_000L)
 
 /**
  * An **alarm** (PRD §18): a wall-clock time of day at which every phone signed in to the account rings.

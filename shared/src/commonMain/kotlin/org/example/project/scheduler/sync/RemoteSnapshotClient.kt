@@ -749,6 +749,18 @@ class RemoteSnapshotClient(
         if (!response.status.isSuccess()) throw response.toException()
     }
 
+    /** Upserts the account's own length of an eye break in `break_config` (null: the server's), leaving what else that row says. */
+    suspend fun upsertBreakLength(session: SupabaseSession, lengthMillis: Long?) {
+        val response =
+            http.post("${config.restUrl}/break_config") {
+                authHeaders(session)
+                header("Prefer", "resolution=merge-duplicates,return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(json.encodeToString(BreakLengthUpsert(session.userId, "5min_break", lengthMillis, "Your pause is over. You can resume your work.")))
+            }
+        if (!response.status.isSuccess()) throw response.toException()
+    }
+
     /**
      * PRD §15 clean screen-off: invokes the `pause-cue` Edge Function (**e1** — the one that *decides* whether a
      * data payload must be sent) directly, with this device's own user JWT, the moment this device's screen goes
@@ -1014,6 +1026,15 @@ private data class PublishPresenceArgs(
 private data class PublishNextBreakArgs(
     @SerialName("p_break_5min_due_ms") val fiveMinDueMs: Long?,
     @SerialName("p_break_15min_due_ms") val fifteenMinDueMs: Long?,
+)
+
+/** A row of `break_config`. The message is what the server would otherwise say is "5 minute". */
+@Serializable
+private data class BreakLengthUpsert(
+    @SerialName("user_id") val userId: String,
+    @SerialName("break_kind") val kind: String,
+    @SerialName("length_ms") val lengthMs: Long?,
+    @SerialName("voice_message") val message: String,
 )
 
 /**

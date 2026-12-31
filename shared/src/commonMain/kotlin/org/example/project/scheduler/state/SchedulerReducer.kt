@@ -749,6 +749,13 @@ object SchedulerReducer {
                 settingsUnit(state, "Period notifications tell the timeline") { reduceSetPeriodTellsTimeline(it, intent.kind, intent.tellsTimeline) }
             is SchedulerIntent.SetPeriodGuidesBlinks ->
                 settingsUnit(state, if (intent.guidesBlinks) "Guided blinks on" else "Guided blinks off") { reduceSetPeriodGuidesBlinks(it, intent.kind, intent.guidesBlinks) }
+            is SchedulerIntent.SetEyeGoals ->
+                settingsUnit(state, "Eye break goals", coalesceKey = "setting/eyeGoals") {
+                    val goals = org.example.project.scheduler.domain.EyeGoals.normalized(intent.goals)
+                    if (it.eyeGoals == goals) it else it.copy(eyeGoals = goals)
+                }
+            is SchedulerIntent.SetBlinkGoal ->
+                settingsUnit(state, "Squeeze-blinks goal", coalesceKey = "setting/blinkGoal") { if (it.blinkGoal == intent.goal) it else it.copy(blinkGoal = intent.goal) }
             is SchedulerIntent.RecordBlinkSet ->
                 if (intent.atMillis in state.blinkSets) state
                 else state.copy(blinkSets = org.example.project.scheduler.domain.BlinkSet.kept(state.blinkSets + intent.atMillis))
@@ -7233,8 +7240,8 @@ private fun reduceSetPeriodCombinations(
 }
 
 /**
- * The Search window's Reset of the default periods [kindsRaw]: their drawing overrides dropped and their combination
- * rules put back ([PeriodKinds.combinationsReset]). A kind of the account's own, or one the account does not hold, is
+ * The Search window's Reset of the default periods [kindsRaw]: their drawing overrides dropped, their combination
+ * rules put back ([PeriodKinds.combinationsReset]), and what the eye breaks are for. A kind of the account's own, or one the account does not hold, is
  * ignored; a reset that changes nothing is a no-op.
  */
 private fun reduceResetPeriodKinds(state: SchedulerState, kindsRaw: List<String>): SchedulerState {
@@ -7244,8 +7251,11 @@ private fun reduceResetPeriodKinds(state: SchedulerState, kindsRaw: List<String>
     if (kinds.isEmpty()) return state
     val styles = state.periodKindStyles - kinds
     val combinations = PeriodKinds.combinationsReset(state.periodCombinations, kinds)
-    if (styles.size == state.periodKindStyles.size && combinations === state.periodCombinations) return state
-    return state.copy(periodKindStyles = styles, periodCombinations = combinations)
+    val eyes = kinds.any { it in PeriodKinds.BREAK_KINDS }
+    val eyeGoals = state.eyeGoals.takeUnless { eyes }
+    val blinkGoal = if (eyes) org.example.project.scheduler.model.BlinkGoal() else state.blinkGoal
+    if (styles.size == state.periodKindStyles.size && combinations === state.periodCombinations && eyeGoals == state.eyeGoals && blinkGoal == state.blinkGoal) return state
+    return state.copy(periodKindStyles = styles, periodCombinations = combinations, eyeGoals = eyeGoals, blinkGoal = blinkGoal)
 }
 
 /**

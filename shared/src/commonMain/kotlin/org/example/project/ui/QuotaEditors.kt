@@ -551,7 +551,7 @@ internal fun DayField(date: LocalDate?, blank: String, today: LocalDate, enabled
  * left in an edit they meant to leave (anomaly 2026-10-04). [onLeft] runs when the field loses the focus, however.
  */
 @Composable
-private fun Modifier.endsEditOnOutsidePress(onLeft: () -> Unit = {}): Modifier {
+internal fun Modifier.endsEditOnOutsidePress(onLeft: () -> Unit = {}): Modifier {
     val focusManager = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     return this

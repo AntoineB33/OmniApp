@@ -107,7 +107,7 @@ object ScriptOfPlan {
     /** What every script of the app waits for, besides the chip's position ([askingAt]). */
     fun standing(state: SchedulerState): List<Event> {
         val acted =
-            SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks).mapNotNull { spec ->
+            SchedulerDomain.dynamicPeriodSpecs(state.eyeBreaks).mapNotNull { spec ->
                 val kind = kindOfBreakLabel(spec.label) ?: return@mapNotNull null
                 val again = Region.of(Interval.of(Pos.ZERO, Pos(Rational.of(spec.durationMillis, 1000)), false, true))
                 Event(ChipOn(USER_ACTION, also = kind), listOf(EditAction(listOf(Op.put(kind, again)), fromChip = true), RerunAction()))

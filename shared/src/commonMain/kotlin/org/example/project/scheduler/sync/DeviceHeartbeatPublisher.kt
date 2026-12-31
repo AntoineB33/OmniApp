@@ -43,6 +43,8 @@ data class PresenceState(val deviceId: String)
 data class NextBreakState(
     val fiveMinDueMillis: Long?,
     val fifteenMinDueMillis: Long?,
+    /** How long the first of them is, where the account's own goals say it (`SchedulerState.eyeGoals`). Null: the server's five minutes. */
+    val fiveMinLengthMillis: Long? = null,
 )
 
 /**
@@ -100,6 +102,9 @@ class DeviceHeartbeatPublisher(
     private val nextBreak = MutableStateFlow<BreakRequest?>(null)
     private var job: Job? = null
     private var breakJob: Job? = null
+
+    // The break length the server was last told of, by this run: null is the server's own, which it needs no telling of.
+    private var toldLength: Long? = null
 
     /**
      * Bumped on every inactive→active transition, and carried in the dedupe key below so that transition
@@ -170,7 +175,14 @@ class DeviceHeartbeatPublisher(
             val state = request?.state ?: return@collectLatest
             var backoff = BREAK_RETRY_MIN_MILLIS
             while (coroutineContext.isActive) {
-                val failure = runCatching { gateway.publishNextBreak(state) }.exceptionOrNull()
+                val failure =
+                    runCatching {
+                        if (state.fiveMinLengthMillis != toldLength) {
+                            gateway.publishBreakLength(state.fiveMinLengthMillis)
+                            toldLength = state.fiveMinLengthMillis
+                        }
+                        gateway.publishNextBreak(state)
+                    }.exceptionOrNull()
                 if (failure == null) {
                     Diagnostics.log(
                         "next breaks published: 5min_due=${state.fiveMinDueMillis} " +

@@ -265,6 +265,9 @@ object SnapshotMerge {
                     pickNullable(base.sleepingSinceMillis, local.sleepingSinceMillis, remote.sleepingSinceMillis, f("sleepingSinceMillis")),
                 // The sets done on either side: facts, never taken back.
                 blinkSets = org.example.project.scheduler.domain.BlinkSet.kept(local.blinkSets + remote.blinkSets),
+                // Each is one value: a goal of one device's beside the other's would be a set nobody wrote.
+                eyeGoals = pickNullable(base.eyeGoals, local.eyeGoals, remote.eyeGoals, f("eyeGoals")),
+                blinkGoal = pick(base.blinkGoal, local.blinkGoal, remote.blinkGoal, f("blinkGoal")),
                 modeSwitches = org.example.project.scheduler.domain.LineModes.merged(base.modeSwitches, local.modeSwitches, remote.modeSwitches),
                 // Per switch: what one does is a whole value.
                 modeActions = mergeKeyed(base.modeActions, local.modeActions, remote.modeActions, { k -> n("modeActions")(k) }) { bb, ll, rr, lw -> pick(bb, ll, rr, lw) },

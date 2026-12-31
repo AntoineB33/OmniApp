@@ -267,6 +267,8 @@ class DeviceDataTest {
         advanceUntilIdle()
         phone.sync.publishPresence(org.example.project.scheduler.sync.PresenceState("phone"))
         phone.sync.publishNextBreak(org.example.project.scheduler.sync.NextBreakState(t0 + 1, t0 + 2))
+        phone.sync.publishBreakLength(120_000)
+        assertEquals(1L, server.table("break_config").writes, "the cue's too")
         assertTrue(phone.sync.isGuest && phone.sync.signedIn, "the cue has its account")
         assertTrue(server.requestsByCall.keys.any { "publish_presence" in it } && server.requestsByCall.keys.any { "publish_next_break" in it }, server.requestsByCall.toString())
         assertEquals(0L, server.dataWrites(), server.requestsByCall.toString())

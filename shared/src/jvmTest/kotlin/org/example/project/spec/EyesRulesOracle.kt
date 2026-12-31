@@ -15,6 +15,8 @@ package org.example.project.spec
  *  - **A break is not made longer** to reach an hour it does not touch: another one has to have its place beside it.
  *  - **An hour that cannot be had any more** wants the break at the first place there is (*"the necessary distance to extend i must be as low
  *    as possible"*).
+ *  - **Other goals of that form** ([Goal], *"Any change of those set of rules and goals"*) are judged the same; of the ways one leaves, the one that
+ *    takes the least of the time is the one to have.
  *  - **A break no hour needs is a fault** (*"Minimize periods with no task"*).
  */
 internal object EyesRulesOracle {
@@ -48,6 +50,19 @@ internal object EyesRulesOracle {
         return AtChip(span)
     }
 
+    /** In every `[s, s + within]`, one of [ways]: so many stretches of so long. */
+    data class Goal(val less: Boolean, val within: Long, val ways: List<Pair<Int, Long>>) {
+        /** One stretch as long as the way takes evenly spread, the work between its rests included, is all of them. */
+        fun has(way: Pair<Int, Long>, t: List<Span>): Boolean =
+            t.count { it.length >= way.second - 2 } >= way.first || t.any { it.length >= (way.first - 1) * ((within + way.second) / way.first) + way.second - 2 }
+
+        /** The way that takes the least of the time, [have] being there already. */
+        fun cheapest(have: List<Span>): Pair<Int, Long> =
+            ways.minByOrNull { (n, l) -> (n - have.count { it.length >= l - 2 }) * l.toDouble() / (within + l) }!!
+    }
+
+    val DEFAULT = listOf(Goal(false, HOUR, listOf(1 to 5 * MIN)), Goal(true, 2 * HOUR, listOf(1 to 15 * MIN, 2 to 5 * MIN)))
+
     data class Line(
         val now: Long,
         val until: Long,
@@ -75,6 +90,7 @@ internal object EyesRulesOracle {
         val placed: List<Break> = emptyList(),
         /** What the modes put behind the chip, and at it (a stretch ending at `now + 1`). */
         val modes: List<AtChip> = emptyList(),
+        val goals: List<Goal> = DEFAULT,
     )
 
     const val BED = "relaxing without screen"
@@ -116,11 +132,12 @@ internal object EyesRulesOracle {
     private class Hours(val line: Line, breaks: List<Break>) {
         private val points = line.actions.map { Span(it, it + 1) }
         private val withEyes = points + line.modes.filter { it.eyes }.map { it.span }
-        val stretches = merge(minus(line.placed.map { it.span }, withEyes) + breaks.map { it.span } + line.sleeps).filter { it.length >= 5 * MIN - 2 }
+        private val shortest = line.goals.flatMap { g -> g.ways.map { it.second } }.minOrNull() ?: (5 * MIN)
+        val stretches = merge(minus(line.placed.map { it.span }, withEyes) + breaks.map { it.span } + line.sleeps).filter { it.length >= shortest - 2 }
 
         /** Where there is a screen task, and of it the less intensive. */
         private val eyes = minus(
-            listOf(Span(line.now - 3 * HOUR, line.until)),
+            listOf(Span(line.now - maxOf(3 * HOUR, HOUR + (line.goals.maxOfOrNull { it.within } ?: 0L)), line.until)),
             minus(line.resting + line.placed.map { it.span }, withEyes) + breaks.map { it.span } + line.sleeps,
         )
         private val less = merge(minus(line.less, points + line.modes.filter { it.eyes && !it.less }.map { it.span }) + line.modes.filter { it.less }.map { it.span })
@@ -130,65 +147,64 @@ internal object EyesRulesOracle {
         )
         private val notFrom = merge(line.notFrom.map { it.second } + line.apart.flatMap { a -> (breaks + line.placed).map { Span(it.span.start - a.to + 1, it.span.end - a.from) } })
 
-        /** The first place from [x] on where a whole break can be, beside those there are. */
-        fun room(x: Long): Long {
+        /** The first place from [x] on where a whole break of [length] can be, beside those there are. */
+        fun room(x: Long, length: Long): Long {
             var y = maxOf(x, line.now)
             while (true) {
-                y = refused.firstOrNull { it.start < y + 5 * MIN && it.end > y }?.end ?: notFrom.firstOrNull { it.start <= y && y < it.end }?.end ?: return y
+                y = refused.firstOrNull { it.start < y + length && it.end > y }?.end ?: notFrom.firstOrNull { it.start <= y && y < it.end }?.end ?: return y
             }
         }
 
         /** Every `s` where the answer can change: where a screen task begins, every minute of it, and where the last stretch is out of reach. */
         private val hours: List<Long> = eyes.flatMap { e ->
-            generateSequence(e.start) { x -> (x + MIN).takeIf { it < e.end } }.toList() + (e.end - 1) + stretches.map { it.end + TOLERANCE + 1 }.filter { e.start <= it && it < e.end }
+            generateSequence(e.start) { x -> (x + MIN).takeIf { it < e.end } }.toList() + (e.end - 1) + (stretches.map { it.end + TOLERANCE + 1 } + line.actions).filter { e.start <= it && it < e.end }
         }
-            .filter { it + long(it) <= line.until }.distinct().sorted()
+            .distinct().sorted()
 
         fun isLess(s: Long) = less.any { it.start <= s && s < it.end }
 
-        /** How long `i` is from [s] on. */
-        fun long(s: Long) = if (isLess(s)) 2 * HOUR else HOUR
-        fun touching(s: Long) = stretches.filter { it.start <= s + long(s) + TOLERANCE && it.end >= s - TOLERANCE }
-        fun kept(s: Long): Boolean = touching(s).let { t -> if (isLess(s)) t.size >= 2 || t.any { it.length >= 15 * MIN - 2 } else t.isNotEmpty() }
+        fun touching(s: Long, g: Goal) = stretches.filter { it.start <= s + g.within + TOLERANCE && it.end >= s - TOLERANCE }
+        fun kept(s: Long, g: Goal): Boolean = touching(s, g).let { t -> g.ways.any { g.has(it, t) } }
 
-        /** The `s` whose hour lacks what it needs. */
-        val broken: List<Long> = hours.filterNot(::kept)
+        /** The `s` whose hour lacks what it needs, and by which goal. */
+        val broken: List<Pair<Long, Goal>> = hours.flatMap { s -> line.goals.filter { it.less == isLess(s) && s + it.within <= line.until && !kept(s, it) }.map { s to it } }
 
         /** Of those, the ones that could have it: by a break where there is none, begun at the chip or after it. */
-        fun avoidable(): List<Violation> = broken.mapNotNull { s ->
-            val last = s + long(s)
+        fun avoidable(): List<Violation> = broken.mapNotNull { (s, g) ->
+            val last = s + g.within
+            val length = g.cheapest(touching(s, g)).second
             if (last < line.now) {
                 // It cannot any more: the break is at the first place there is.
                 // (one of the two it wanted is all it had: it is lost, and one more after it would be for nothing)
-                if (touching(s).isNotEmpty()) return@mapNotNull null
-                val first = room(line.now)
+                if (touching(s, g).isNotEmpty()) return@mapNotNull null
+                val first = room(line.now, length)
                 val next = stretches.firstOrNull { it.end > line.now }
                 val after = stretches.any { it.start > last && it.end <= line.now }
                 return@mapNotNull if (after || next != null && next.start <= first + TOLERANCE) null else Violation("a break as soon as it can be", first, Kind.B5)
             }
             // (one the text leaves to be longer or not is none: two apart are asked for)
-            var x = room(maxOf(line.now, s - 5 * MIN))
+            var x = room(maxOf(line.now, s - length), length)
             while (x <= last - TOLERANCE) {
-                val hit = stretches.firstOrNull { it.start <= x + 5 * MIN && it.end >= x } ?: return@mapNotNull Violation("a break in the hour from there", s, Kind.B5)
-                x = room(maxOf(hit.end + 1, x + 1))
+                val hit = stretches.firstOrNull { it.start <= x + length && it.end >= x } ?: return@mapNotNull Violation("a break in the hour from there", s, Kind.B5)
+                x = room(maxOf(hit.end + 1, x + 1), length)
             }
             null
         }
     }
 
     /** The minutes a line's hours lack, and what its breaks take from the tasks: what the first goals count. */
-    fun broken(line: Line, breaks: List<Break>): List<Long> = Hours(line, breaks).broken
+    fun broken(line: Line, breaks: List<Break>): List<Long> = Hours(line, breaks).broken.map { it.first }.distinct()
 
     fun check(line: Line): List<Violation> {
         val out = ArrayList<Violation>()
         val hours = Hours(line, line.breaks)
         out += hours.avoidable()
         val short = hours.broken.toSet()
-        for (b in line.breaks.filter { it.span.start > line.now && it.span.end <= line.until - 2 * HOUR && it !in line.placed }) {
-            if (b.span.length < 5 * MIN - 2 && (line.sleeps + line.placed.map { it.span }).none { it.start == b.span.end }) out += Violation("a break of 5 minutes", b.span.start, b.kind)
+        for (b in line.breaks.filter { it.span.start > line.now && it.span.end <= line.until - (line.goals.maxOfOrNull { g -> g.within } ?: 0L) && it !in line.placed }) {
+            if (line.goals.none { g -> g.ways.any { kotlin.math.abs(b.span.length - it.second) <= 2 } } && (line.sleeps + line.placed.map { it.span }).none { it.start == b.span.end }) out += Violation("a break as long as a goal asks for", b.span.start, b.kind)
             val without = Hours(line, line.breaks - b)
             // (what the break itself is in place of is work too, without it)
-            if (without.broken.none { it !in short } && without.broken.none { it + without.long(it) < line.now }) out += Violation("a break no hour needs", b.span.start, b.kind)
+            if (without.broken.none { it !in short } && without.broken.none { (s, g) -> s + g.within < line.now }) out += Violation("a break no hour needs", b.span.start, b.kind)
         }
 
         // `"sleep" → "relaxing without screen" [-1h, 0] at l where it is possible`

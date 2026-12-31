@@ -67,6 +67,10 @@ class PresenceTickTest {
             breakWrites += state
         }
 
+        val lengths = mutableListOf<Long?>()
+
+        override suspend fun publishBreakLength(lengthMillis: Long?) { lengths += lengthMillis }
+
         override suspend fun notifyScreenOff() {
             screenOffReports++
         }
@@ -92,6 +96,18 @@ class PresenceTickTest {
 
         advanceTimeBy(180_001)
         assertEquals(4, gateway.beats, "three more beats in 3 min at t_a = 60 s")
+    }
+
+    @Test
+    fun the_length_of_a_break_is_told_when_the_account_has_its_own_and_once() = runTest {
+        val gateway = FakeGateway()
+        val publisher = DeviceHeartbeatPublisher(backgroundScope, gateway).also { it.start() }
+        for (state in listOf(breakState(1_000), breakState(2_000), breakState(3_000).copy(fiveMinLengthMillis = 120_000), breakState(4_000).copy(fiveMinLengthMillis = 120_000), breakState(5_000))) {
+            publisher.setNextBreak(state)
+            advanceTimeBy(600_000)
+        }
+        assertEquals(listOf(120_000L, null), gateway.lengths, "the default goals say nothing, and put the server's own back")
+        assertEquals(5, gateway.breakWrites.size)
     }
 
     @Test

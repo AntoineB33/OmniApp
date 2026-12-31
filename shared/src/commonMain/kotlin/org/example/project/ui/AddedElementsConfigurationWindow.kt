@@ -2927,7 +2927,7 @@ private fun AddedActionBlocks(
                 Text(
                     when {
                         values.size > 1 -> "mixed"
-                        values.singleOrNull() == true -> "15 gentle squeeze-blinks with a tone to open, close and close firmly, about 3 times a day"
+                        values.singleOrNull() == true -> "15 gentle squeeze-blinks with a tone to open, close and close firmly, about ${state.blinkGoal.times} times a day"
                         else -> "no blinks asked for"
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -2935,6 +2935,8 @@ private fun AddedActionBlocks(
                 )
             }
         }
+        SearchDomain.AddedAction.PeriodEyeGoals ->
+            EyeGoalsEditor(state.eyeGoals ?: org.example.project.scheduler.domain.EyeGoals.DEFAULT, state.blinkGoal, run.asIntentSink())
         SearchDomain.AddedAction.PeriodCombinations -> {
             // ONE list: every rule naming an added period, once (it was a section per period, a rule naming two of
             // them drawn twice).

@@ -252,6 +252,23 @@ needs the eyes.
 - The **end** of a break is a notification, not only a voice cue (§ *The Notifications switch* below).
 - A screen-break panel has **no Edit** (no editable object behind it). A sleep band's menu leads with Edit.
 
+### The goals are the account's
+
+User 2026-12-31, of the default goals: *"Any change of those set of rules and goals … must naturally be included in what the two schedulers are able to
+solve"*. `SchedulerState.eyeGoals` (`EyeGoal`: a kind of eye-strain, a time, and the ways to have it, so many rests of so long) and `blinkGoal`; synced,
+one History Unit an edit, edited under the eye break's *"Optimization goals"* (`EyeGoalsEditor`), put back by "Reset the default periods".
+
+- **One solver, the text's goals being its default**: nothing in `EyeBreaks` or `BreakMachine` holds a figure. Null is the text's; an empty list is
+  "no eye break", a choice.
+- **Read `state.eyeBreaks`, never `state.screenBreaks`**: the latter is the seed, without the account's goals.
+- **What cannot be had is kept as typed and asks for nothing** (`EyeGoals.problemOf`, said in red under it): a field writes at each key.
+- **A break is as long as the rest it is for**: a caller that needs one's end reads the break's, not `ScreenBreak.durationMillis` (the shortest).
+- **A rest as long as all of a goal's take evenly spread, the work between them included, is all of them** (an agent's reading, said in the editor):
+  else a goal of three rests would eat the evening before each night. The text's own goals never meet it.
+- **An action in "light eye-strain" is remembered by the machine** like one in a rest: it is a point of the high one.
+- **The server is told the length** (`break_config.length_ms`, by `publishBreakLength`) by an account with its own goals alone, when it changes.
+- Judged with random goals: `EyeBreaksTest` (one of each kind: every line; several of a kind: 15 of 1,000 may lack one), `BreakMachineFuzzTest`.
+
 ### The guided blinks
 
 *""15 squeeze-blinks""*, § *Eye breaks* of the user's default goals (2026-12-30; until later that day: at the first break 5 h after the last set).
@@ -260,7 +277,7 @@ them all (a period action of the eye breaks). `BlinkSetTest`.
 
 - **A function of the line, stored nowhere but for the sets done**: the day between two nights, its first and last "eye-strain", the places where the
   eyes stop being used for 90 s (a break or not), read from what the breaks are placed by (`EyeBreaks.Around`). Three, or as near to it as leaves 3 to 8 h
-  between each two; the least sum of the squared distances. A day whose night is not known yet has none.
+  between each two (`blinkGoal`'s figures); the least sum of the squared distances. A day whose night is not known yet has none.
 - **What is drawn is what rings**: the calendar draws the engine's list for the day the line is in, and asks `BlinkSet` for the days after it alone.
   Drawn as a layer (`PeriodKinds.DERIVED_KINDS`); one the user places or removes is their period, which `BlinkSet` reads.
 - **At a break it is told with the break; elsewhere by itself**, on an unlocked device, and not twice for a rest that moved a little.

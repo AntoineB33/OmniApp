@@ -74,6 +74,12 @@ interface PauseCueGateway {
     suspend fun publishNextBreak(state: NextBreakState)
 
     /**
+     * How long an eye break of the account is, for the server to time the "pause is over" cue by (`break_config.length_ms`), null for its own
+     * five minutes. Written only when it changes, and by no account that keeps the default goals. Throws, like [publishNextBreak].
+     */
+    suspend fun publishBreakLength(lengthMillis: Long?) = Unit
+
+    /**
      * PRD §15 clean screen-off: this device's screen just went off, so it stopped its `t_a` tick — tell **e1**
      * (the `pause-cue` Edge Function) directly, so it can evaluate the account NOW rather than waiting for the
      * next `t_b` cron tick to notice the missing beats. e1 excludes this device from the liveness check and

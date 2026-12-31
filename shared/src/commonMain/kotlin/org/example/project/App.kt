@@ -4134,7 +4134,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 pastSidePanelsMemo.get(
                     listOf(
                         nowMillis, visibleSpanStartMillis, visibleSpanEndMillis,
-                        displayState.screenBreaks, displayFrozenBreaks, shownPlanPanels,
+                        displayState.eyeBreaks, displayFrozenBreaks, shownPlanPanels,
                     ),
                 ) {
                     Perf.measure("display.pastSidePanels") {
@@ -4142,7 +4142,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             emptyList()
                         } else {
                             SchedulerDomain.takenScreenBreakPanels(
-                                displayState.screenBreaks,
+                                displayState.eyeBreaks,
                                 visibleSpanStartMillis,
                                 minOf(nowMillis - 1, visibleSpanEndMillis),
                                 frozen = displayFrozenBreaks,
@@ -4166,7 +4166,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 sidePanelsMemo.get(
                     listOf(
                         nowMillis, visibleSpanStartMillis, visibleSpanEndMillis, baseTpMode,
-                        displayState.screenBreaks, if (farDetached) null else displayBreakEnv, displayPastSidePanels,
+                        displayState.eyeBreaks, if (farDetached) null else displayBreakEnv, displayPastSidePanels,
                         farDetached, farWeekPlan, instantAttachedEnd,
                     ),
                 ) {
@@ -4182,7 +4182,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                     }
                                 else ->
                                     SchedulerDomain.screenBreakPanels(
-                                        screenBreaks = displayState.screenBreaks,
+                                        screenBreaks = displayState.eyeBreaks,
                                         nowMillis = nowMillis,
                                         horizonMillis = minOf(visibleSpanEndMillis, instantAttachedEnd),
                                         basePeriods = displayBreakEnv.periods,
@@ -4357,7 +4357,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     ),
                     displayReminderPanels, displaySidePanels, retractedSleepPanels,
                     displayState.showScreenBreaks, displayState.showReminders,
-                    displayState.screenBreaks,
+                    displayState.eyeBreaks,
                     // § *Progressive Calculation*: the same front the derived inactivity bands stop at, below —
                     // where the plan stops being the scheduler's settled answer and starts being the far-week
                     // fill's display-only continuation of it.
@@ -4398,7 +4398,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 blinkSetsMemo.get(
                     listOf(
                         nowMillis, visibleSpanStartMillis, visibleSpanEndMillis, displaySidePanels, if (farDetached) shownPlanPanels else displayBreakEnv, breakEnvUntil,
-                        displayState.panels, displayState.blinkSets, displayState.periodKindStyles,
+                        displayState.panels, displayState.blinkSets, displayState.periodKindStyles, displayState.blinkGoal,
                     ),
                 ) {
                     if (visibleSpanEndMillis <= nowMillis) return@get emptyList()
@@ -4512,7 +4512,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         // held apart below, so naming the list here would defeat the re-label (a rename
                         // rewrites it, and the key would miss before the shortcut was ever asked).
                         visibleSpanBeyondNearHorizon, farDetached, farWeekPlan,
-                        shownState.screenBreaks,
+                        shownState.eyeBreaks,
                         hiddenPatterns, shownState.periodKindStyles, shownState.periodCombinations, shownState.timers, shownState.alarms,
                         shownState.chores, shownState.sleep, shownState.sleepingSinceMillis,
                         shownState.showScreenBreaks, shownState.showReminders, shownState.userRules,

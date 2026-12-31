@@ -96,7 +96,15 @@ object DynamicPeriods {
         val pausing: List<Span> = emptyList(),
         /** What this label's break keeps out around it once it is there ([PeriodKinds.breakKeepsKind]). */
         val keeps: List<Keeps> = emptyList(),
-    )
+        /** What it is placed for. Those of the user's text, unless the account changed them. */
+        val goals: List<org.example.project.scheduler.model.EyeGoal> = EyeGoals.from(durationMillis, cadenceMillis),
+    ) {
+        /** The longest rest one of its [goals] can ask for: a break is no longer. */
+        val longestMillis: Long = maxOf(durationMillis, goals.maxOfOrNull { g -> g.rests.maxOf { it.lengthMillis } } ?: 0L)
+
+        /** The longest a rule reads around a position. */
+        val reachMillis: Long = maxOf(cadenceMillis, goals.maxOfOrNull { it.withinMillis } ?: 0L) + longestMillis
+    }
 
     /** The breaks of [label] are kept out from [fromMillis] to [toMillis] after a start. */
     data class Keeps(val label: String, val fromMillis: Long, val toMillis: Long)

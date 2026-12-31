@@ -190,6 +190,7 @@ class FakeSupabase(
         table("account_last_phone", listOf("user_id"))
         table("device_push_token", listOf("user_id", "device_id"))
         table("account_state", listOf("user_id"))
+        table("break_config", listOf("user_id", "break_kind"))
         table("device_active_session", listOf("user_id", "device_id", "start_ms"))
         table("device_heartbeat", listOf("user_id", "device_id"))
         table("data_payload_sent", listOf("user_id"))

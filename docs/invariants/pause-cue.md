@@ -21,7 +21,8 @@ Global rules that always apply: `AGENTS.md`.
   `now()`. Between the two dues the **longest overdue** governs.
 - **Idleness is judged account-wide** (`max(beat_at)`), never per row.
 - `device_break` is **account-keyed, holds only the two due instants, and is written only on change**
-  (retried with backoff). The break LENGTH is the server's (`break_config.length_ms`).
+  (retried with backoff). The break LENGTH is the server's (`break_config.length_ms`), written
+  by a client only for an account with eye-break goals of its own, on change (`publishBreakLength`); back at the default goals it writes null.
 - **`break_due_ms` is the pose's next DUE** (`nextScreenBreakStartMillis`) — a fixed instant the recurrence
   bars derive, so it moves only when the rules or the environment do and can still be written event-driven. It
   is the same reading the local cue keys on, so the server and the client key on one instant; it moves with

@@ -576,6 +576,15 @@ sealed interface SchedulerIntent {
         val guidesBlinks: Boolean,
     ) : SchedulerIntent
 
+    /**
+     * *"Any change of those set of rules and goals"* (`docs/scheduler/default constraints and optimization goals.md`): what the eye breaks are placed
+     * for ([SchedulerState.eyeGoals]). Null: as the text has it. One History Unit.
+     */
+    data class SetEyeGoals(val goals: List<org.example.project.scheduler.model.EyeGoal>?) : SchedulerIntent
+
+    /** The same, for the squeeze-blinks of a day ([SchedulerState.blinkGoal]). */
+    data class SetBlinkGoal(val goal: org.example.project.scheduler.model.BlinkGoal) : SchedulerIntent
+
     /** The engine's: a set of guided blinks that began at [atMillis] was heard to its end ([SchedulerState.blinkSets]). No History Unit. */
     data class RecordBlinkSet(
         val atMillis: Long,

@@ -2,6 +2,7 @@ package org.example.project.scheduler.domain
 
 import kotlin.math.abs
 import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.model.BlinkGoal
 import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.state.SchedulerState
 
@@ -13,6 +14,7 @@ import org.example.project.scheduler.state.SchedulerState
  * - **The day `i`** is what is between two nights; `s` and `e` are its first and last instants with "eye-strain".
  * - **A place** is where "eye-strain" ends for 90 s at least: an eye break, a task that needs no screen, nobody.
  * - **How many**: 3, or as near to it as leaves 3 to 8 hours between `s`, each set and `e`; where nothing does, what is the least outside.
+ * - **Those are the text's figures**: the account's are [SchedulerState.blinkGoal].
  * - **As distant as possible** from each other, `s` and `e`: the least sum of the squared distances, which even ones have.
  */
 object BlinkSet {
@@ -23,13 +25,6 @@ object BlinkSet {
 
     /** *"A continuous "15 squeeze-blinks" stretch of 90 seconds"*. */
     const val LENGTH_MILLIS: Long = BLINKS * CYCLE_MILLIS
-
-    /** *"n=3 times"*, before it is adjusted. */
-    const val A_DAY: Int = 3
-
-    /** *"an interval in i without "15 squeeze-blinks" stays between 3 and 8 hours"*. */
-    const val LEAST_APART_MILLIS: Long = 3 * 60 * 60_000L
-    const val MOST_APART_MILLIS: Long = 8 * 60 * 60_000L
 
     /** A place this far behind the line is still where the line is: a break is announced a moment after it began. */
     const val GRACE_MILLIS: Long = 2 * 60_000L
@@ -53,7 +48,7 @@ object BlinkSet {
     }
 
     /** Whether the account wants them: the eye breaks' switch ([PeriodKindStyle.guidesBlinks]). */
-    fun wanted(state: SchedulerState): Boolean = state.periodKindConfig.guidesBlinks(PeriodKinds.BREAK_5MIN)
+    fun wanted(state: SchedulerState): Boolean = state.periodKindConfig.guidesBlinks(PeriodKinds.BREAK_5MIN) && state.blinkGoal.times > 0
 
     /** Where the eyes are used over `[fromMillis, untilMillis)`, by what the breaks are placed by and the [breaks] themselves. */
     fun eyesIn(around: EyeBreaks.Around, breaks: List<TaskTimeRange>, fromMillis: Long, untilMillis: Long): List<TaskTimeRange> {
@@ -94,7 +89,7 @@ object BlinkSet {
             val places =
                 inDay.zipWithNext().filter { (a, b) -> b.startEpochMillis - a.endEpochMillis >= LENGTH_MILLIS }.map { it.first.endEpochMillis }
                     .filter { it >= from && !refused(state, it) }
-            chosen(first, last, done.filter { it in start until end }, (places + fixed).distinct().sorted(), fixed)
+            chosen(first, last, done.filter { it in start until end }, (places + fixed).distinct().sorted(), fixed, state.blinkGoal)
         }
     }
 
@@ -107,9 +102,9 @@ object BlinkSet {
 
     /**
      * Of [places] ahead, in order, those the sets of a day are at: its "eye-strain" from [first] to [last], [done] already there, those of
-     * [fixed] kept whatever they cost.
+     * [fixed] kept whatever they cost. As many as [goal] says, or as near to it as leaves what it says between them.
      */
-    internal fun chosen(first: Long, last: Long, done: List<Long>, places: List<Long>, fixed: Set<Long> = emptySet()): List<Long> {
+    internal fun chosen(first: Long, last: Long, done: List<Long>, places: List<Long>, fixed: Set<Long> = emptySet(), goal: BlinkGoal = BlinkGoal()): List<Long> {
         val since = done.lastOrNull() ?: first
         val at = places.filter { it > since || it in fixed }
         /** The last of so many sets, what the gaps up to it are out of the bounds, and their squares. */
@@ -117,7 +112,7 @@ object BlinkSet {
         fun Way?.to(from: Long, to: Long, place: Int): Way {
             val gap = to - from
             val hours = gap / 3_600_000.0
-            val out = maxOf(0L, LEAST_APART_MILLIS - gap, gap - MOST_APART_MILLIS)
+            val out = maxOf(0L, goal.leastApartMillis - gap, gap - goal.mostApartMillis)
             return Way((this?.out ?: 0L) + out, (this?.squares ?: 0.0) + hours * hours, place, this)
         }
         val order = compareBy<Way>({ it.out }, { it.squares })
@@ -127,7 +122,7 @@ object BlinkSet {
         var bestCount = 0
         for (count in 1..at.size) {
             val whole = ways.filterNotNull().filter { skipsNone(it.place, at.size) }.map { it.to(at[it.place], last, -1) }.minWithOrNull(order)
-            val nearer = abs(done.size + count - A_DAY) < abs(done.size + bestCount - A_DAY)
+            val nearer = abs(done.size + count - goal.times) < abs(done.size + bestCount - goal.times)
             val soFar = best
             if (whole != null && (soFar == null || whole.out < soFar.out || whole.out == soFar.out && nearer)) { best = whole; bestCount = count }
             ways = at.indices.map { i -> ways.take(i).filterNotNull().filter { skipsNone(it.place, i) }.map { it.to(at[it.place], at[i], i) }.minWithOrNull(order) }

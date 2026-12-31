@@ -13,7 +13,9 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  * - **The hour of an intensive `s`** needs one stretch of 5 minutes of it, or of "sleep", that touches `[s, s + 1h]`: so one begins
  *   an hour at most after the first such `s` past the last stretch.
  * - **The two hours of a less intensive `s`**, `[s, s + 2h]`, need a stretch of 15 minutes, or two of 5 apart. Two cost 10 minutes without a task where
- *   the other costs 15, and *"Minimize periods with no task"* comes next: so two, evenly apart ([Walk.half]).
+ *   the other costs 15, and *"Minimize periods with no task"* comes next: so two, evenly apart ([Way.period]).
+ * - **Those are the text's goals, and any others of that form are solved the same** ([Spec.goals], [EyeGoals]): of the ways a goal leaves, the one that
+ *   takes the least time from the tasks ([Way.share]).
  * - **As late as that allows**, for the fewest of them — but where it costs no time a task would have had (somebody who needs no screen
  *   is there, or nobody can be), such a place comes first ([Walk.cheapest]).
  * - **Where it is refused** there, it comes right before; and only where it cannot, after it.
@@ -66,6 +68,24 @@ object EyeBreaks {
 
     val DEFAULT: List<Spec> = listOf(Spec(LABEL_5MIN, 5 * MIN, 60 * MIN))
 
+    /** One way to have what a goal asks for: [count] stretches of [length], in [within]. */
+    private class Way(val count: Int, val length: Long, val within: Long) {
+        /** Stretches this long after each other's start, and no longer, leave [count] of them touching every closed [within]. */
+        val period: Long = (within + length) / count
+
+        /** The part of the time they take, begun every [period]. */
+        val share: Double = count * length.toDouble() / (within + length)
+
+        fun counts(s: Span): Boolean = s.durationMillis >= length - OPEN_ENDS_MILLIS
+
+        /** All [count] of them: one as long as they take evenly spread, the work between them included (a night is not one of three). */
+        fun all(s: Span): Boolean = s.durationMillis >= (count - 1) * period + length - OPEN_ENDS_MILLIS
+    }
+
+    private const val NEVER_BEFORE = Long.MIN_VALUE / 8
+
+    private class Goal(val light: Boolean, val within: Long, val ways: List<Way>)
+
     /** A break put on `[startMillis, endMillis)`. */
     class Put(
         val label: String,
@@ -79,7 +99,7 @@ object EyeBreaks {
     )
 
     /** How far past a window a break that reaches into it is looked for. They are put in order: none begins before an earlier one. */
-    fun reachBack(specs: List<Spec>): Long = specs.maxOfOrNull { it.durationMillis } ?: 0L
+    fun reachBack(specs: List<Spec>): Long = specs.maxOfOrNull { it.longestMillis } ?: 0L
 
     /** Disjoint stretches in order; touching ones are one. */
     private class Stretches {
@@ -152,16 +172,10 @@ object EyeBreaks {
         puts(line, nowMillis).takeWhile { it.startMillis < untilMillis }.map { Break(it.label, it.startMillis, it.endMillis) }.toList()
 
     private class Walk(line: Line, private val now: Long) {
-        private val spec = line.specs.firstOrNull { it.label == LABEL_5MIN && it.durationMillis > 0 && it.cadenceMillis > it.durationMillis }
-        private val d = spec?.durationMillis ?: 0L
-        private val hour = spec?.cadenceMillis ?: 0L
-
-        /** *"i=[s, s+2h], s has "light eye-strain""*. */
-        private val twoHours = 2 * hour
-
-        /** Two breaks this long after each other's end leave two closed hours touching both, whichever `s` they begin at. */
-        private val half = (twoHours - d) / 2
-        private val long = 3 * d - OPEN_ENDS_MILLIS
+        private val spec = line.specs.firstOrNull { it.label == LABEL_5MIN && it.durationMillis > 0 && it.cadenceMillis > 0 }
+        private val goals: List<Goal> = spec?.goals.orEmpty().map { g -> Goal(g.light, g.withinMillis, g.rests.map { Way(it.count, it.lengthMillis, g.withinMillis) }) }
+        private val lengths: List<Long> = goals.flatMap { g -> g.ways.map { it.length } }.distinct()
+        private val shortest: Long = lengths.minOrNull() ?: spec?.durationMillis ?: 0L
 
         private val refusedAtChip = spec != null && spec.label in line.refusedAtChip
         private val refused: Stretches
@@ -177,9 +191,8 @@ object EyeBreaks {
         /** "eye rest and moving" or "sleep". */
         private val away: Stretches
 
-        /** Where the walk is: the index in [away] of the last stretch of 5 minutes gone through, -1: none; and the end of the one before it. */
+        /** Where the walk is: the index in [away] of the last stretch gone through that is long enough for a goal, -1: none. */
         private var at = -1
-        private var endBefore: Long? = null
 
         init {
             val points = of(line.actions.map { Span(it, it + 1) })
@@ -207,24 +220,17 @@ object EyeBreaks {
             for (s in line.around.sleeps) away.add(s.startMillis, s.endMillis)
             for (i in away.list.indices) {
                 if (away.list[i].startMillis > now) break
-                if (counts(away.list[i])) goThrough(i)
+                if (counts(away.list[i])) at = i
             }
         }
 
-        private fun counts(s: Span): Boolean = s.durationMillis >= d - OPEN_ENDS_MILLIS
+        private fun counts(s: Span): Boolean = s.durationMillis >= shortest - OPEN_ENDS_MILLIS
 
         /** The index of the first stretch that counts after the last one gone through. */
         private fun known(): Int {
             var k = at + 1
             while (k < away.list.size && !counts(away.list[k])) k++
             return k
-        }
-
-        private fun nextKnown(): Span? = away.list.getOrNull(known())
-
-        private fun goThrough(i: Int) {
-            endBefore = if (at < 0) null else away.list[at].endMillis
-            at = i
         }
 
         private fun lay(start: Long, end: Long) {
@@ -245,46 +251,123 @@ object EyeBreaks {
         }
 
         /**
-         * The latest the next break may begin for no hour to be without what it needs; the first place it may be for all that ask for one
-         * by then (before it, one of them would ask for another); the first where it still touches the hour of each, which gains nothing where
-         * a later one can be; and that of the one that asks for it the soonest.
+         * A break asked for: the latest it may begin for no hour to be without what it needs; from where on it is asked for; the first place it
+         * may be at and still touch the hour it is for, which gains nothing where a later one can be; how it is to be; and [by], the others not
+         * evenly apart after it.
          */
-        private inner class Due(val due: Long, val since: Long, val touching: Long, val least: Long)
-
-        private fun due(): Due {
-            val last = away.list.getOrNull(at)
-            val end = last?.endMillis ?: Long.MIN_VALUE / 4
-            var due = NEVER
-            var soonest = 0
-            val since = longArrayOf(NEVER, NEVER, NEVER)
-            val least = longArrayOf(NEVER, NEVER, NEVER)
-            fun asks(k: Int, from: Long, by: Long) {
-                if (from >= NEVER) return
-                since[k] = from
-                // (*i* is closed: one that ends right where it begins overlaps it, on its own beside the last one)
-                least[k] = if (k == 2) from else minOf(from, maxOf(from - d, end + 1))
-                if (by < due) { due = by; soonest = k }
-            }
-            firstEyes(end, false).let { asks(0, it, it + hour) }
-            firstEyes(end, true).let { x ->
-                // (sooner than half of it where the second would have no place left in the two hours)
-                val second = if (x < NEVER) lastFree(maxOf(x, now), maxOf(x + twoHours, now)) else null
-                // (and one that is there already is one of the two, where the other has its place after it; a long one is all they need)
-                val there = nextKnown()?.takeIf { x < NEVER && it.startMillis - twoHours <= x }
-                val enough = there != null && (there.durationMillis >= long || lastFree(maxOf(there.endMillis + 1, now), x + twoHours) != null)
-                if (enough) asks(1, x, x + twoHours) else asks(1, x, minOf(x + half, second?.let { it - d - 1 }?.takeIf { it >= maxOf(x, now) } ?: NEVER))
-            }
-            // (what was before the last stretch has that one alone, unless it is a long one; two hours that ended by then are lost)
-            if (last != null && last.durationMillis < long) {
-                val before = firstEyes(maxOf(endBefore ?: (Long.MIN_VALUE / 4), end - twoHours + 1), true)
-                if (before < last.startMillis) asks(2, end + 1, before + twoHours)
-            }
-            val all = since.indices.filter { since[it] <= due }
-            return Due(due, all.maxOfOrNull { since[it] } ?: NEVER, all.maxOfOrNull { least[it] } ?: NEVER, least[soonest])
+        private class Asked(val by: Long, val since: Long, val least: Long, val way: Way, val hard: Long, val lacking: Int) {
+            /** Whether one of [length] begun at [start] leaves what this asks for its place: the others after it too. */
+            fun fits(start: Long, length: Long): Boolean = start <= hard && (lacking == 1 || start + length <= hard + way.length)
         }
 
-        /** The first position from [x] on where a whole break can be. */
-        private fun free(x: Long): Long {
+        /** What all that ask for one by the time of [first], the one that does the soonest, ask for: [least] is where it still touches the hour of each. */
+        private class Due(val first: Asked, val since: Long, val least: Long, val length: Long, val asked: List<Asked>) {
+            val by: Long get() = first.by
+        }
+
+        private fun due(): Due? {
+            val asked = goals.flatMap(::askedBy)
+            val soonest = asked.minByOrNull { it.by } ?: return null
+            // (a longer one that comes in time for all is that one)
+            val first = asked.filter { b -> b.way.length > soonest.way.length && asked.all { it.fits(b.by, b.way.length) } }.minByOrNull { it.by } ?: soonest
+            val all = asked.filter { it.since <= first.by }
+            // (one a longer one would be asked for before it is over is that one)
+            return Due(first, all.maxOf { it.since }, all.maxOf { it.least }, all.filter { b -> b === first || lost(b, first) || b.by <= first.by + first.way.length && asked.all { it === first && it.lacking == 1 || it.fits(first.by, maxOf(b.way.length, first.way.length)) } }.maxOf { it.way.length }, asked)
+        }
+
+        /** Whether [b], longer, has no place left once the break of [first] is there. */
+        private fun lost(b: Asked, first: Asked): Boolean =
+            b.way.length > first.way.length && b.hard >= now && b.lacking == 1 && place(maxOf(first.by, now) + first.way.length + 1, b.hard, b.way.length) == null
+
+        /** The last place in `[from, to]` for a break of [d] that goes on with none of the stretches ahead. */
+        private fun place(from: Long, to: Long, d: Long): Long? {
+            var y = to
+            while (true) {
+                val p = lastFree(from, y, d) ?: return null
+                var k = known()
+                var hit: Span? = null
+                while (k < away.list.size && away.list[k].startMillis <= p + d) { if (away.list[k].endMillis >= p) hit = away.list[k]; k++ }
+                y = (hit ?: return p).startMillis - d - 1
+            }
+        }
+
+        /**
+         * What [goal] asks for: for the first `s` past the last stretch, which has none yet, then for the first past the one before it, which has that
+         * one, and so on while something lacks.
+         */
+        private fun askedBy(goal: Goal): List<Asked> {
+            val out = ArrayList<Asked>()
+            val end = away.list.getOrNull(at)?.endMillis ?: (Long.MIN_VALUE / 4)
+            val had = IntArray(goal.ways.size)
+            var before = NEVER
+            var i = at
+            while (true) {
+                while (i >= 0 && goal.ways.none { it.counts(away.list[i]) }) i--
+                // (what ended by the last stretch is lost)
+                // (nor is what ended by now to be had, by one that had some)
+                val from = maxOf(away.list.getOrNull(i)?.endMillis ?: (Long.MIN_VALUE / 4), maxOf(end, if (had.any { it > 0 }) now else NEVER_BEFORE) - goal.within + 1)
+                if (from >= before) return out
+                val s = firstEyes(from, goal.light)
+                if (s < before) {
+                    val k = goal.ways.indices.minByOrNull { goal.ways[it].let { w -> (w.count - had[it]) * w.share / w.count } }!!
+                    val way = goal.ways[k]
+                    val by = maxOf(latest(goal, way, way.count - had[k], s, evenly = true), end + 1)
+                    // (many rests in a short time: the first begins before what it is for)
+                    val since = if (s >= end) minOf(s, by) else end + 1
+                    // (*i* is closed: one that ends right where it begins overlaps it, on its own beside the last one)
+                    out += Asked(by, since, if (s >= end) minOf(since, maxOf(s - way.length, end + 1)) else since, way, maxOf(by, latest(goal, way, way.count - had[k], s, evenly = false)), way.count - had[k])
+                }
+                if (i < 0) return out
+                goal.ways.forEachIndexed { k, w -> if (w.all(away.list[i])) had[k] = w.count else if (w.counts(away.list[i])) had[k]++ }
+                if (goal.ways.indices.any { had[it] >= goal.ways[it].count }) return out
+                before = away.list[i].startMillis
+                i--
+            }
+        }
+
+        /** The latest the first of the [lacking] stretches [s] still asks for may begin, the others having their place after it. */
+        private fun latest(goal: Goal, way: Way, lacking: Int, s: Long, evenly: Boolean): Long {
+            val period = if (evenly) way.period else way.length + 1
+            val last = s + goal.within
+            val from = maxOf(s - way.length, now)
+            // (one that is there already is one of them, where the others have their place after it)
+            var there = 0
+            var after = maxOf(s, now)
+            var first = NEVER
+            var k = known()
+            val taken = ArrayList<Span>()
+            while (k < away.list.size && away.list[k].startMillis <= last) {
+                val a = away.list[k++]
+                if (a.endMillis < s) continue
+                taken += a
+                if (goal.ways.any { it.all(a) }) return last
+                if (!way.counts(a)) continue
+                if (++there >= lacking) return last
+                first = minOf(first, a.startMillis)
+                after = maxOf(after, a.endMillis + 1)
+            }
+            if (there > 0 && lastFree(after, last, way.length) != null) return maxOf(first, last - (lacking - there - 1) * period)
+            /** The last place in `[from, to]` that goes on with none of those there. */
+            fun apart(to: Long): Long? {
+                var y = to
+                while (true) {
+                    val p = lastFree(from, y, way.length) ?: return null
+                    y = taken.lastOrNull { it.startMillis <= p + way.length && it.endMillis >= p }?.let { it.startMillis - way.length - 1 } ?: return p
+                }
+            }
+            // (evenly apart, and sooner where the next would have no place left)
+            var place = apart(maxOf(last, now))
+            var by = if (there > 0) place ?: last else last
+            for (n in 1 until lacking - there) {
+                val beside = place?.let { it - way.length - 1 }?.takeIf { it >= from }
+                by = minOf(last - n * period, beside ?: NEVER)
+                place = beside?.let { apart(minOf(by, it)) }
+            }
+            return by
+        }
+
+        /** The first position from [x] on where a whole break of [d] can be. */
+        private fun free(x: Long, d: Long): Long {
             var y = x
             while (y < NEVER) {
                 val r = refused.covering(y) ?: refused.after(y)?.takeIf { it.startMillis < y + d }
@@ -293,8 +376,8 @@ object EyeBreaks {
             return NEVER
         }
 
-        /** The last position in `[from, to]` where a whole break can be. */
-        private fun lastFree(from: Long, to: Long): Long? {
+        /** The last position in `[from, to]` where a whole break of [d] can be. */
+        private fun lastFree(from: Long, to: Long, d: Long): Long? {
             var y = to
             while (y >= from) {
                 val r = refused.covering(y) ?: refused.after(y)?.takeIf { it.startMillis < y + d }
@@ -303,8 +386,8 @@ object EyeBreaks {
             return null
         }
 
-        /** How much of a break begun at [s] is no task's anyway. */
-        private fun spared(s: Long): Long {
+        /** How much of a break of [d] begun at [s] is no task's anyway. */
+        private fun spared(s: Long, d: Long): Long {
             fun over(of: Stretches): Long {
                 var sum = 0L
                 var i = of.firstEndingAfter(s)
@@ -316,18 +399,18 @@ object EyeBreaks {
 
         /**
          * Where in `[from, to]` a break takes the least from the tasks, begun at [to] if it can be or as late as it can: each minute it is
-         * sooner, the ones after it are too, for [d] every `hour + d`. So one wholly in a rest is always better than one that is not.
+         * sooner, the ones after it are too, for [d] every [period]. So one wholly in a rest is always better than one that is not.
          */
-        private fun cheapest(from: Long, to: Long): Long? {
-            var best = lastFree(from, to)
-            var most = best?.let { spared(it) * (hour + d) - (to - it) * d } ?: return null
+        private fun cheapest(from: Long, to: Long, d: Long, period: Long): Long? {
+            var best = lastFree(from, to, d)
+            var most = best?.let { spared(it, d) * period - (to - it) * d } ?: return null
             var i = given.firstEndingAfter(from)
             while (i < given.list.size && given.list[i].startMillis < to + d) {
                 val g = given.list[i++]
                 // (what it spares only bends at the ends of a rest)
                 for (x in longArrayOf(minOf(g.endMillis - d, to), g.startMillis)) {
-                    if (x < from || x > to || free(x) != x) continue
-                    val worth = spared(x) * (hour + d) - (to - x) * d
+                    if (x < from || x > to || free(x, d) != x) continue
+                    val worth = spared(x, d) * period - (to - x) * d
                     if (worth > most || worth == most && x > best!!) { best = x; most = worth }
                 }
             }
@@ -338,16 +421,31 @@ object EyeBreaks {
             spec ?: return null
             while (true) {
                 val asked = due()
-                val due = asked.due
                 val known = known()
                 val next = away.list.getOrNull(known)
-                if (next != null && next.startMillis <= maxOf(due, now) + NO_PLACE_MILLIS) { goThrough(known); continue }
-                if (due >= NEVER) { if (next == null) return null; goThrough(known); continue }
+                if (asked == null) { if (next == null) return null; at = known; continue }
+                // (too short for what is asked, and nothing has its place after it: it goes before)
+                val short = next != null && !asked.first.way.counts(next) && place(maxOf(now, next.endMillis + 1), asked.first.hard, asked.first.way.length) == null
+                val beside = if (short) place(maxOf(asked.first.least, now), minOf(asked.first.hard, next!!.startMillis - 1), asked.first.way.length) else null
+                if (beside == null && next != null && next.startMillis <= maxOf(asked.by, now) + NO_PLACE_MILLIS) { at = known; continue }
+                var d = asked.length
+                val period = asked.first.way.period
                 val from = maxOf(asked.since, now)
-                val latest = maxOf(due, from)
+                val latest = maxOf(minOf(asked.by, beside ?: NEVER), from)
                 // (due where it is refused: right before that, or as soon after as it can be)
-                val s = cheapest(from, latest) ?: cheapest(maxOf(asked.touching, now), latest) ?: cheapest(maxOf(asked.least, now), latest) ?: free(latest)
-                if (next != null && next.startMillis <= s) { goThrough(known); continue }
+                var s = cheapest(from, latest, d, period) ?: cheapest(maxOf(asked.least, now), latest, d, period) ?: cheapest(maxOf(asked.first.least, now), latest, d, period) ?: free(latest, d)
+                // (a longer one that comes too late for the first is another)
+                if (s > latest && asked.first.way.length < d) {
+                    d = asked.first.way.length
+                    s = cheapest(maxOf(asked.first.least, now), latest, d, period) ?: free(latest, d)
+                }
+                // (what has no place before that one, and has one now, goes first)
+                if (s > latest) {
+                    val other = asked.asked.filter { it !== asked.first && it.hard in now until s }.minByOrNull { it.hard }
+                    val sooner = other?.let { o -> place(maxOf(o.least, now), maxOf(o.by, now), o.way.length) ?: place(maxOf(o.least, now), o.hard, o.way.length) }
+                    if (other != null && sooner != null && sooner < s) { d = other.way.length; s = sooner }
+                }
+                if (next != null && next.startMillis <= s) { at = known; continue }
                 if (s >= NEVER) return null
                 // (what runs into a night is one stretch with it)
                 val end = minOf(s + d, next?.startMillis ?: NEVER)
@@ -356,7 +454,7 @@ object EyeBreaks {
                 for (k in spec.keeps) if (k.label == spec.label) refused.add(s + k.fromMillis, s + k.toMillis)
                 val i = away.firstEndingAfter(s)
                 // (one that touches the last stretch goes on with it)
-                if (i != at) goThrough(i)
+                at = i
                 return Put(spec.label, s, end, latest, listOf(Span(s, end)), afterChip = refusedAtChip && s == now + 1)
             }
         }
@@ -379,10 +477,10 @@ object EyeBreaks {
             var next = Long.MAX_VALUE
             fun at(x: Long) { if (x > now) next = minOf(next, x) }
             val asked = due()
-            if (asked.due < NEVER) { at(asked.due); at(asked.since); at(asked.touching) }
+            if (asked != null) { at(asked.by); at(asked.since); at(asked.least) }
             for (s in listOf(given, away)) {
-                s.covering(now)?.let { at(now + 1); at(it.endMillis - d); at(it.endMillis) }
-                s.after(now)?.let { at(it.startMillis); at(it.endMillis - d) }
+                s.covering(now)?.let { at(now + 1); for (d in lengths) at(it.endMillis - d); at(it.endMillis) }
+                s.after(now)?.let { at(it.startMillis); for (d in lengths) at(it.endMillis - d) }
             }
             less.covering(now)?.let { at(it.endMillis) } ?: less.after(now)?.let { at(it.startMillis) }
             refused.covering(now)?.let { at(it.endMillis) }

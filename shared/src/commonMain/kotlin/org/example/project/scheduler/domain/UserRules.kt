@@ -699,7 +699,7 @@ object UserRules {
         val read =
             listOf<Any?>(
                 state.tasks, state.cells, state.lists, state.categories, state.periodKinds, state.periodKindStyles, state.periodCombinations,
-                state.screenBreaks, state.sleep,
+                state.eyeBreaks, state.sleep,
             )
         val known = answered.takeIf { it.read.size == read.size && it.read.indices.all { i -> it.read[i] === read[i] } && it.answers.size < ANSWERS_KEPT }?.answers.orEmpty()
         if (asked in known) return known[asked] as T
@@ -733,7 +733,7 @@ object UserRules {
 
     /** How long a period of [kind] is where the default rules place it; 0 for one of the user's own. */
     private fun lengthOf(state: SchedulerState, kind: String): Long = when (kind) {
-        in PeriodKinds.BREAK_KINDS -> SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks).firstOrNull { DynamicPeriods.breakKind(it.label) == kind }?.durationMillis ?: 0L
+        in PeriodKinds.BREAK_KINDS -> SchedulerDomain.dynamicPeriodSpecs(state.eyeBreaks).firstOrNull { DynamicPeriods.breakKind(it.label) == kind }?.durationMillis ?: 0L
         PeriodKinds.BEFORE_BED -> SchedulerDomain.beforeBedMillis(state.sleep)
         PeriodKinds.SLEEP -> (state.sleep?.sleepDurationMinutes ?: 0) * 60_000L
         else -> 0L
@@ -1545,7 +1545,7 @@ object UserRules {
             }
         /** How long each of the breaks is, whole. */
         val lengths: Map<String, Long> =
-            if (all.isEmpty()) emptyMap() else SchedulerDomain.dynamicPeriodSpecs(tasks.state.screenBreaks).associate { DynamicPeriods.breakKind(it.label) to it.durationMillis }
+            if (all.isEmpty()) emptyMap() else SchedulerDomain.dynamicPeriodSpecs(tasks.state.eyeBreaks).associate { DynamicPeriods.breakKind(it.label) to it.durationMillis }
         val theirs: IntervalSet = all.fold(IntervalSet.EMPTY) { a, b -> a or b.on }
         private val Break.on: IntervalSet get() = IntervalSet.of(Interval.of(lo, hi, true, false))
         private val about: Map<String, Set<String>> = if (all.isEmpty()) emptyMap() else tasks.rules.rules.associate { r -> r.label to askedKinds(r).mapNotNullTo(HashSet()) { kindOfElement(tasks.state, it) } }

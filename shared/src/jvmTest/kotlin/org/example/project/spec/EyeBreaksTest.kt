@@ -9,6 +9,8 @@ import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.EyeBreaks
 import org.example.project.scheduler.domain.LineMode
 import org.example.project.scheduler.domain.LineModes
+import org.example.project.scheduler.model.EyeGoal
+import org.example.project.scheduler.model.EyeRest
 import org.example.project.spec.EyesRulesOracle.AtChip
 import org.example.project.spec.EyesRulesOracle.Kind
 import org.example.project.spec.EyesRulesOracle.Line
@@ -40,10 +42,18 @@ class EyeBreaksTest {
             actions = line.actions,
             passed = passed,
             refusedAtChip = if (passed.any { it.startMillis <= line.now && line.now < it.endMillis && ChipMode.refusesEveryBreak(it.mode) }) setOf(DynamicPeriods.LABEL_5MIN) else emptySet(),
-            specs = EyeBreaks.DEFAULT.map { s -> s.copy(refused = EyesRulesOracle.merge(line.refused.filter { it.first == Kind.B5.label }.map { it.second }).map(::span), placed = line.placed.map { span(it.span) }) },
+            specs = EyeBreaks.DEFAULT.map { s -> s.copy(refused = EyesRulesOracle.merge(line.refused.filter { it.first == Kind.B5.label }.map { it.second }).map(::span), placed = line.placed.map { span(it.span) }, goals = line.goals.map { g -> EyeGoal(g.less, g.within, g.ways.map { (n, l) -> EyeRest(n, l) }) }) },
         )
 
+        /** Goals as a user could write them: one of either kind, each with a way or two to have them; [several], more of both that may contradict each other. */
+        internal fun goals(r: Random, several: Boolean = false): List<EyesRulesOracle.Goal> = List(1 + r.nextInt(if (several) 3 else 2)) { k ->
+            val within = (20 + r.nextInt(220)) * MIN
+            val ways = List(1 + r.nextInt(2)) { (1 + r.nextInt(if (several) 3 else 2)) to (1 + r.nextInt(18)) * MIN }.filter { (n, l) -> within + l >= n * (l + 5 * MIN) }.ifEmpty { listOf(1 to 5 * MIN) }
+            EyesRulesOracle.Goal(if (k < 2) k == 1 else r.nextBoolean(), within, ways)
+        }
+
         internal fun told(line: Line): String = listOf(
+            "goals " + line.goals.map { g -> (if (g.less) "light" else "high") + " " + g.within / MIN + "min: " + g.ways.joinToString(" or ") { (n, l) -> "$n x ${l / MIN}min" } },
             "now ${clock(line.now)}", "breaks " + line.breaks.map { told(it.span) }, "resting " + line.resting.map(::told), "less " + line.less.map(::told),
             "sleeps " + line.sleeps.map(::told) + " beds " + line.beforeBeds.map(::told), "acts " + line.actions.map(::clock), "refused " + line.refused.map { it.first + " " + told(it.second) },
             "placed " + line.placed.map { told(it.span) }, "modes " + line.modes.map { told(it.span) + " eyes " + it.eyes + " less " + it.less },
@@ -173,10 +183,31 @@ class EyeBreaksTest {
     }
 
     @Test
-    fun the_breaks_ahead_of_any_line_keep_the_goals() {
+    fun the_breaks_ahead_of_any_line_keep_the_goals() = ofAnyLine { line, _ -> line }
+
+    /** *"Any change of those set of rules and goals from real life contexts must naturally be included in what the two schedulers are able to solve"*. */
+    @Test
+    fun and_any_other_goals_of_that_form() = ofAnyLine { line, r -> goals(r).let { g -> line.copy(goals = g, until = line.now + 20 * HOUR) } }
+
+    /** Several of a kind can ask for more than there is place for, and the judge reads each alone: few lines lack a break one of them could have. */
+    @Test
+    fun and_nearly_all_that_several_goals_of_a_kind_ask_for() {
+        val lacking = (1..1_000).toList().parallelStream().map { seed ->
+            val r = Random(seed)
+            val (drawn, passed) = random(r)
+            val line = drawn.copy(goals = goals(r, several = true), until = drawn.now + 20 * HOUR)
+            EyesRulesOracle.check(drawn(line, passed)).any { it.rule == "a break in the hour from there" }
+        }.toList().count { it }
+        println("$lacking of 1000 lines lack a break")
+        assertTrue(lacking <= 15, "$lacking of 1000 lines")
+    }
+
+    private fun ofAnyLine(goals: (Line, Random) -> Line) {
         val seeds = System.getProperty("omniapp.specSeed")?.toInt()?.let { it..it } ?: 1..(System.getProperty("omniapp.specSeeds")?.toInt() ?: 1_000)
         val failed = seeds.toList().parallelStream().map { seed ->
-            val (line, passed) = random(Random(seed))
+            val r = Random(seed)
+            val (drawn, passed) = random(r)
+            val line = goals(drawn, r)
             val d = drawn(line, passed)
             val wrong = EyesRulesOracle.check(d)
             if (wrong.isEmpty()) "" else "seed $seed: ${wrong.take(3).map { it.rule + " " + clock(it.at) }}\n   ${told(d)}"

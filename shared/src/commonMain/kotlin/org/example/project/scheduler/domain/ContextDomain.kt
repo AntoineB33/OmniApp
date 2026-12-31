@@ -149,6 +149,7 @@ object ContextDomain {
             "CalendarElementDisplay" to "the calendar's displayed elements",
             "EditModeSelector" to "the edit mode",
             "LengthField" to "a length",
+            "eye-strain" to "a kind of eye-strain",
             "day field" to "a day field (its weekday and its month's calendar)",
             "resilience values" to "a quota's resilience values",
             "ClaudeFilterEditor" to "a Claude Code logs filter",

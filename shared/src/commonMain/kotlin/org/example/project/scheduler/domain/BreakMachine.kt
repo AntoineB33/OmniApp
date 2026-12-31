@@ -269,7 +269,7 @@ object BreakMachine {
 
     /** How far back a rule reads. */
     private fun reach(specs: List<Spec>): Long =
-        maxOf(REACH_MILLIS, (specs.maxOfOrNull { it.cadenceMillis + it.durationMillis } ?: 0L) + 2 * DynamicPeriods.STRETCH_LONG_MILLIS)
+        maxOf(REACH_MILLIS, specs.maxOfOrNull { it.reachMillis + 2 * maxOf(it.longestMillis, DynamicPeriods.STRETCH_LONG_MILLIS) } ?: 0L)
 
     /** [list], what follows on in one mode in one piece, as far back as a rule can read. */
     private fun State.withRests(list: List<Rest>, specs: List<Spec>): State {
@@ -295,14 +295,14 @@ object BreakMachine {
      * [around] rests the eyes behind it: where the work that used them there has been removed, those points still do. The ones it went
      * through itself, it knows to the millisecond.
      */
-    fun knowingActions(state: State, around: Around, secondsIn: (Span) -> List<Long>): State {
+    fun knowingActions(state: State, around: Around, specs: List<Spec>, secondsIn: (Span) -> List<Long>): State {
         val from = state.atMillis - ACTIONS_REACH_MILLIS
         val known = state.actions.mapTo(HashSet()) { it.floorDiv(1000) }
         val said = merged(around.rests + around.sleeps)
             .map { Span(maxOf(it.startMillis, from), minOf(it.endMillis, state.atMillis)) }.filter { it.endMillis > it.startMillis }
             // (a second the rest begins or ends in is no point inside it)
             .flatMap { rest -> secondsIn(rest).filter { it !in known && it * 1000 >= rest.startMillis && it * 1000 + 1000 <= rest.endMillis } }
-        return if (said.isEmpty()) state else state.copy(actions = thinned(state.actions + said.map { it * 1000 }, state.atMillis))
+        return if (said.isEmpty()) state else state.copy(actions = thinned(state.actions + said.map { it * 1000 }, state.atMillis, specs))
     }
 
     /** [list] as far back as a rule can read. */
@@ -320,14 +320,15 @@ object BreakMachine {
     /**
      * **A "user action" at [atMillis]** (*"a point in time with a user action on a device also has "exhausting the eyes""*): the line
      * is moved there; a break it is in ends there, unfinished, and what is ahead is read again from there. Nothing where the
-     * line is in no rest: "exhausting the eyes" is there already.
+     * line is in "high eye-strain" already.
      */
     fun act(state: State, atMillis: Long, around: Around, specs: List<Spec>, events: MutableList<Event>? = null): State {
         if (atMillis < state.atMillis) return state
         // (one that would begin right at the action begins right after it)
         val s = upTo(state, atMillis, around, specs, events)
         val inside = activesOf(s)
-        if (!restsAt(s, atMillis, around) && EyeBreaks.ahead(line(s, around, specs), atMillis, atMillis + 1).isEmpty()) return s
+        // (in "light eye-strain" the action is a point of the high one: *"User action … → "high eye-strain""*)
+        if (!restsAt(s, atMillis, around) && around.less.none { it.startMillis <= atMillis && atMillis < it.endMillis } && EyeBreaks.ahead(line(s, around, specs), atMillis, atMillis + 1).isEmpty()) return s
         // (the user's own, and one the app conducts, stay: the action is a point taken out of them)
         val cut = inside.filter { !it.byUser && !it.conducted }
         events?.addAll(cut.map { Event.Cut(it.label, it.startMillis, atMillis) })
@@ -340,20 +341,22 @@ object BreakMachine {
                 else -> b
             }
         }
-        return s.copy(actions = thinned(s.actions + atMillis, atMillis), coming = emptyList()).withLived(lived, specs).withActives(inside - cut.toSet())
+        return s.copy(actions = thinned(s.actions + atMillis, atMillis, specs), coming = emptyList()).withLived(lived, specs).withActives(inside - cut.toSet())
     }
 
     /**
      * The points that can still change an answer: one whose neighbours are so close that no whole stretch fits between
-     * them says nothing more than they do — 10 s (a 20s break), 15 minutes (a rest) where the next is an hour old: a 5min break is due by then.
+     * them says nothing more than they do — 10 s (a 20s break), 15 minutes (a rest) where the next is an hour old (as old as a goal
+     * waits after "high eye-strain", which they are): a 5min break is due by then.
      */
-    internal fun thinned(actions: List<Long>, now: Long): List<Long> {
+    internal fun thinned(actions: List<Long>, now: Long, specs: List<Spec>): List<Long> {
+        val due = specs.maxOfOrNull { s -> s.goals.filterNot { it.light }.maxOfOrNull { it.withinMillis } ?: 0L } ?: 0L
         val sorted = actions.filter { it > now - ACTIONS_REACH_MILLIS }.distinct().sorted()
         val out = ArrayList<Long>()
         for ((i, a) in sorted.withIndex()) {
             val next = sorted.getOrNull(i + 1)
             if (next != null && out.isNotEmpty()) {
-                val near = if (next > now - 60 * 60_000L) 10_000L else DynamicPeriods.STRETCH_LONG_MILLIS
+                val near = if (next > now - due) 10_000L else DynamicPeriods.STRETCH_LONG_MILLIS
                 if (next - out.last() < near) continue
             }
             out += a
@@ -393,7 +396,7 @@ object BreakMachine {
                 // counts. One that the machine holds a piece of says nothing more.
                 if (b.startMillis > state.atMillis || b.endMillis <= b.startMillis) return@mapNotNull null
                 if (own.any { it.label == label && it.startMillis < b.endMillis && b.startMillis < it.endMillis }) return@mapNotNull null
-                Lived(label, maxOf(b.startMillis, b.endMillis - s.durationMillis), b.endMillis)
+                Lived(label, maxOf(b.startMillis, b.endMillis - s.longestMillis), b.endMillis)
             }
         val all = (own + history.filter { (it.label to it.startMillis) !in known })
             .filterNot { b -> byLabel[b.label]?.let { removedOver(it, b.startMillis, b.endMillis) } == true }

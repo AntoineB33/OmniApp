@@ -973,7 +973,7 @@ class SchedulerEngine(
 
     // The sets of guided blinks ahead ([blinkSetsRead]), by what they were read from; how far they were looked at, the one last
     // told of, and those the cue sweep has still to tell.
-    private class BlinksRead(val machine: Any, val inputs: Any, val panels: Any, val done: Any, val styles: Any, val automatic: Boolean, val sets: List<Long>)
+    private class BlinksRead(val machine: Any, val inputs: Any, val panels: Any, val done: Any, val styles: Any, val goal: Any, val automatic: Boolean, val sets: List<Long>)
     private var blinksRead: BlinksRead? = null
     private var blinksThrough: Long? = null
     private var blinksTold = Long.MIN_VALUE
@@ -2358,7 +2358,7 @@ class SchedulerEngine(
         val st = vm.state.value
         val env = breakEnvNow(st, now)
         val windows = SchedulerDomain.poseWindowsBetween(
-            screenBreaks = st.screenBreaks,
+            screenBreaks = st.eyeBreaks,
             nowMillis = now,
             basePeriods = env.periods,
             mode = machineMode(now),
@@ -2385,6 +2385,10 @@ class SchedulerEngine(
                 NextBreakState(
                     fiveMinDueMillis = settled(due.fiveMinDueMillis, sentNextBreak?.fiveMinDueMillis),
                     fifteenMinDueMillis = settled(due.fifteenMinDueMillis, sentNextBreak?.fifteenMinDueMillis),
+                    // (as long as the next one, where the account's goals are its own: the server counts five minutes otherwise)
+                    fiveMinLengthMillis =
+                        if (st.eyeGoals == null) null
+                        else windows.firstOrNull { it.key == SchedulerDomain.FIVE_MIN_BREAK_KEY }?.let { it.endMillis - it.startMillis } ?: sentNextBreak?.fiveMinLengthMillis,
                 )
             }
         sentNextBreak = next
@@ -2512,13 +2516,13 @@ class SchedulerEngine(
                 val periods = SchedulerDomain.livedEnvironment(state, fromMillis, now, tz, record)
                 val actions = ArrayList<Long>()
                 userActions.forEachSecond((fromMillis - 60 * 60_000L).floorDiv(1000), now.floorDiv(1000) + 1) { actions += it }
-                SchedulerDomain.replayScreenBreaks(state.screenBreaks, record, fromMillis, now, periods, mode, actions).also { walked ->
+                SchedulerDomain.replayScreenBreaks(state.eyeBreaks, record, fromMillis, now, periods, mode, actions).also { walked ->
                     // The plan was laid around the long breaks ahead: where they moved, it is read again (below).
                     fun ahead(r: org.example.project.scheduler.domain.FrozenScreenBreaks?): List<Long?> {
                         val m = r?.machine ?: return emptyList()
                         val periods = SchedulerDomain.breakEnvironment(state, now, now + SchedulerDomain.SCHEDULE_GOAL_FLOOR_MILLIS, tz, mode = mode, frozen = r, tasks = emptyList()).periods
                         val around = org.example.project.scheduler.domain.BreakMachine.aroundOf(periods)
-                        val specs = SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks, periods)
+                        val specs = SchedulerDomain.dynamicPeriodSpecs(state.eyeBreaks, periods)
                         return listOf(org.example.project.scheduler.domain.BreakMachine.dueOf(m, DynamicPeriods.LABEL_5MIN, around, specs))
                     }
                     movedAhead = ahead(before) != ahead(walked.record)
@@ -2578,7 +2582,7 @@ class SchedulerEngine(
         saidAtDerive = derived.said
         // (what the machine went through since the derive read the clock is its own)
         if (shared) {
-            val specs = breakInputs?.specs ?: SchedulerDomain.dynamicPeriodSpecs(vm.state.value.screenBreaks)
+            val specs = breakInputs?.specs ?: SchedulerDomain.dynamicPeriodSpecs(vm.state.value.eyeBreaks)
             _frozenBreaks.update { r -> r?.copy(away = derived.away, passed = passed, machine = r.machine?.let { org.example.project.scheduler.domain.BreakMachine.knowing(it, passed, specs, until) })?.remembering() }
         }
         if (_frozenBreaks.value?.machine != before?.machine) nextBreakTriggerMillis = Long.MIN_VALUE
@@ -4132,7 +4136,7 @@ class SchedulerEngine(
             val at = modeEdges(machine.atMillis, until).firstOrNull { machineModeAt(it) != was } ?: return events
             val mode = machineModeAt(at)
             val before = if (walking) null else breaksPlanned ?: nextBreaks(inputs)
-            val step = SchedulerDomain.stepScreenBreaks(vm.state.value.screenBreaks, record, at, inputs.periods, mode, inputs.around)
+            val step = SchedulerDomain.stepScreenBreaks(vm.state.value.eyeBreaks, record, at, inputs.periods, mode, inputs.around)
             commitBreakStep(record, step, at, was)
             nextBreakTriggerMillis = Long.MIN_VALUE
             events += step.events
@@ -4190,7 +4194,7 @@ class SchedulerEngine(
             BreakInputs(
                 state, SchedulerDomain.breaksReadOf(state), env.periods,
                 org.example.project.scheduler.domain.BreakMachine.aroundOf(env.periods),
-                SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks, env.periods),
+                SchedulerDomain.dynamicPeriodSpecs(state.eyeBreaks, env.periods),
                 now + BREAK_INPUTS_REACH_MILLIS / 2,
                 passed,
                 read,
@@ -4218,7 +4222,7 @@ class SchedulerEngine(
         val record = _frozenBreaks.value ?: return
         val machine = record.machine ?: return
         val told =
-            org.example.project.scheduler.domain.BreakMachine.knowingActions(machine, inputs.around) { rest ->
+            org.example.project.scheduler.domain.BreakMachine.knowingActions(machine, inputs.around, inputs.specs) { rest ->
                 buildList { userActions.forEachSecond(rest.startMillis.floorDiv(1000), rest.endMillis.floorDiv(1000) + 1) { add(it) } }
             }
         if (told != machine) _frozenBreaks.value = record.copy(machine = told)
@@ -4254,7 +4258,7 @@ class SchedulerEngine(
             persistFront(record, now)
             return emptyList()
         }
-        val step = SchedulerDomain.stepScreenBreaks(vm.state.value.screenBreaks, record, now, inputs.periods, mode, inputs.around)
+        val step = SchedulerDomain.stepScreenBreaks(vm.state.value.eyeBreaks, record, now, inputs.periods, mode, inputs.around)
         commitBreakStep(record, step, now, mode)
         val refusedIsDue = refusedDueMillis <= now
         armBreaks(step.record.machine, inputs)
@@ -4307,7 +4311,7 @@ class SchedulerEngine(
                 val now = clock.nowMillis()
                 blinksRead?.takeIf {
                     it.machine === machine && it.inputs === inputs && it.panels === state.panels && it.done === state.blinkSets &&
-                        it.styles === state.periodKindStyles && it.automatic == state.automaticSchedule && it.sets.none { at -> at < now - rule.GRACE_MILLIS }
+                        it.styles === state.periodKindStyles && it.goal == state.blinkGoal && it.automatic == state.automaticSchedule && it.sets.none { at -> at < now - rule.GRACE_MILLIS }
                 }?.let { return it.sets }
                 val breaks =
                     (breaksAhead(machine, inputs).map { TaskTimeRange(it.startMillis, it.endMillis) } +
@@ -4316,7 +4320,7 @@ class SchedulerEngine(
                 rule.ahead(
                     state, rule.eyesIn(inputs.around, breaks, now - 2 * rule.GRACE_MILLIS, until),
                     inputs.around.sleeps.map { TaskTimeRange(it.startMillis, it.endMillis) }, now, until, tz, thisDayAlone = true,
-                ).also { blinksRead = BlinksRead(machine, inputs, state.panels, state.blinkSets, state.periodKindStyles, state.automaticSchedule, it) }
+                ).also { blinksRead = BlinksRead(machine, inputs, state.panels, state.blinkSets, state.periodKindStyles, state.blinkGoal, state.automaticSchedule, it) }
             }
         if (_blinkSetsAhead.value != sets) _blinkSetsAhead.value = sets
         return sets
@@ -4384,7 +4388,7 @@ class SchedulerEngine(
     /** The break machine moved to the line over [inputs]: what was there until now. */
     private fun goToTheLine(now: Long, mode: Int, inputs: BreakInputs): List<org.example.project.scheduler.domain.BreakMachine.Event> {
         val record = _frozenBreaks.value?.takeIf { it.machine != null && it.continuesAt(now) } ?: return emptyList()
-        val step = SchedulerDomain.stepScreenBreaks(vm.state.value.screenBreaks, record, now, inputs.periods, mode, inputs.around)
+        val step = SchedulerDomain.stepScreenBreaks(vm.state.value.eyeBreaks, record, now, inputs.periods, mode, inputs.around)
         commitBreakStep(record, step, now, mode)
         return step.events
     }
@@ -4401,7 +4405,7 @@ class SchedulerEngine(
         val turned = turnMode(now, at - 1, inputs)
         val record = _frozenBreaks.value
         val mode = record?.machine?.baseMode ?: machineModeAt(at)
-        val step = SchedulerDomain.actScreenBreaks(vm.state.value.screenBreaks, record, at, inputs.periods, mode, inputs.around)
+        val step = SchedulerDomain.actScreenBreaks(vm.state.value.eyeBreaks, record, at, inputs.periods, mode, inputs.around)
         commitBreakStep(record, step, now, mode)
         nextBreakTriggerMillis = Long.MIN_VALUE
         return turned + step.events
@@ -4962,7 +4966,7 @@ class SchedulerEngine(
                     val crossings =
                         breakCues.groupBy({ it.second }, { it.first }).flatMap { (eventMode, events) ->
                             SchedulerDomain.cueCrossings(
-                                screenBreaks = st.screenBreaks,
+                                screenBreaks = st.eyeBreaks,
                                 breakEvents = events,
                                 mode = eventMode,
                                 windDownInstants = emptyList(),
@@ -4973,7 +4977,7 @@ class SchedulerEngine(
                             )
                         }.distinct() +
                             SchedulerDomain.cueCrossings(
-                                screenBreaks = st.screenBreaks,
+                                screenBreaks = st.eyeBreaks,
                                 breakEvents = emptyList(),
                                 mode = mode,
                                 windDownInstants = windDowns,
@@ -5121,8 +5125,7 @@ class SchedulerEngine(
                                         // The pose is announced at its DUE and taken from there, so the
                                         // window it runs out of is `[due, due + duration)` — the same
                                         // reading the calendar's undragged run places it with.
-                                        val poseEnd = due +
-                                            (st.screenBreaks.firstOrNull { it.title == title }?.durationMillis ?: 0L)
+                                        val poseEnd = due + breakLengthAt(st, title, due)
                                         val blinks = blinksAsked(st, title)
                                         if (blinks) startBlinkSet()
                                         notifyUser(
@@ -5287,7 +5290,7 @@ class SchedulerEngine(
                     firings.sortedWith(compareBy({ it.instant }, { it.tie })).forEach { it.run() }
 
                     // Keep the pose de-dupe map bounded: retain only still-existing rest-pose titles.
-                    val restTitles = st.screenBreaks.filter { it.restBreak }.map { it.title }.toSet()
+                    val restTitles = st.eyeBreaks.filter { it.restBreak }.map { it.title }.toSet()
                     sidePoseNotifiedDue = sidePoseNotifiedDue.filterKeys { it in restTitles }
 
                     // Self-delay to the next ARMED TRIGGER (§ *Rule Structure*), so a cue fires at its instant and not up
@@ -5333,13 +5336,22 @@ class SchedulerEngine(
             SchedulerDomain.screenBreakStartNotificationMessage(st.panels, title, startMillis, endMillis) +
                 if (blinks) "\n" + org.example.project.scheduler.domain.BlinkSet.PROMPT else "",
             SchedulerDomain.notificationTimelineLines(
-                st, SchedulerDomain.screenBreakKindOf(st.screenBreaks, title), startMillis, endMillis, tz,
+                st, SchedulerDomain.screenBreakKindOf(st.eyeBreaks, title), startMillis, endMillis, tz,
             ),
         )
 
+    /** How long the break [title] announced at [due] is: they are not all as long where the account's goals ask for several lengths. */
+    private fun breakLengthAt(st: SchedulerState, title: String, due: Long): Long {
+        val pose = st.eyeBreaks.firstOrNull { it.title == title } ?: return 0L
+        val machine = _frozenBreaks.value?.machine
+        val inputs = breakInputs
+        if (pose.goals == null || machine == null || inputs == null) return pose.durationMillis
+        return breaksAhead(machine, inputs).firstOrNull { it.endMillis > due }?.let { it.endMillis - it.startMillis } ?: pose.durationMillis
+    }
+
     /** Whether the break [title], announced now, starts with the guided blinks: the kind asks for them, a set of the day is here, and this is the device last used. */
     private fun blinksAsked(st: SchedulerState, title: String): Boolean {
-        val kind = SchedulerDomain.screenBreakKindOf(st.screenBreaks, title) ?: return false
+        val kind = SchedulerDomain.screenBreakKindOf(st.eyeBreaks, title) ?: return false
         if (!st.periodKindConfig.guidesBlinks(kind)) return false
         val now = clock.nowMillis()
         val grace = org.example.project.scheduler.domain.BlinkSet.GRACE_MILLIS

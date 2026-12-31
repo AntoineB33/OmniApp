@@ -1362,6 +1362,11 @@ open class SchedulerSyncEngine(
         }
     }
 
+    override suspend fun publishBreakLength(lengthMillis: Long?) {
+        val current = cueSession() ?: return
+        withAuth(current) { client.upsertBreakLength(it, lengthMillis) }
+    }
+
     override suspend fun notifyScreenOff() {
         val current = cueSession() ?: return
         runCatching { withAuth(current) { client.notifyScreenOff(it, meta().deviceId) } }

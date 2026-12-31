@@ -28,7 +28,7 @@ class BreakMachineFuzzTest {
     /** The chip's mode from [start] on, up to the next. */
     private class Turn(val start: Long, val on: List<LineMode>, val screen: Boolean)
 
-    private fun live(seed: Int): String? {
+    private fun live(seed: Int, otherGoals: Boolean): String? {
         val r = Random(seed)
         val to = up + 2 * hour + r.nextLong(18 * hour)
         fun spans(n: Int, most: Int) = List(r.nextInt(n + 1)) { val a = up + r.nextLong((to + 2 * hour - up) / 1000) * 1000; Span(a, a + (1 + r.nextInt(most * 60)) * 1000L) }
@@ -45,7 +45,7 @@ class BreakMachineFuzzTest {
             now = up, until = to, sleeps = sleeps, beforeBeds = beds, resting = spans(3, 40) + beds, less = spans(2, 200),
             refused = if (r.nextInt(3) == 0) spans(2, 40).map { Kind.B5.label to it } else emptyList(),
             placed = if (r.nextInt(3) == 0) spans(3, 20).filter { it.start > up }.map { EyesRulesOracle.Break(Kind.B5, it) } else emptyList(),
-        )
+        ).let { if (otherGoals) it.copy(goals = EyeBreaksTest.goals(r)) else it }
         val read = EyeBreaksTest.read(line)
         val (around, specs) = read.around to read.specs
 
@@ -72,7 +72,7 @@ class BreakMachineFuzzTest {
         fun breaks(l: Map<Long, Long>) = l.filter { it.value > it.key }.map { EyesRulesOracle.Break(Kind.B5, Span(it.key, it.value)) }
         fun said(d: Line) = "\n   turns " + turns.joinToString { clock(it.start) + " " + it.on.joinToString("+") { m -> m.name } + (if (it.screen) " on" else " off") } + "\n   " + EyeBreaksTest.told(d)
         // Entered where no mode, nor any action, was.
-        val behind = line.copy(now = to, until = to + 14 * hour, breaks = breaks(lived), actions = acts, modes = went)
+        val behind = line.copy(now = to, until = to + (if (otherGoals) 20 else 14) * hour, breaks = breaks(lived), actions = acts, modes = went)
         for (b in behind.breaks) {
             went.firstOrNull { it.eyes && it.span.start < b.span.end && b.span.start < minOf(it.span.end, to) }?.let { return "seed $seed: in the break of ${clock(b.span.start)} a mode refuses it" + said(behind) }
             acts.firstOrNull { b.span.start <= it && it < b.span.end }?.let { return "seed $seed: an action in the break of ${clock(b.span.start)}" + said(behind) }
@@ -84,9 +84,14 @@ class BreakMachineFuzzTest {
     }
 
     @Test
-    fun the_machine_lives_a_day_that_keeps_the_goals() {
+    fun the_machine_lives_a_day_that_keeps_the_goals() = anyDay(otherGoals = false)
+
+    @Test
+    fun and_that_keeps_any_other_goals() = anyDay(otherGoals = true)
+
+    private fun anyDay(otherGoals: Boolean) {
         val seeds = System.getProperty("omniapp.specSeed")?.toInt()?.let { it..it } ?: 1..(System.getProperty("omniapp.specSeeds")?.toInt() ?: 300)
-        val failed = seeds.toList().parallelStream().map { live(it).orEmpty() }.filter { it.isNotEmpty() }.toList()
+        val failed = seeds.toList().parallelStream().map { live(it, otherGoals).orEmpty() }.filter { it.isNotEmpty() }.toList()
         println("${seeds.count()} days, ${failed.size} wrong")
         failed.take(4).forEach(::println)
         assertTrue(failed.isEmpty(), "${failed.size} of ${seeds.count()} days; ${failed.firstOrNull()}")

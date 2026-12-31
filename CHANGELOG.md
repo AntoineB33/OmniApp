@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### The goals of the eye breaks are the account's — 2026-12-31
+
+User: *"Any change of those set of rules and goals from real life contexts must naturally be included in what the two schedulers are able to solve
+efficiently"*.
+- **Before**: 1 h / 5 min, 2 h / 15 min or two of 5, three sets of blinks 3 to 8 h apart were constants of the procedures.
+- **Now**: "Optimization goals" of the eye break edits every figure, adds and removes goals; the solver takes any list of them. `EyeGoal`, `BlinkGoal`,
+  `EyeGoals`, `EyeGoalsEditor`; `eyeGoals` and `blinkGoal` in the state, absent at the defaults.
+- **Fixed with it**: an action during "light eye-strain" was not remembered as a point of the high one, so its hour could go without its break.
+- **Pause cue**: such an account tells the server its break's length (`break_config`, one upsert a change).
+- `EyeGoalsTest`, `EyeGoalsEditorTest`, `EyeBreaksTest`, `BreakMachineFuzzTest`. Client rebuild; no Supabase deploy (the table is there).
+
 ### An edited occurrence stays listed on a synced device — 2026-12-31
 
 **Before** (since 2026-11-03): in "Blocks on the calendar", an occurrence of what repeats, once edited, was looked for under an id without the

@@ -51,6 +51,9 @@ import org.example.project.scheduler.model.Category
 import org.example.project.scheduler.model.CategoryId
 import org.example.project.scheduler.model.CategoryKind
 import org.example.project.scheduler.model.CategoryRule
+import org.example.project.scheduler.model.BlinkGoal
+import org.example.project.scheduler.model.EyeGoal
+import org.example.project.scheduler.model.EyeRest
 import org.example.project.scheduler.model.Cell
 import org.example.project.scheduler.model.CellId
 import org.example.project.scheduler.model.CellList
@@ -872,6 +875,8 @@ object SchedulerStateCodec {
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
             blinkSets = blinkSets.takeIf { it.isNotEmpty() },
+            eyeGoals = eyeGoals?.let { PersistedEyeGoals(it.toPersistedGoals()) },
+            blinkGoal = blinkGoal.takeIf { it != BlinkGoal() }?.toPersisted(),
             modeSwitches = modeSwitches,
             modeActions = modeActions,
             // PRD §7 "Switch task": the outstanding refusal, flattened to its two scalars.
@@ -1672,6 +1677,8 @@ object SchedulerStateCodec {
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
             blinkSets = org.example.project.scheduler.domain.BlinkSet.kept(blinkSets.orEmpty() + listOfNotNull(lastBlinkSetMillis)),
+            eyeGoals = org.example.project.scheduler.domain.EyeGoals.normalized(eyeGoals?.goals?.toEyeGoals()),
+            blinkGoal = blinkGoal?.toBlinkGoal() ?: BlinkGoal(),
             modeSwitches = modeSwitches,
             modeActions = modeActions,
             // PRD §7 "Switch task": both halves are needed for a refusal to mean anything, so a payload
@@ -2214,6 +2221,9 @@ private data class PersistedState(
     val sleepingSinceMillis: Long? = null,
     // When each set of guided blinks done began ([SchedulerState.blinkSets]). Absent: none, but the one [lastBlinkSetMillis] says.
     val blinkSets: List<Long>? = null,
+    // The goals of the eye breaks and of the squeeze-blinks as the user changed them, since 2026-12-31. Absent: the user's text's.
+    val eyeGoals: PersistedEyeGoals? = null,
+    val blinkGoal: PersistedBlinkGoal? = null,
     // What a build of 2026-12-30 wrote, the last set alone: read, never written.
     val lastBlinkSetMillis: Long? = null,
     // The user's modes as they were switched ([SchedulerState.modeSwitches]); none in a payload written before 2026-12-25: those
@@ -3976,6 +3986,28 @@ private fun Map<TaskId, List<TaskTimeRange>>.toPersistedRanges(): Map<String, Li
 private fun Map<String, List<PersistedTimeRange>>?.toRecordRanges(): Map<TaskId, List<TaskTimeRange>> =
     orEmpty().mapKeys { TaskId(it.key) }.mapValues { e -> e.value.map { TaskTimeRange(it.start, it.end) } }
 
+/** [SchedulerState.eyeGoals]: an object, so that no goal at all is not the absence of a choice. */
+@Serializable
+private data class PersistedEyeGoals(val goals: List<PersistedEyeGoal> = emptyList())
+
+@Serializable
+private data class PersistedEyeGoal(val light: Boolean = false, val within: Long = 0L, val rests: List<PersistedEyeRest> = emptyList())
+
+@Serializable
+private data class PersistedEyeRest(val count: Int = 1, val length: Long = 0L)
+
+@Serializable
+private data class PersistedBlinkGoal(val times: Int = 3, val least: Long = 0L, val most: Long = 0L)
+
+private fun List<EyeGoal>.toPersistedGoals(): List<PersistedEyeGoal> =
+    map { g -> PersistedEyeGoal(g.light, g.withinMillis, g.rests.map { PersistedEyeRest(it.count, it.lengthMillis) }) }
+
+private fun List<PersistedEyeGoal>.toEyeGoals(): List<EyeGoal> = map { g -> EyeGoal(g.light, g.within, g.rests.map { EyeRest(it.count, it.length) }) }
+
+private fun BlinkGoal.toPersisted(): PersistedBlinkGoal = PersistedBlinkGoal(times, leastApartMillis, mostApartMillis)
+
+private fun PersistedBlinkGoal.toBlinkGoal(): BlinkGoal = BlinkGoal(times, least, most)
+
 /** [org.example.project.scheduler.state.PeriodCrossing] of one panel; [sinceMillis] null = never restated. */
 @Serializable
 private data class PersistedPeriodCrossing(
@@ -4018,6 +4050,8 @@ internal object SettingEntries {
             put("soundVolume", s.soundVolume.toString())
             put("minimumTimeWeight", s.minimumTimeWeight.toString())
             put("userRules", s.userRules)
+            s.eyeGoals?.let { put("eyeGoals", json.encodeToString(PersistedEyeGoals.serializer(), PersistedEyeGoals(it.toPersistedGoals()))) }
+            if (s.blinkGoal != BlinkGoal()) put("blinkGoal", json.encodeToString(PersistedBlinkGoal.serializer(), s.blinkGoal.toPersisted()))
             put("serverDatabaseLimitBytes", s.serverDatabaseLimitBytes.toString())
             put("deviceDatabaseLimitBytes", s.deviceDatabaseLimitBytes.toString())
             put("soundMuted", s.soundMuted.toString())
@@ -4146,6 +4180,8 @@ internal object SettingEntries {
                 }
             "sleepingUntilMillis" -> s.copy(sleepingUntilMillis = value?.toLong())
             "sleepingSinceMillis" -> s.copy(sleepingSinceMillis = value?.toLong())
+            "eyeGoals" -> s.copy(eyeGoals = value?.let { json.decodeFromString(PersistedEyeGoals.serializer(), it).goals.toEyeGoals() })
+            "blinkGoal" -> s.copy(blinkGoal = value?.let { json.decodeFromString(PersistedBlinkGoal.serializer(), it).toBlinkGoal() } ?: BlinkGoal())
             "mode" -> LineMode.entries.firstOrNull { it.name == parts[1] }?.let { s.copy(modeSwitches = LineModes.withText(s.modeSwitches, it, value)) } ?: s
             "modeAction" -> key.substringAfter('|').let { s.copy(modeActions = if (value == null) s.modeActions - it else s.modeActions + (it to value)) }
             else -> if (value == null) s else withScalar(s, key, value)

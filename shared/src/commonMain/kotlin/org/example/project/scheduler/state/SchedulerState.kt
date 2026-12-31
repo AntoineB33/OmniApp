@@ -1193,6 +1193,10 @@ data class SchedulerState(
      * nothing else tells that a set was done, and where the next ones are is read from it whichever device the user is at. Written by the engine; in no history.
      */
     val blinkSets: List<Long> = emptyList(),
+    /** `docs/scheduler/default constraints and optimization goals.md` § *Eye breaks*, as the user changed it; null: as it is written. Persisted and synced. */
+    val eyeGoals: List<org.example.project.scheduler.model.EyeGoal>? = null,
+    /** The same, for the squeeze-blinks. */
+    val blinkGoal: org.example.project.scheduler.model.BlinkGoal = org.example.project.scheduler.model.BlinkGoal(),
     /**
      * `docs/scheduler/default constraints and optimization goals.md`: the user's five modes ([org.example.project.scheduler.domain.LineMode]) as they
      * were switched on and off, each switch at its instant: what is behind the chip was lived in the modes that were on there. Empty:
@@ -1618,6 +1622,9 @@ data class SchedulerState(
     /** Those a list offers: the elements of the user's documents and the account's own kinds, not [PeriodKinds.FORMER_KINDS]. */
     val offeredPeriodKinds: List<String>
         get() = allPeriodKinds.filterNot { it in PeriodKinds.FORMER_KINDS }
+
+    /** [screenBreaks] as they are placed: for the account's own goals ([eyeGoals]). What asks for a break reads this. */
+    val eyeBreaks: List<org.example.project.scheduler.model.ScreenBreak> by lazy { org.example.project.scheduler.domain.EyeGoals.on(screenBreaks, eyeGoals) }
 
     /**
      * [periodKindStyles] resolved: every kind's companions (transitively) and drawing — the one reading of both

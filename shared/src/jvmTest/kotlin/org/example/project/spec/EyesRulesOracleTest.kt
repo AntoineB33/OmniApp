@@ -29,7 +29,7 @@ class EyesRulesOracleTest {
         assertEquals(listOf("a break in the hour from there"), rules(day.copy(breaks = day.breaks - five(8, 55))))
         assertEquals(listOf("a break in the hour from there"), rules(day.copy(breaks = listOf(five(7, 52), five(8, 57), five(10, 2)))))
         assertEquals(listOf("a break no hour needs"), rules(day.copy(breaks = day.breaks + five(8, 20))))
-        assertEquals(true, "a break of 5 minutes" in rules(day.copy(breaks = listOf(five(7, 50), Break(Kind.B5, Span(at(8, 55), at(8, 58))), five(10, 0)))))
+        assertEquals(true, "a break as long as a goal asks for" in rules(day.copy(breaks = listOf(five(7, 50), Break(Kind.B5, Span(at(8, 55), at(8, 58))), five(10, 0)))))
     }
 
     @Test

@@ -7375,8 +7375,8 @@ object SearchDomain {
             AddedAction.TaskCellCategories,
             // One per element by rule: two shortcuts cannot share a chord.
             AddedAction.ShortcutChord,
-            // One for the account: the sleep schedule, the rules combining periods, what a new task starts with.
-            AddedAction.PeriodSleepSchedule, AddedAction.PeriodCombinations, AddedAction.TaskNewName, AddedAction.TaskNewCategories,
+            // One for the account: the sleep schedule, the eye breaks' goals, the rules combining periods, what a new task starts with.
+            AddedAction.PeriodSleepSchedule, AddedAction.PeriodEyeGoals, AddedAction.PeriodCombinations, AddedAction.TaskNewName, AddedAction.TaskNewCategories,
             AddedAction.CalendarGrid, AddedAction.CalendarDay, AddedAction.CalendarDisplay, AddedAction.CalendarLocks,
             AddedAction.CalendarAutoSchedule, AddedAction.CalendarReminders, AddedAction.CalendarScreenBreaks,
             AddedAction.CalendarPlanTimeLimit, AddedAction.CalendarMinimumTimeWeight, AddedAction.CalendarRules, AddedAction.CalendarGeneratedScript,
@@ -7444,7 +7444,8 @@ object SearchDomain {
         fun why(text: String, vararg actions: AddedAction) = actions.forEach { out[it] = text }
         why(
             "one for the account: there is no other element to act on",
-            AddedAction.TaskNewName, AddedAction.TaskNewCategories, AddedAction.PeriodSleepSchedule, AddedAction.PeriodCombinations,
+            AddedAction.TaskNewName, AddedAction.TaskNewCategories, AddedAction.PeriodSleepSchedule, AddedAction.PeriodEyeGoals,
+            AddedAction.PeriodCombinations,
             AddedAction.PeriodReset,
         )
         why(
@@ -8217,6 +8218,8 @@ object SearchDomain {
         PeriodTellsTimeline(Kind.RestrictivePeriod, "Notifications tell the timeline"),
         /** User 2026-12-30: an eye break starts with the guided squeeze-blinks ([BlinkSet]). The eye breaks' own, and no other period's ([isEyeBreak]). */
         PeriodGuidesBlinks(Kind.RestrictivePeriod, "Guided blinks at the start"),
+        /** What the eye breaks and the squeeze-blinks are placed for ([EyeGoals], [org.example.project.scheduler.model.BlinkGoal]): the eye breaks' own. */
+        PeriodEyeGoals(Kind.RestrictivePeriod, "Optimization goals"),
         /**
          * User rule 2026-10-13: *"add the button to open a calendar window that shows all the notifications selected,
          * which are all the notifications of the macro group in the action section"* — a calendar window whose chips
@@ -9206,7 +9209,7 @@ object SearchDomain {
                         (severalTimers || it != AddedAction.TimerLowestCountdown) &&
                             (severalChronos || it != AddedAction.ChronoHighestCount) &&
                             (sleepAdded || it != AddedAction.PeriodSleepSchedule) &&
-                            (eyeBreakAdded || it != AddedAction.PeriodGuidesBlinks) &&
+                            (eyeBreakAdded || it != AddedAction.PeriodGuidesBlinks && it != AddedAction.PeriodEyeGoals) &&
                             (treeRootAdded || it != AddedAction.TaskTreeName) &&
                             // A node of the tree changes nothing itself: no state to show.
                             (it != AddedAction.ConfigurationStates || added.any { row -> settingOf(row) != null }) &&
@@ -10439,6 +10442,7 @@ object SearchDomain {
             AddedAction.PeriodDrawing -> "period"
             AddedAction.PeriodNotices -> "notification notify alert remind warn ahead advance"
             AddedAction.PeriodTellsTimeline -> "notification notify timeline tasks during after next list what comes"
+            AddedAction.PeriodEyeGoals -> "eye break rest strain how often how long length hour minutes figures frequency constraint blinks a day"
             AddedAction.PeriodGuidesBlinks -> "blink squeeze eyes exercise sound tones notification"
             AddedAction.NotificationCalendar -> "open a calendar with these notifications chips"
             AddedAction.PeriodSleepSchedule ->
@@ -10825,7 +10829,7 @@ object SearchDomain {
             if (element.kind == Kind.Creation && kind != Kind.Creation) actions.filter { it in DEFAULT_CONFIGURATION_ACTIONS }
             // The Sleep schedule is the Sleep period's own, and no other period's.
             else actions.filter {
-                (it != AddedAction.PeriodSleepSchedule || isSleepPeriod(element)) && (it != AddedAction.PeriodGuidesBlinks || isEyeBreak(element)) && (it != AddedAction.TaskTreeName || belongsToTree(element)) &&
+                (it != AddedAction.PeriodSleepSchedule || isSleepPeriod(element)) && (it != AddedAction.PeriodGuidesBlinks && it != AddedAction.PeriodEyeGoals || isEyeBreak(element)) && (it != AddedAction.TaskTreeName || belongsToTree(element)) &&
                     it !in DEFAULT_ONLY_ACTIONS
             }
         fun own(actions: List<AddedAction>) =
@@ -12111,7 +12115,7 @@ object SearchDomain {
     /** How long a screen break of [kind] lasts on this account, or null where [kind] is no screen break. */
     fun breakLengthMillis(state: SchedulerState, kind: String): Long? {
         val label = SchedulerDomain.breakLabelOfKind(kind) ?: return null
-        return SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks.ifEmpty { SchedulerDomain.DEFAULT_SCREEN_BREAKS })
+        return SchedulerDomain.dynamicPeriodSpecs(state.eyeBreaks.ifEmpty { SchedulerDomain.DEFAULT_SCREEN_BREAKS })
             .firstOrNull { it.label == label }?.durationMillis
     }
 
@@ -12295,7 +12299,7 @@ object SearchDomain {
         if (kinds.isEmpty() || untilMillis <= fromMillis) return emptyList()
         val spans = ArrayList<Triple<String, Long, Long>>()
         SchedulerDomain.takenScreenBreakPanels(
-            state.screenBreaks, fromMillis, minOf(untilMillis, nowMillis) - 1, frozen, panels = PanelRepeats.expand(state, fromMillis, untilMillis, timeZone),
+            state.eyeBreaks, fromMillis, minOf(untilMillis, nowMillis) - 1, frozen, panels = PanelRepeats.expand(state, fromMillis, untilMillis, timeZone),
         )
             .filter { it.periodKind in kinds }.forEach { spans += Triple(it.periodKind, it.startEpochMillis, it.endEpochMillis) }
         if (untilMillis > nowMillis) {
@@ -12306,7 +12310,7 @@ object SearchDomain {
                     state, nowMillis, untilMillis, timeZone, mode = mode, frozen = frozen,
                     planned = state.script.windows?.let { SchedulerDomain.plannedWith(state, it.panels, nowMillis) },
                 )
-            SchedulerDomain.screenBreakPanels(state.screenBreaks, nowMillis, untilMillis, env.periods, mode, env.frozen)
+            SchedulerDomain.screenBreakPanels(state.eyeBreaks, nowMillis, untilMillis, env.periods, mode, env.frozen)
                 .filter { it.periodKind in kinds && it.startEpochMillis >= nowMillis }
                 .forEach { spans += Triple(it.periodKind, it.startEpochMillis, it.endEpochMillis) }
         }
@@ -12847,7 +12851,7 @@ object SearchDomain {
     }
 
     /**
-     * The added DEFAULT periods a Reset would change — those whose drawing or combination rules are not as the app
+     * The added DEFAULT periods a Reset would change — those whose drawing, combination rules or goals are not as the app
      * ships them, by their id (`ItemResult.id`, the kind's fixed name). Empty greys the button; a period of the
      * account's own has no default and is never one of them.
      */
@@ -12858,6 +12862,7 @@ object SearchDomain {
             .distinct()
             .filter { kind ->
                 kind in state.periodKindStyles ||
+                    kind in PeriodKinds.BREAK_KINDS && (state.eyeGoals != null || state.blinkGoal != org.example.project.scheduler.model.BlinkGoal()) ||
                     PeriodKinds.combinationsReset(state.periodCombinations, setOf(kind)) !== state.periodCombinations
             }
 
