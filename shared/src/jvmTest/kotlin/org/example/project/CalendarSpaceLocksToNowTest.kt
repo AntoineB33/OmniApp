@@ -107,4 +107,29 @@ class CalendarSpaceLocksToNowTest {
             onEdt { scene.close() }
         }
     }
+
+    /**
+     * User 2026-12-31 (*"Stop the scroll"*): a click on the calendar leaves the list round it where it is — taller than the
+     * list, it jumped up to 87 px under the pointer. On the grid (a block takes the click, or the bare calendar's row is
+     * selected, as the hour has it), then on the month, which selects the row at any hour.
+     */
+    @Test
+    fun a_click_on_the_calendar_does_not_scroll_the_list_around_it() = restoringAppSeams {
+        val scene = onEdt { ImageComposeScene(1400, 900, density = Density(1f), coroutineContext = eventThread) { App(store = null) } }
+        try {
+            scene.settle(60)
+            scene.click(scene.nodes().first { it.text() == "Calendar" && it.boundsInWindow.left < 60f }.boundsInWindow.center)
+            scene.settle(30)
+            val window = scene.nodes().last { it.config.contains(GeneralMdMarks.Frame) }.boundsInWindow
+            fun month() = scene.nodes().first { it.text()?.matches(Regex("[A-Z][a-z]+ 20\\d\\d")) == true && it.positionInWindow.x > window.left }
+            val top = month().positionInWindow.y
+            scene.click(Offset(window.center.x, window.center.y + 40f))
+            val afterGrid = month().positionInWindow.y
+            scene.click(month().positionInWindow + Offset(20f, 8f))
+            val afterMonth = month().positionInWindow.y
+            assertTrue(abs(afterGrid - top) < 1f && abs(afterMonth - top) < 1f, "the month at $top, then $afterGrid after a click on the grid, $afterMonth after one on the month")
+        } finally {
+            onEdt { scene.close() }
+        }
+    }
 }

@@ -1308,6 +1308,9 @@ User spec 2026-09-26. `scheduler/domain/CalendarLockDomain.kt`; the task cell me
   press and gives the keyboard to the list, so the grid takes it back on the press's Final pass (anomaly 2026-12-22, when
   Space went to the list). The configuration's controls take no keyboard either (`leavesKeyboardToCalendar`).
   `CalendarSpaceLocksToNowTest`, on the real app.
+- **A click on the calendar scrolls nothing around it** (user 2026-12-31): taller than its list, it jumped under the
+  pointer. A clicked row taller than the list is not scrolled to its edge (the keys still do), and the grid taking the
+  keyboard asks for no scroll (`focusKeepsListStill`). Same test file.
 - **The focused calendar HOLDS the keyboard, however it was focused** (`AppWindowFrame(keyboardFocus = …)`): the frame
   hands the calendar's key node the focus every time the frame host makes it the focused window — its window-bar tab,
   a lateral-menu button, `Shift+Alt` navigation, the launch — not only on a press inside it. Its tab showed purple

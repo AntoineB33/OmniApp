@@ -4382,6 +4382,7 @@ fun CalendarElementGrid(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
                 .onFocusChanged { keyboardInside[0] = it.hasFocus }
                 .focusRequester(view.focusRequester)
+                .focusKeepsListStill()
                 .focusable()
                 // A press in the calendar is a press in its window, and gives the calendar the keyboard back.
                 .pointerInput(Unit) {

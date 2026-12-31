@@ -8,6 +8,11 @@ Newest first within each section.
 
 ---
 
+### A click on the calendar scrolls nothing around it — 2026-12-31
+
+User: *"Stop the scroll"*. The calendar's row is taller than its list: a click selected it and scrolled its bottom edge into
+view, or gave the grid the keyboard and scrolled its top, up to 87 px under the pointer. The keys still scroll to a row.
+
 ### Two equal tasks: a dragged block calls no scheduler — 2026-12-31
 
 User: *"The app would easily end up with a generated script that guarantees the best possible schedule and doesn't call the schedulers as long as

@@ -1065,6 +1065,8 @@ fun SearchWindow(
     var selectionAnchor by section::anchor
     // The row this window selected itself, last ([select]): the selected row coming back as that one is no history move.
     var ownSelection by section::own
+    // The row a click selected last, null once another way of selecting has: where it was clicked, it was seen.
+    val clickedKey = remember { arrayOfNulls<String>(1) }
     // Whether the selected row is one the user selected (a click, the keys), not the row the window starts a new question
     // at ([select]'s `record` false).
     var userSelected by section::byUser
@@ -1080,6 +1082,7 @@ fun SearchWindow(
         val shouldRecord = record && !closeToCurrent
         multiSelection = null
         deselected = false
+        clickedKey[0] = null
         childSelection.clear()
         // The section's one selection: no cell of a tree drawn in it holds it any more.
         if (record) section.endCells()
@@ -1183,7 +1186,8 @@ fun SearchWindow(
     }
     // The task tree's rule: the list scrolls only when the selection would leave what is on screen — by just
     // enough to bring it to the nearer edge. Scrolling the selected row to the top on every move made the list
-    // jump under a selection that was already in view.
+    // jump under a selection that was already in view. A row clicked that is taller than the list (the calendar's) stays
+    // under the pointer: no scroll shows it whole (user 2026-12-31).
     val rowHeightPx = with(LocalDensity.current) { RESULT_ROW_HEIGHT.toPx() }
     LaunchedEffect(selected, count) {
         if (count == 0) return@LaunchedEffect
@@ -1201,6 +1205,7 @@ fun SearchWindow(
                     listState.scrollToItem(index)
                     listState.scrollBy(-((bottom - top) - rowHeightPx).coerceAtLeast(0f))
                 }
+            item.size > bottom - top && results.getOrNull(index)?.let(::resultKey) == clickedKey[0] -> Unit
             item.offset < top -> listState.animateScrollBy((item.offset - top).toFloat())
             item.offset + item.size > bottom -> listState.animateScrollBy((item.offset + item.size - bottom).toFloat())
         }
@@ -1423,6 +1428,7 @@ fun SearchWindow(
         val kept = multiSelection
         val anchor = selectionAnchor
         selectRow(index)
+        clickedKey[0] = key
         if (keepIfSelected && !ctrl && !shift && key in current) {
             multiSelection = kept
             selectionAnchor = anchor
