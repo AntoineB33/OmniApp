@@ -6263,7 +6263,10 @@ object SchedulerDomain {
             val may = lane.tasks.associateWith { t ->
                 var where = listOf(TaskTimeRange(from, until))
                 for (need in lanes.needs[t].orEmpty()) where = intersectRegions(where, there[need].orEmpty())
-                if (lane.under.isNotEmpty() && lanes.needs[t].isNullOrEmpty()) where = intersectRegions(where, together(lane.under))
+                lanes.needsOneOf[t]?.let { ways ->
+                    where = intersectRegions(where, mergeOccupied(ways.flatMap { way -> way.fold(listOf(TaskTimeRange(from, until))) { at, need -> intersectRegions(at, there[need].orEmpty()) } }))
+                }
+                if (lane.under.isNotEmpty() && lanes.needs[t].isNullOrEmpty() && t !in lanes.needsOneOf) where = intersectRegions(where, together(lane.under))
                 if (onScreen(t)) intersectRegions(where, eyes) else where
             }
             val refusals = ArrayList<RestrictivePeriod>()

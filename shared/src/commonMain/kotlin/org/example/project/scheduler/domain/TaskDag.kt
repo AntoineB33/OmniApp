@@ -59,6 +59,10 @@ object TaskDag {
             val members = under.directOf(group.parent).filter { under.group[it] == group.list }.map(SearchDomain::taskKey)
             if (members.all { subLists[it] == group.list }) members.forEach { out[it] = hosts.map(SearchDomain::taskKey) }
         }
+        // (a sub-list of several nodes is under each of them, or under what holds it there)
+        if (under.hasEach) for (t in under.reached) if (under.byCategories(t) && under.eachOf(t).isNotEmpty() && subLists[SearchDomain.taskKey(t)] == under.group[t]) {
+            out[SearchDomain.taskKey(t)] = under.homesOf(t).flatMap { under.placement.hosts[Group(it, under.group[t])] ?: listOf(it) }.distinct().map(SearchDomain::taskKey)
+        }
         return out
     }
 
@@ -146,7 +150,7 @@ object TaskDag {
             val all = leaves(placed, hosts, times)
             val free = all.filter { priority(it) > EPS }
             for (group in groups) if (group !in placed) for (under in hostsFor(group, all, free, times, hosts, priority)) {
-                next(placed + group, hosts + (group to under), rows + (under.sumOf(times::getValue) - 1) * sizeOf(group))
+                next(placed + group, hosts + (group to under), rows + ((under.sumOf(times::getValue) - 1) * sizeOf(group)).coerceAtLeast(0))
             }
         }
 
@@ -163,6 +167,7 @@ object TaskDag {
                 if (kids.isEmpty()) { if (t !in taken) out += t } else kids.sortedBy { it.value }.forEach { down(it, rows) }
             }
             for (g in placed) {
+                if (hosts[g]?.isEmpty() == true) continue
                 val rows = hosts[g]?.sumOf { times[it] ?: 1 } ?: 1
                 members(g).forEach { down(it, rows) }
             }
@@ -199,10 +204,31 @@ object TaskDag {
             return out
         }
 
+        /** Whether every branch down to [end] has the sub-list [list] already, or will by one of its nodes there. */
+        private fun hasIt(end: TaskId, list: String, hosts: Map<Group, List<TaskId>>, below: Set<TaskId> = emptySet()): Boolean {
+            if (end == parent || end in below || end !in this.below) return false
+            if (under.group[end] == list || under.directOf(end).any { under.group[it] == list }) return true
+            val over = under.homesOf(end).flatMap { hosts[Group(it, under.group[end])] ?: listOf(it) }
+            return over.isNotEmpty() && over.all { hasIt(it, list, hosts, below + end) }
+        }
+
+        /** [host] and all it stands under, up to the root: what is under one of several nodes is under others than [parent] too. */
+        private fun upFrom(host: TaskId, hosts: Map<Group, List<TaskId>>): Set<TaskId> {
+            val out = LinkedHashSet<TaskId>()
+            val open = ArrayDeque(listOf(host))
+            while (open.isNotEmpty()) {
+                val t = open.removeLast()
+                if (out.add(t)) for (home in under.homesOf(t)) open.addAll(hosts[Group(home, under.group[t])] ?: listOf(home))
+            }
+            return out
+        }
+
         /** Whether [g] may stand under [host], by the lists of the graph. */
         private fun mayStand(g: Group, host: TaskId, hosts: Map<Group, List<TaskId>>): Boolean {
-            if (under.rules.isEmpty) return true
+            if (under.rules.isEmpty && !under.hasEach) return true
             val path = between(host, hosts)
+            // (what holds a sub-list on each of its branches never stands under it)
+            if (under.hasEach && upFrom(host, hosts).let { up -> under.groupOf(g.parent, g.list).any { it in up } }) return false
             if (under.rules.notBetween[g.list]?.any { it in path } == true) return false
             return members(g).flatMapTo(HashSet()) { under.subtree(it) }.none { t -> under.rules.notAbove[t]?.any { it in path } == true }
         }
@@ -212,9 +238,11 @@ object TaskDag {
             val need = under.neededBy(members, parent, priority)
             val some = members.any { under.pinOf(it) == null }
             if (g.list != null) {
-                val held = all.sumOf(priority)
+                val ends = if (under.hasEach) all.filterNot { hasIt(it, g.list, hosts) } else all
+                if (all.isNotEmpty() && ends.isEmpty()) return listOf(emptyList())
+                val held = ends.sumOf(priority)
                 val holds = if (some) held > need + EPS else held >= need - EPS
-                return if (all.isNotEmpty() && holds && all.all { mayStand(g, it, hosts) }) listOf(all.sortedBy { it.value }) else emptyList()
+                return if (ends.isNotEmpty() && holds && ends.all { mayStand(g, it, hosts) }) listOf(ends.sortedBy { it.value }) else emptyList()
             }
             val free = usable.filter { mayStand(g, it, hosts) }
             fun filled(start: List<TaskId>, order: List<TaskId>): List<TaskId>? {

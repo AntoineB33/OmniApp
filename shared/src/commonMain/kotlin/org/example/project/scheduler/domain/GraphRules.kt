@@ -15,6 +15,8 @@ data class GraphRule(val element: String, val kind: Kind, val other: String) {
         AntiSub,
         /** [element] is the id of a sub-list: [other] must not stand between it and the node it is associated to. */
         MidNode,
+        /** [element] is the id of a sub-list associated to several nodes: it is on every branch from [other], one of them, whether or not another is there ([TaskLanes.Under.eachOf]). */
+        EachNode,
         /** [element] allows other descendants than those it must have; [other] is [ANY]. No row: it does not, the default. */
         AllowsOthers,
         /** Of the others [element] allows ([AllowsOthers]), those alone that have [other] above them. */
@@ -49,6 +51,15 @@ object GraphRules {
     /** `docs/general/directed graph.md`: *"or if the only other elements allowed are elements that match characteristics"*, a characteristic being *"lists for
      *  ascendants or descendant it must or must not have"*. All of them hold of what is taken in. */
     val CHARACTERISTICS: List<GraphRule.Kind> = listOf(GraphRule.Kind.OnlyUnder, GraphRule.Kind.OnlyNotUnder, GraphRule.Kind.OnlyOver, GraphRule.Kind.OnlyNotOver)
+
+    /** The lists a sub-list has, by its id. */
+    val OF_LISTS: Set<GraphRule.Kind> = setOf(GraphRule.Kind.MidNode, GraphRule.Kind.EachNode)
+
+    /** Whether [rule] names one of [keys], elements the account no longer holds: the id of a sub-list is none, though it is written as its first one was. */
+    fun names(rule: GraphRule, keys: Set<String>): Boolean {
+        val (kind, element) = describedOf(rule.element) ?: (rule.kind to rule.element)
+        return rule.other in keys || (kind !in OF_LISTS && element in keys)
+    }
 
     /** The lists an element has, those of a sub-list aside. */
     val OF_ELEMENTS: List<GraphRule.Kind> = listOf(GraphRule.Kind.AntiCategory, GraphRule.Kind.AntiSub, GraphRule.Kind.AllowsOthers) + CHARACTERISTICS
@@ -108,11 +119,11 @@ object GraphRules {
         val wanted = others.filterTo(LinkedHashSet()) {
             when (kind) {
                 GraphRule.Kind.AllowsOthers -> it == GraphRule.ANY
-                GraphRule.Kind.MidNode -> ElementCategories.isElement(it)
+                GraphRule.Kind.MidNode, GraphRule.Kind.EachNode -> ElementCategories.isElement(it)
                 else -> if (describes) ElementCategories.isElement(it) else ElementCategories.canBe(element, it)
             }
         }
-        if (element.isBlank() || (kind != GraphRule.Kind.MidNode && !describes && !ElementCategories.isElement(element))) return state
+        if (element.isBlank() || (kind !in OF_LISTS && !describes && !ElementCategories.isElement(element))) return state
         val now = of(state, element, kind)
         if (now.toSet() == wanted) return state
         return state.copy(
@@ -146,6 +157,7 @@ object GraphRules {
             for (rule in rules) {
                 if (rule.kind == GraphRule.Kind.AllowsOthers) { TaskLanes.taskOf(rule.element)?.let(open::add); continue }
                 if (rule.kind in CHARACTERISTICS) { TaskLanes.taskOf(rule.element)?.let { only.getOrPut(it, ::ArrayList) += rule }; continue }
+                if (rule.kind == GraphRule.Kind.EachNode) continue
                 refuse(rule.kind, rule.element, TaskLanes.taskOf(rule.other) ?: continue)
             }
             for ((list, of) in descriptions(rules)) for (task in matching(of)) refuse(list.first, list.second, task)

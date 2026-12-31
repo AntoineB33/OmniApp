@@ -2975,7 +2975,7 @@ object SchedulerReducer {
         val bindings = tree.pressBindings.filterNot { it.element in keys }
         val associations = tree.associations.filterNot { it.element in keys || it.other in keys }
         val lists = tree.elementLists.filterNot { it.element in keys }.map { l -> if (l.members.any { it in keys }) l.copy(members = l.members.filterNot { it in keys }) else l }
-        val rules = tree.graphRules.filterNot { it.element in keys || it.other in keys || org.example.project.scheduler.domain.GraphRules.describedOf(it.element)?.second in keys }
+        val rules = tree.graphRules.filterNot { org.example.project.scheduler.domain.GraphRules.names(it, keys) }
         val after = tree.copy(elementLinks = links, pressBindings = bindings, associations = associations, elementLists = lists, graphRules = rules)
         val parts = listOfNotNull(
             PanelDelta(state.panels, panels, label, records = records, hidden = EntryChanges.ofList(state.hiddenPanels, hidden) { it.id })

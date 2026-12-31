@@ -66,6 +66,106 @@ class TaskDagTest {
         assertEquals(example().hosts(), s.never(s.key("E"), GraphRule.Kind.AntiSub, "B").hosts())
     }
 
+    /** What `P1` and `P2` each have under them, `P3` not. */
+    private fun severalNodes() = created("P1", "P2", "P3", "X", "Y").subList("P1", "P2", "P3").node("P1", "main").subList("X", "Y").node("X", "P1", "P2")
+    private fun SchedulerState.keys(vararg of: String) = of.map { key(it) }.toSet()
+
+    /** *"A "sub-list" associated to nodes P means that any branch from a node P has at one point this exact sub-list"*, of several. */
+    @Test
+    fun a_sub_list_of_several_nodes_is_under_each_of_them() {
+        val s = severalNodes()
+        assertEquals(s.keys("P1", "P2"), ElementCategories.associatedTo(s, s.listId("X")).toSet())
+        for (t in listOf("P1", "P2", "P3", "X", "Y")) assertEquals(1.0 / 3, s.of(t), 1e-9, t)
+        // Half of X is in P1, half in P2.
+        val p = SchedulerDomain.absoluteTaskPriorities(s)
+        assertEquals(0.5, TaskLanes.relativePriority(s, p, s.id("X"), s.id("P1")), 1e-9)
+        assertEquals(1.0 / 3, TaskLanes.relativePriority(s, p, s.id("X"), s.id("main")), 1e-9)
+        // It is there with either, never with P3; the two nodes, whose time it takes whole, are not planned beside it.
+        assertTrue(TreeConstraints.apart(s, s.id("X"), s.id("P3")))
+        for (n in listOf("P1", "P2")) assertTrue(!TreeConstraints.apart(s, s.id("X"), s.id(n)))
+        assertEquals(setOf(s.id("P1"), s.id("P2")), TaskLanes.of(s)!!.groupings - s.id("main"))
+        // The same two given as categories are both above it at once, which their sub-list keeps from being.
+        val both = created("P1", "P2", "P3", "X", "Y").subList("P1", "P2", "P3").node("P1", "main").subList("X", "Y").categories("X", "P1", "P2").categories("Y", "P1", "P2")
+        assertEquals(emptyList(), both.graphRules)
+        assertTrue(both.of("X") < 0.2, "" + both.of("X"))
+        assertEquals(1.0 / 3, both.node("X", "P1", "P2").of("X"), 1e-9)
+        // Drawn under each.
+        val tree = SearchDomain.categoryTreeOf(s, SearchDomain.resolve(s, listOf("main", "P1", "P2", "P3", "X", "Y").map { s.key(it) }))
+        fun lines(row: SearchDomain.Result, on: String): List<String> = (on + "/" + row.name).let { at -> listOf(at) + tree.rowsOf[SearchDomain.nodeKeyOf(row)].orEmpty().flatMap { lines(it, at) } }
+        val drawn = tree.roots.flatMap { lines(it, "") }
+        for (n in listOf("P1", "P2")) for (t in listOf("X", "Y")) assertTrue(drawn.any { it.contains("/" + n + "/") && it.endsWith("/" + t) }, "$t under $n in $drawn")
+        assertTrue(drawn.none { it.contains("/P3/") }, drawn.toString())
+    }
+
+    @Test
+    fun a_priority_pinned_under_several_nodes_is_shared_between_them() {
+        val s = severalNodes().pin("X", 0.2)
+        assertEquals(0.2, s.of("X"), 1e-9)
+        // (each node is given the half it must hold, and its part of what is left: Y has all the nodes have but X)
+        assertEquals(2 * 0.8 / 3, s.of("Y"), 1e-9)
+        assertEquals(s.of("P1") + s.of("P2"), s.of("X") + s.of("Y"), 1e-9)
+        // All pinned, below what the nodes have: these are planned themselves, and each of the two is over one of them.
+        val less = s.pin("Y", 0.1)
+        val lanes = TaskLanes.of(less)!!
+        assertTrue(less.id("P1") !in lanes.groupings)
+        assertEquals(emptySet(), lanes.needs[less.id("X")])
+        assertEquals(setOf(setOf(less.id("P1")), setOf(less.id("P2"))), lanes.needsOneOf[less.id("X")]!!.toSet())
+    }
+
+    /** A node under another: its branch has the sub-list by it, the others by the one above. */
+    @Test
+    fun a_node_under_another_has_it_once_on_each_branch() {
+        val s = created("A", "B", "X", "Y").subList("A", "B").node("A", "main").subList("X", "Y").node("X", "main", "A")
+        val under = TaskLanes.underOf(s)!!
+        assertEquals(listOf(s.id("B")), under.placement.hosts[TaskDag.Group(s.id("main"), s.listId("X"))])
+        for (t in listOf("A", "B", "X", "Y")) assertEquals(0.5, s.of(t), 1e-9, t)
+    }
+
+    @Test
+    fun the_nodes_are_stored_joined_undone_and_taken_out() {
+        val s = severalNodes()
+        val read = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(s)))
+        assertEquals(s.graphRules, read.graphRules)
+        assertEquals(SchedulerDomain.absoluteTaskPriorities(s), SchedulerDomain.absoluteTaskPriorities(read))
+        val before = s.then(SchedulerIntent.Undo)
+        assertEquals(emptyList(), before.graphRules)
+        assertEquals(emptyList(), ElementCategories.associatedTo(before, before.listId("X")))
+        assertEquals(s.graphRules.toSet(), before.then(SchedulerIntent.Redo).graphRules.toSet())
+        // What joins it is under each too; one node left is a category and no more; a sub-list gone leaves nothing behind.
+        val joined = s.then(SchedulerIntent.CreateTask("Z")).let { it.then(SchedulerIntent.SetCategorySubList(listOf(it.key("X")), listOf("X", "Y", "Z").map { t -> it.key(t) })) }
+        assertEquals(2.0 / 9, joined.of("Z"), 1e-9)
+        val one = s.node("X", "P1")
+        assertEquals(emptyList(), one.graphRules)
+        assertEquals(1.0 / 6, one.of("X"), 1e-9)
+        assertEquals(emptyList(), s.then(SchedulerIntent.SetCategorySubList(listOf(s.key("X")), listOf(s.key("X")))).graphRules)
+    }
+
+    @Test
+    fun several_nodes_whatever_the_account() {
+        val names = ('A'..'J').map { it.toString() }
+        var each = 0
+        repeat(60) { seed ->
+            val r = Random(seed)
+            var s = created(*names.toTypedArray())
+            for ((i, t) in names.withIndex()) s = s.categories(t, *(names.take(i).filter { r.nextInt(5) == 0 }.take(2).ifEmpty { listOf("main") }).toTypedArray())
+            names.shuffled(r).chunked(3).take(2).forEach { of ->
+                s = s.subList(*of.toTypedArray())
+                s = s.node(of.first(), *(names + "main").filter { it !in of && r.nextInt(3) == 0 }.toTypedArray())
+            }
+            for (t in names) if (r.nextInt(6) == 0) s = s.pin(t, r.nextInt(1, 4) / 10.0)
+            val under = assertNotNull(TaskLanes.underOf(s))
+            each += under.reached.count { under.eachOf(it).size > 1 }
+            val hosts = under.placement.hosts
+            fun loops(t: TaskId, path: Set<TaskId>): Boolean = t in path || under.homesOf(t).flatMap { hosts[TaskDag.Group(it, under.group[t])] ?: listOf(it) }.any { loops(it, path + t) }
+            for (t in under.reached) assertTrue(!loops(t, emptySet()), "seed $seed: $t in $hosts")
+            val p = SchedulerDomain.absoluteTaskPriorities(s)
+            assertTrue(p.values.all { it.isFinite() && it >= 0.0 && it <= 1.0 + 1e-9 }, "seed $seed: $p")
+            assertNotNull(TaskLanes.of(s))
+            assertEquals(p, SchedulerDomain.absoluteTaskPriorities(assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(s)))), "seed $seed")
+        }
+        assertTrue(each > 30, "$each under several")
+    }
+
     @Test
     fun what_joins_a_sub_list_is_associated_to_its_node() {
         val s = created("A", "B", "C").subList("A", "B").node("A", "main")

@@ -149,7 +149,8 @@ object ElementCategories {
         // (what the siblings made of themselves becomes the user's own once they say what is in it)
         val kept = own?.takeUnless { it.startsWith(SiblingsAsSubLists.PREFIX) }
         // One element alone has no sibling to be put with.
-        if (wanted.size < 2) return if (own == null) state else state.copy(categorySubLists = others)
+        if (wanted.size < 2) return if (own == null) state
+            else state.copy(categorySubLists = others, graphRules = if (state.graphRules.none { it.ofList(own) }) state.graphRules else state.graphRules.filterNot { it.ofList(own) })
         val taken = others.mapTo(HashSet()) { it.list }
         val id = kept ?: wanted.min().let { first -> generateSequence(1) { it + 1 }.map { if (it == 1) first else "$first#$it" }.first { it !in taken } }
         val next = others + wanted.map { CategorySubListMember(it, id) }
@@ -171,12 +172,18 @@ object ElementCategories {
         return members.map { by[it].orEmpty() }.reduce { a, b -> a.filter(b::contains) }
     }
 
-    /** [state] with the sub-list [list] associated to exactly [nodes]. */
+    private fun GraphRule.ofList(list: String): Boolean = GraphRules.describedOf(element).let { of -> if (of == null) kind in GraphRules.OF_LISTS && element == list else of.first in GraphRules.OF_LISTS && of.second == list }
+
+    /**
+     * [state] with the sub-list [list] associated to exactly [nodes]. One is a category of its elements and no more. Several: it is under
+     * each of them ([GraphRule.Kind.EachNode]), where categories given one by one are all above at once.
+     */
     fun withSubListNodes(state: SchedulerState, list: String, nodes: Collection<String>): SchedulerState {
         val members = state.categorySubLists.filter { it.list == list }.map { it.element }
         val now = associatedTo(state, list).toSet()
         val changed = (now - nodes.toSet()).map { it to false } + (nodes.toSet() - now - members.toSet()).map { it to true }
-        return changed.fold(state) { s, (node, on) -> members.fold(s) { acc, m -> with(acc, m, node, on) } }
+        val next = changed.fold(state) { s, (node, on) -> members.fold(s) { acc, m -> with(acc, m, node, on) } }
+        return GraphRules.with(next, list, GraphRule.Kind.EachNode, associatedTo(next, list).takeIf { it.size > 1 }.orEmpty())
     }
 
     /**

@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### A sub-list on every branch from several nodes — 2026-12-31
+
+User, `docs/general/directed graph.md` § *Definition*: *"A "sub-list" associated to nodes P means that any branch from a node P has at one point this
+exact sub-list"*, and *"A sub-list on every branch from several nodes P"*.
+- **Several elements in "On every branch from"**: the sub-list is under each of them. It was only where they all are at once, so nowhere for two
+  that exclude each other. The plan lays its tasks over any one of them.
+- **Older rows**: none, and nothing moves. A sub-list whose elements share several categories says so, with a button that puts it under each.
+- **A sub-list taken apart** takes its lists with it; a task wiped no longer takes those of a sub-list named after it.
+- `TaskDagTest`, `TaskLanesTest`. Client rebuild; no Supabase deploy.
+
 ### The lists of what must not be there describe elements too — 2026-12-31
 
 User, `docs/general/directed graph.md` § *Definition*: *"a node can be referenced by elements, but can also have lists for ascendants or

@@ -664,6 +664,13 @@ internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result
             ElementSelectorField(state, null, categories.associatedTo(state, list), { chosen ->
                 run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetSubListNodes(list, chosen)))
             }, "$rowId/sub-list-nodes")
+            if (categories.associatedTo(state, list).size > 1) {
+                val each = org.example.project.scheduler.domain.GraphRules.of(state, list, org.example.project.scheduler.domain.GraphRule.Kind.EachNode).size > 1
+                NoteText(if (each) "It stands under each of them." else "They are categories of all of these elements: it stands only where they all are.")
+                if (!each) FrameButton("put it under each of them") {
+                    run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetSubListNodes(list, categories.associatedTo(state, list))))
+                }
+            }
             NoteText("With none of these in between:")
             ElementSelectorField(state, null, org.example.project.scheduler.domain.GraphRules.of(state, list, rules), { chosen ->
                 run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetGraphRules(list, rules, chosen)))

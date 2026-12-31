@@ -459,6 +459,13 @@ User 2026-12-28 (`docs/general/directed graph.md`; `TaskLanes`, `SchedulerDomain
   of all trees is never described: it is above everything.
 - **A sub-list's node P is a category all its members have** (`ElementCategories.associatedTo`), never stored beside them: what joins the
   sub-list gets it. The direct parents and children of an element are its places in the tree (`ElementTree`).
+- **A sub-list of several nodes P is under each of them** (*"any branch from a node P has at one point this exact sub-list"*;
+  `GraphRule.Kind.EachNode`, a row per node beside the category links; `Under.eachOf`, the one place). Its tasks are given a part by each node and
+  are laid over ONE of them (`Lanes.needsOneOf`), where the categories given task by task are all there at once (user 2026-12-28), as they stay
+  without those rows: an account written before is read as it was. A branch that has the sub-list by a lower node gets it once (`TaskDag.hasIt`), and what
+  holds a sub-list never stands under it. **Agent readings**: another category of its tasks must be above a node for it to count; a pinned
+  priority is shared evenly among the nodes; which of its tasks is during which node is the plan's to choose, the parts being priorities and no constraint. **Not held**: nodes in two sub-lists that must themselves stand one under the other stay side by side, the graph
+  having one place for a group whatever the branch; nodes that are no tasks are drawn as categories are.
 - **A task that arrives beside tasks of a sub-list joins it** (user 2026-12-29; `SiblingsAsSubLists.afterEdit`, run after every edit, undo
   and redo included, since a tree's undo says nothing of the sub-lists). An only child starts one; beside tasks the user took out of theirs it
   stays in none.

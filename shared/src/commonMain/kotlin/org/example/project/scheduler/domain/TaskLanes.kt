@@ -38,6 +38,8 @@ object TaskLanes {
         val over: List<Lane>,
         /** The tasks that are there wherever a task is. */
         val needs: Map<TaskId, Set<TaskId>>,
+        /** Of a task under one of several ([Under.eachOf]): one of these is there whole wherever it is, beside what it [needs]. */
+        val needsOneOf: Map<TaskId, List<Set<TaskId>>>,
         private val laneOf: Map<TaskId, String>,
         private val under: Under,
     ) {
@@ -56,11 +58,11 @@ object TaskLanes {
             return out
         }
 
-        /** [task] with all that is there wherever it is. */
+        /** [task] with all that is there wherever it is; of several one of which must be, the first. */
         fun withNeeds(task: TaskId): Set<TaskId> {
             val out = LinkedHashSet<TaskId>()
             val open = ArrayDeque(listOf(task))
-            while (open.isNotEmpty()) open.removeLast().let { if (out.add(it)) open.addAll(needs[it].orEmpty()) }
+            while (open.isNotEmpty()) open.removeLast().let { if (out.add(it)) open.addAll(needs[it].orEmpty() + needsOneOf[it]?.first().orEmpty()) }
             return out
         }
 
@@ -89,7 +91,8 @@ object TaskLanes {
                 (priorities[task] ?: 0.0).let { if (laneOf[task] == MAIN && main > 0.0) it / main else it }.coerceIn(0.0, 1.0)
             return lane.tasks.associateWith { t ->
                 val needed = needs[t].orEmpty()
-                val where = if (needed.isEmpty()) (if (lane.under.isEmpty()) 1.0 else lane.under.sumOf(::there).coerceAtMost(1.0)) else needed.fold(1.0) { q, p -> q * there(p) }
+                val oneOf = needsOneOf[t]?.sumOf { of -> of.fold(1.0) { q, p -> q * there(p) } }?.coerceAtMost(1.0)
+                val where = if (oneOf != null) needed.fold(oneOf) { q, p -> q * there(p) } else if (needed.isEmpty()) (if (lane.under.isEmpty()) 1.0 else lane.under.sumOf(::there).coerceAtMost(1.0)) else needed.fold(1.0) { q, p -> q * there(p) }
                 val asked = priorities[t] ?: 0.0
                 if (asked <= 0.0) 0.0 else if (where <= asked) 1.0 else asked / where
             }
@@ -182,7 +185,12 @@ object TaskLanes {
                 if (t == WellKnownIds.ROOT_TASK) return listOf(emptySet())
                 known[t]?.let { return it }
                 var out = inTree[t].orEmpty().filter { it !in below }.flatMap { up(it, below + t) }.distinct().take(WAYS).ifEmpty { listOf(emptySet()) }
-                for (c in categories[t].orEmpty()) if (c !in below) {
+                val each = eachOf(t)
+                if (each.isNotEmpty()) {
+                    val theirs = each.filter { it !in below }.flatMap { up(it, below + t) }.distinct()
+                    if (theirs.isNotEmpty()) out = out.flatMap { mine -> theirs.map { mine + it } }.distinct().take(WAYS)
+                }
+                for (c in categories[t].orEmpty()) if (c !in below && each.isEmpty()) {
                     val theirs = up(c, below + t)
                     out = out.flatMap { mine -> theirs.map { mine + it } }.distinct().take(WAYS)
                 }
@@ -227,16 +235,41 @@ object TaskLanes {
             return out
         }
 
+        /** The nodes of the sub-lists that have several. */
+        private val nodes: Map<String, Set<TaskId>> =
+            state.graphRules.filter { it.kind == GraphRule.Kind.EachNode }.groupBy({ it.element }, { taskOf(it.other) }).mapValues { it.value.filterNotNull().toSet() }.filterValues { it.size > 1 }
+
+        val hasEach: Boolean get() = nodes.isNotEmpty()
+
+        private val each = HashMap<TaskId, List<TaskId>>()
+
+        /**
+         * `docs/general/directed graph.md`: *"A "sub-list" associated to nodes P means that any branch from a node P has at one point this exact
+         * sub-list"*: the nodes P [task] is under by its sub-list, where they are several — under each of them, and there with ONE of them. Its other
+         * categories are above it all the same, so a node they are not above is none. Empty: it is there with all of its categories.
+         */
+        fun eachOf(task: TaskId): List<TaskId> {
+            if (nodes.isEmpty()) return emptyList()
+            return each.getOrPut(task) {
+                val of = categories[task].orEmpty()
+                val among = nodes[group[task]].orEmpty().filter { it in of }
+                if (among.size < 2) emptyList() else (of - among.toSet()).let { rest -> among.filter { n -> rest.all { it in aboveAll(n) } } }
+            }
+        }
+
+        /** The part of [task] that is under each of what it is right under: a priority pinned is shared evenly among its nodes. */
+        private fun partUnderEach(task: TaskId): Double = if (byCategories(task)) eachOf(task).size.let { if (it > 1) 1.0 / it else 1.0 } else 1.0
+
         private val homes = HashMap<TaskId, List<TaskId>>()
 
         /** What [task] is right under in the DAG: of its categories, those above no other of them. One in the tree is wherever the tree has it. */
         fun homesOf(task: TaskId): List<TaskId> = homes.getOrPut(task) {
             if (!byCategories(task)) inTree[task].orEmpty().toList()
-            else categories.getValue(task).let { of -> of.filter { c -> of.none { it != c && c in aboveAll(it) && it !in aboveAll(c) } } }
+            else eachOf(task).ifEmpty { categories.getValue(task).let { of -> of.filter { c -> of.none { it != c && c in aboveAll(it) && it !in aboveAll(c) } } } }
         }
 
         /** Whether [task] is right under several at once: it needs all of its categories, where one in the tree needs one of its parents. */
-        fun needsSeveral(task: TaskId): Boolean = byCategories(task) && homesOf(task).size > 1
+        fun needsSeveral(task: TaskId): Boolean = byCategories(task) && eachOf(task).isEmpty() && homesOf(task).size > 1
 
         /** The tasks right under [task] in the DAG, those that need others beside it aside. */
         fun directOf(task: TaskId): List<TaskId> = direct.getOrPut(task) { kids[task].orEmpty().filter { !needsSeveral(it) && task in homesOf(it) } }
@@ -254,8 +287,8 @@ object TaskLanes {
             val from = aboveAll(parent) + parent
             fun need(t: TaskId, below: Set<TaskId>): Double {
                 if (t in below) return 0.0
-                if (byCategories(t)) pinOf(t)?.let { if (it.relativeTo in from) return it.share * absolute(it.relativeTo) }
-                return directOf(t).groupBy { group[it] }.values.maxOfOrNull { of -> of.sumOf { need(it, below + t) } } ?: 0.0
+                if (byCategories(t)) pinOf(t)?.let { if (it.relativeTo in from) return partUnderEach(t) * it.share * absolute(it.relativeTo) }
+                return partUnderEach(t) * (directOf(t).groupBy { group[it] }.values.maxOfOrNull { of -> of.sumOf { need(it, below + t) } } ?: 0.0)
             }
             return members.sumOf { need(it, emptySet()) }
         }
@@ -361,7 +394,7 @@ object TaskLanes {
             val (pinned, free) = groupOf(parent, list).partition { byCategories(it) && pinOf(it) != null }
             val sharing = free.size + if (list == null) guests else 0
             if (sharing == 0 || room <= 0.0) return 0.0
-            return (room - pinned.sumOf(absolute) - neededBy(free, parent, absolute)).coerceAtLeast(0.0) / sharing
+            return (room - pinned.sumOf { absolute(it) * partUnderEach(it) } - neededBy(free, parent, absolute)).coerceAtLeast(0.0) / sharing
         }
     }
 
@@ -390,6 +423,9 @@ object TaskLanes {
         homes.singleOrNull()?.let { p ->
             return under.freeShare(p, list, under.roomOf(p, list, hosts, absolute), absolute, guests(p)) + under.neededBy(listOf(task), p, absolute)
         }
+        if (under.eachOf(task).isNotEmpty()) return homes.sumOf { p ->
+            under.freeShare(p, list, under.roomOf(p, list, hosts, absolute), absolute, guests(p)) + under.neededBy(listOf(task), p, absolute)
+        }.coerceAtMost(1.0)
         // Of several: there where they all are — as often as chance has it where no path of the DAG goes through them all.
         val there = under.meeting(homes, hosts, absolute) ?: homes.fold(1.0) { q, p -> q * absolute(p) }
         return there * homes.minOf { p -> absolute(p).let { if (it <= 0.0) 0.0 else under.freeShare(p, list, it, absolute, guests(p)) / it } }
@@ -449,7 +485,12 @@ object TaskLanes {
             if (t == to) return 1.0
             if (t == WellKnownIds.ROOT_TASK) return 0.0
             inside[t]?.let { return it }
-            val part = if (under.byCategories(t)) under.homesOf(t).maxOfOrNull(::insideOf) ?: 0.0 else {
+            val each = if (under.byCategories(t)) under.eachOf(t) else emptyList()
+            val part = if (each.isNotEmpty()) {
+                val rooms = each.associateWith { p -> under.freeShare(p, under.group[t], under.roomOf(p, under.group[t], under.placement.hosts, ::whole), ::whole) }
+                val all = rooms.values.sum()
+                if (all <= 0.0 || under.pinOf(t) != null) each.sumOf(::insideOf) / each.size else rooms.entries.sumOf { (p, room) -> room * insideOf(p) } / all
+            } else if (under.byCategories(t)) under.homesOf(t).maxOfOrNull(::insideOf) ?: 0.0 else {
                 val from = places[t].orEmpty().mapNotNull { cell -> SchedulerDomain.parentTaskId(state, cell)?.let { it to whole(it) * RelativePriorityDomain.cellShare(state, cell) } }
                 val all = from.sumOf { it.second }
                 if (all <= 0.0) 0.0 else from.sumOf { (parent, time) -> if (time > 0.0) time * insideOf(parent) else 0.0 } / all
@@ -481,13 +522,18 @@ object TaskLanes {
         val weights = SchedulerDomain.absoluteTaskPriorities(state, withEvolutions = false)
         fun priority(t: TaskId) = if (t == root) 1.0 else weights[t] ?: 0.0
         fun filled(parent: TaskId, list: String?): Boolean {
-            return under.groupOf(parent, list).sumOf(::priority) >= priority(parent) * (1.0 - EPS)
+            val members = under.groupOf(parent, list)
+            // (under each of several: what they are given is the time of all of those)
+            val nodes = members.flatMapTo(LinkedHashSet()) { under.eachOf(it) }
+            val whole = if (parent in nodes) nodes.filter { n -> nodes.none { n != it && n in under.aboveAll(it) } }.sumOf(::priority) else priority(parent)
+            return members.sumOf(::priority) >= whole * (1.0 - EPS)
         }
+        fun onlyUnder(t: TaskId, p: TaskId): Boolean = under.above(t) == setOf(p) || (t !in under.inTree && under.eachOf(t).let { p in it && it.containsAll(under.above(t)) })
         val groupings = under.kids.keys.filterTo(HashSet()) { p ->
             p != root && SchedulerDomain.isLeafInTree(state, p) &&
                 under.kids.getValue(p).groupBy { under.group[it] }.any { (list, members) ->
-                    if (root in under.above(p)) members.any { under.above(it) == setOf(p) }
-                    else members.all { under.above(it) == setOf(p) } && filled(p, list)
+                    if (root in under.above(p)) members.any { onlyUnder(it, p) }
+                    else members.all { onlyUnder(it, p) } && filled(p, list)
                 }
         }
         fun stoodFor(t: TaskId) = t == root || t in groupings || !SchedulerDomain.isLeafInTree(state, t)
@@ -497,18 +543,28 @@ object TaskLanes {
         }.map { it.id }.sortedBy { it.value }
 
         // What each is laid over: its categories that are planned themselves, and those of what it stands for.
-        val needs = HashMap<TaskId, Set<TaskId>>()
-        fun needsOf(t: TaskId, below: Set<TaskId> = emptySet()): Set<TaskId> {
-            needs[t]?.let { return it }
-            if (t in below) return emptySet()
-            val out = LinkedHashSet<TaskId>()
-            for (c in under.categories[t].orEmpty()) if (stoodFor(c)) out += needsOf(c, below + t) else out += c
-            under.inTree[t]?.firstOrNull()?.let { out += needsOf(it, below + t) }
-            out -= t
-            if (below.isEmpty()) needs[t] = out
+        // One set for each way it can be there: more than one only of what is under one of several nodes ([Under.eachOf]).
+        val ways = HashMap<TaskId, List<Set<TaskId>>>()
+        fun waysOf(t: TaskId, below: Set<TaskId> = emptySet()): List<Set<TaskId>> {
+            ways[t]?.let { return it }
+            if (t in below) return listOf(emptySet())
+            var out = listOf(emptySet<TaskId>())
+            fun with(those: List<Set<TaskId>>) { out = if (out.size == 1 && those.size == 1) listOf(out[0] + those[0]) else out.flatMap { a -> those.map { a + it } }.distinct().take(WAYS) }
+            fun by(c: TaskId) = if (stoodFor(c)) waysOf(c, below + t) else listOf(setOf(c))
+            val each = under.eachOf(t)
+            if (each.isNotEmpty()) with(each.flatMap(::by).distinct()) else for (c in under.categories[t].orEmpty()) with(by(c))
+            under.inTree[t]?.firstOrNull()?.let { with(waysOf(it, below + t)) }
+            out = out.map { it - t }.distinct()
+            // (what is there with less asks nothing of the way that asks more)
+            if (out.size > 1) out = out.filter { a -> out.none { it != a && a.containsAll(it) } }
+            if (below.isEmpty()) ways[t] = out
             return out
         }
+        /** All it may be laid over. */
+        fun needsOf(t: TaskId): Set<TaskId> = waysOf(t).let { of -> of.singleOrNull() ?: of.flatMapTo(LinkedHashSet()) { it } }
         for (t in leaves) needsOf(t)
+        val needs = ways.mapValues { (_, of) -> of.reduce { a, b -> a intersect b } }
+        val oneOf = ways.filterValues { it.size > 1 }.mapValues { (t, of) -> of.map { it - needs.getValue(t) } }
 
         // The parent a sub-list is planned under: the one most of its members have.
         val parentOfList = under.group.entries.groupBy({ it.value }, { it.key }).mapValues { (_, members) ->
@@ -559,7 +615,7 @@ object TaskLanes {
         for (of in over.filter { it !in under.group }.groupBy(::lead).values) overMore += beyond(of) { t -> needsOf(t).associateWith(::priority) }
         for (t in leaves) lane[t] = if (needsOf(t).isEmpty()) laneOf(t) else under.group[t]?.let { "list/$it" } ?: ("with/" + lead(t).value + suffix(overMore[t]))
 
-        val all = Lanes(leaves.filterTo(HashSet()) { it in under.reached }, groupings, emptyList(), needs.filterKeys { it in lane }, lane, under)
+        val all = Lanes(leaves.filterTo(HashSet()) { it in under.reached }, groupings, emptyList(), needs.filterKeys { it in lane }, oneOf.filterKeys { it in lane }, lane, under)
         val byLane = leaves.groupBy { lane.getValue(it) }.filterKeys { it != MAIN }.map { (id, tasks) ->
             // One of the first group of the parent whose other group this is.
             val p = parentOf(tasks.first()).takeIf { tasks.any { t -> needsOf(t).isEmpty() } }
@@ -575,7 +631,7 @@ object TaskLanes {
             ordered += next
             left -= next
         }
-        return Lanes(all.planned, groupings, ordered, all.needs, lane, under)
+        return Lanes(all.planned, groupings, ordered, all.needs, all.needsOneOf, lane, under)
     }
 
     private const val EPS = 1e-6

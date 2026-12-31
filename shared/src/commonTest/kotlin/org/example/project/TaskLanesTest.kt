@@ -8,6 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.domain.RuleProgram
+import org.example.project.scheduler.domain.ElementCategories
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.TaskLanes
@@ -163,6 +164,27 @@ class TaskLanesTest {
             println(rule + ": " + listOf("A", "B", "C", "D", "E", "F").map { it to where(panels, s.id(it)).length() / 60_000 })
             assertTrue(where(panels, s.id("D")).length() > HOUR, rule)
         }
+    }
+
+    /** A sub-list of several nodes is laid over any of them, not only where they all are: these two never are together. */
+    @Test
+    fun a_sub_list_of_several_nodes_is_laid_over_either() {
+        var s = created("main tree", "P", "Q", "R", "X", "Y")
+        for (t in listOf("P", "Q", "R")) s = s.categories(t, "main tree")
+        s = s.subList("P", "Q", "R").subList("X", "Y")
+        s = s.then(SchedulerIntent.SetSubListNodes(ElementCategories.subListIndex(s).getValue(s.key("X")), listOf(s.key("P"), s.key("Q")))).priority("X", 0.2).priority("Y", 0.2)
+        val panels = fill(s)
+        val nodes = SchedulerDomain.mergeOccupied(where(panels, s.id("P")) + where(panels, s.id("Q")))
+        for (t in listOf("X", "Y")) {
+            val at = where(panels, s.id(t))
+            assertTrue(at.length() > 8 * HOUR, "$t: " + at.length() / HOUR + " h of 96")
+            assertEquals(0L, SchedulerDomain.subtractRegions(at, nodes).length(), t)
+        }
+        // Each node has the sub-list; which of its tasks is the plan's to choose.
+        val list = SchedulerDomain.mergeOccupied(where(panels, s.id("X")) + where(panels, s.id("Y")))
+        for (n in listOf("P", "Q")) assertTrue(SchedulerDomain.intersectRegions(list, where(panels, s.id(n))).length() > 4 * HOUR, n)
+        assertApart(s, panels, "X", "Y")
+        assertApart(s, panels, "X", "R")
     }
 
     @Test
