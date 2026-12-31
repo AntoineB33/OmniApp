@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### Characteristics of the others a task allows — 2026-12-31
+
+User, `docs/general/directed graph.md` § *Definition*: *"or if the only other elements allowed are elements that match characteristics"*, and *"Go on
+with it"*.
+- **Under the option, once unchecked: the elements those taken in must have, or must not have, above and below them.** All of it holds.
+- **Not yet**: characteristics in the other lists (never above or below, the sub-lists), and others than what is above and below.
+- **Older rows**: none.
+- `TaskDagTest`. Client rebuild; no Supabase deploy.
+
 ### A task may allow other descendants than those it must have — 2026-12-31
 
 User, `docs/general/directed graph.md` § *Task trees default values*: *"it has an option checked by default saying that the element allows no

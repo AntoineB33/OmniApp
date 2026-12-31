@@ -17,6 +17,14 @@ data class GraphRule(val element: String, val kind: Kind, val other: String) {
         MidNode,
         /** [element] allows other descendants than those it must have; [other] is [ANY]. No row: it does not, the default. */
         AllowsOthers,
+        /** Of the others [element] allows ([AllowsOthers]), those alone that have [other] above them. */
+        OnlyUnder,
+        /** Those alone that have not [other] above them. */
+        OnlyNotUnder,
+        /** Those alone that have [other] below them. */
+        OnlyOver,
+        /** Those alone that have not [other] below them. */
+        OnlyNotOver,
     }
 
     val id: String get() = kind.name + "|" + element + "|" + other
@@ -38,8 +46,20 @@ data class GraphRule(val element: String, val kind: Kind, val other: String) {
  * A key naming what the account no longer holds is ignored, never removed (the rule of [ElementLink]).
  */
 object GraphRules {
+    /** `docs/general/directed graph.md`: *"or if the only other elements allowed are elements that match characteristics"*, a characteristic being *"lists for
+     *  ascendants or descendant it must or must not have"*. All of them hold of what is taken in. */
+    val CHARACTERISTICS: List<GraphRule.Kind> = listOf(GraphRule.Kind.OnlyUnder, GraphRule.Kind.OnlyNotUnder, GraphRule.Kind.OnlyOver, GraphRule.Kind.OnlyNotOver)
+
     /** The lists an element has, those of a sub-list aside. */
-    val OF_ELEMENTS: List<GraphRule.Kind> = listOf(GraphRule.Kind.AntiCategory, GraphRule.Kind.AntiSub, GraphRule.Kind.AllowsOthers)
+    val OF_ELEMENTS: List<GraphRule.Kind> = listOf(GraphRule.Kind.AntiCategory, GraphRule.Kind.AntiSub, GraphRule.Kind.AllowsOthers) + CHARACTERISTICS
+
+    /** Every list of a characteristic, with what it says of the tasks an element takes in. */
+    fun characteristicLabel(kind: GraphRule.Kind): String = when (kind) {
+        GraphRule.Kind.OnlyUnder -> "Only those with all of these above them:"
+        GraphRule.Kind.OnlyNotUnder -> "Only those with none of these above them:"
+        GraphRule.Kind.OnlyOver -> "Only those with all of these below them:"
+        else -> "Only those with none of these below them:"
+    }
 
     /** Whether [element] allows other descendants than those it must have ([TaskLanes.Under.guestsFor]). */
     fun allowsOthers(state: SchedulerState, element: String): Boolean = of(state, element, GraphRule.Kind.AllowsOthers).isNotEmpty()
@@ -75,11 +95,14 @@ object GraphRules {
         val notBetween = HashMap<String, HashSet<TaskId>>()
         /** The tasks that allow other descendants than those they must have. */
         val open = LinkedHashSet<TaskId>()
+        /** What the others each allows must have, or not have, above and below them: any elements. */
+        val only = HashMap<TaskId, ArrayList<GraphRule>>()
         val isEmpty: Boolean get() = notAbove.isEmpty() && notBetween.isEmpty()
 
         init {
             for (rule in rules) {
                 if (rule.kind == GraphRule.Kind.AllowsOthers) { TaskLanes.taskOf(rule.element)?.let(open::add); continue }
+                if (rule.kind in CHARACTERISTICS) { TaskLanes.taskOf(rule.element)?.let { only.getOrPut(it, ::ArrayList) += rule }; continue }
                 val other = TaskLanes.taskOf(rule.other) ?: continue
                 if (rule.kind == GraphRule.Kind.MidNode) { notBetween.getOrPut(rule.element, ::HashSet) += other; continue }
                 val element = TaskLanes.taskOf(rule.element) ?: continue
@@ -95,7 +118,7 @@ object GraphRules {
             when (it.kind) {
                 GraphRule.Kind.AntiCategory -> it.element to it.other
                 GraphRule.Kind.AntiSub -> it.other to it.element
-                GraphRule.Kind.MidNode, GraphRule.Kind.AllowsOthers -> null
+                else -> null
             }
         }
         if (pairs.isEmpty()) return emptySet()

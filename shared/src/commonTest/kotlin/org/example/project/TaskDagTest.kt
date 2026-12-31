@@ -9,6 +9,7 @@ import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.CategorySubListMember
 import org.example.project.scheduler.domain.ElementCategories
 import org.example.project.scheduler.domain.GraphRule
+import org.example.project.scheduler.domain.GraphRules
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SiblingsAsSubLists
@@ -111,6 +112,40 @@ class TaskDagTest {
         assertTrue(SchedulerDomain.schedulingSignature(s) != SchedulerDomain.schedulingSignature(closed))
     }
 
+    /** *"or if the only other elements allowed are elements that match characteristics"*. */
+    @Test
+    fun only_those_that_match_are_taken_in() {
+        val K = GraphRule.Kind.entries.associateBy { it.name }
+        val base = listOf("P", "Q", "R", "S").fold(created("P", "Q", "R", "S", "K", "X")) { s, t -> s.categories(t, "main") }.categories("K", "Q").categories("X", "K").open("P")
+        assertEquals(setOf("Q", "R", "S"), base.below("P"))
+        // By what is below them, at any height, and what is not.
+        assertEquals(setOf("Q"), base.never(base.key("P"), K.getValue("OnlyOver"), "X").below("P"))
+        assertEquals(setOf("R", "S"), base.never(base.key("P"), K.getValue("OnlyNotOver"), "X").below("P"))
+        // By what is above them.
+        assertEquals(setOf("Q", "R", "S"), base.never(base.key("P"), K.getValue("OnlyUnder"), "main").below("P"))
+        assertEquals(emptySet(), base.never(base.key("P"), K.getValue("OnlyNotUnder"), "main").below("P"))
+        // A category that is no task.
+        val named = base.then(SchedulerIntent.CreateCategory("Sport"))
+        val sport = org.example.project.scheduler.domain.ElementTree.categoryKey(named.categories.single { it.title == "Sport" }.id)
+        val s = named.then(SchedulerIntent.SetElementCategories(named.key("R"), ElementCategories.of(named, named.key("R")) + sport))
+        fun asked(of: SchedulerState, kind: String) = of.then(SchedulerIntent.SetGraphRules(of.key("P"), K.getValue(kind), listOf(sport)))
+        assertEquals(setOf("R"), asked(s, "OnlyUnder").below("P"))
+        assertEquals(setOf("Q", "S"), asked(s, "OnlyNotUnder").below("P"))
+        // All of what is asked holds; its part is theirs alone.
+        assertEquals(emptySet(), asked(s, "OnlyUnder").let { it.never(it.key("P"), K.getValue("OnlyOver"), "X") }.below("P"))
+        assertEquals(0.25 + 0.25, asked(s, "OnlyUnder").of("R"), 1e-9)
+        // A task that gets the category is taken in from then on, and the plan is another.
+        val more = asked(s, "OnlyUnder").let { it.then(SchedulerIntent.SetElementCategories(it.key("S"), ElementCategories.of(it, it.key("S")) + sport)) }
+        assertEquals(setOf("R", "S"), more.below("P"))
+        assertTrue(SchedulerDomain.schedulingSignature(more) != SchedulerDomain.schedulingSignature(asked(s, "OnlyUnder")))
+        // Kept, and undone; without the option, they say nothing.
+        assertEquals(setOf("R", "S"), assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(more))).below("P"))
+        assertEquals(setOf("Q", "R", "S"), asked(s, "OnlyUnder").then(SchedulerIntent.Undo).below("P"))
+        val closed = more.never(more.key("P"), GraphRule.Kind.AllowsOthers)
+        assertEquals(emptySet(), closed.below("P"))
+        assertEquals(0.25, closed.of("R"), 1e-9)
+    }
+
     @Test
     fun a_sub_list_lets_no_other_in() {
         // Kept apart from P by their sub-list, or beside the sub-list P holds.
@@ -134,6 +169,7 @@ class TaskDagTest {
             if (r.nextBoolean()) names.shuffled(r).chunked(3).take(1).forEach { s = s.subList(*it.toTypedArray()) }
             for (t in names) if (r.nextInt(6) == 0) s = s.pin(t, r.nextInt(1, 4) / 10.0)
             s = s.open(*names.filter { r.nextInt(3) == 0 }.toTypedArray())
+            if (r.nextInt(3) == 0) s = s.never(s.key(names.random(r)), GraphRules.CHARACTERISTICS.random(r), names.random(r))
             val under = assertNotNull(TaskLanes.underOf(s))
             val guests = under.guestsFor(under.placement.hosts)
             taken += guests.values.sumOf { it.size }

@@ -8021,6 +8021,8 @@ object SchedulerDomain {
             for (c in state.elementCategories.sortedBy { it.id }) result = 31 * result + (c.parent + ">" + c.child).hashCode()
             for (m in state.categorySubLists.sortedBy { it.element }) result = 31 * result + (m.element + ">" + m.list).hashCode()
             for (r in state.graphRules.sortedBy { it.id }) result = 31 * result + r.id.hashCode()
+            // (what is taken in follows the categories of the tasks too, when a characteristic names one)
+            for ((p, of) in TaskDag.takenIn(state)) result = 31 * result + (p + ">" + of).hashCode()
             for (p in state.categoryPriorities.sortedBy { it.id }) result = 31 * result + p.id.hashCode() + p.share.hashCode()
         }
         return result

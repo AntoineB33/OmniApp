@@ -8568,7 +8568,8 @@ object SearchDomain {
             AddedAction.ElementSubList -> names(ElementCategories.besides(state, keyOf(row)))
             AddedAction.ElementNever ->
                 "above: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory)) + "; below: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub)) +
-                    if (GraphRules.allowsOthers(state, keyOf(row))) "; others allowed below" else ""
+                    if (GraphRules.allowsOthers(state, keyOf(row))) "; others allowed below" +
+                        (if (GraphRules.CHARACTERISTICS.any { GraphRules.of(state, keyOf(row), it).isNotEmpty() }) " that match its characteristics" else "") else ""
             AddedAction.ElementInCategory -> names(ElementCategories.membersOf(state, keyOf(row)))
             AddedAction.ElementPriority -> formatNumber(ElementPriorities.of(state, keyOf(row)) * 100.0) + " %"
             AddedAction.ElementTimers -> names(timersOf(state, keyOf(row)))
@@ -10369,7 +10370,7 @@ object SearchDomain {
             AddedAction.ElementTitledLists -> "list lists of elements title titled own named collection group add new"
             AddedAction.ElementAllCategories -> "categories category add remove task element dag tree"
             AddedAction.ElementSubList -> "category sub-list siblings group dag tree associated node forbidden mid-node between"
-            AddedAction.ElementNever -> "anti-category anti-sub anti category categories sub forbidden not ascendants descendants graph tree allow allows other others option"
+            AddedAction.ElementNever -> "anti-category anti-sub anti category categories sub forbidden not ascendants descendants graph tree allow allows other others option characteristics match only"
             AddedAction.ElementInCategory -> "members elements in category contains holds list add remove dag tree"
             AddedAction.ElementPriority -> "priority value percentage share importance"
             AddedAction.ElementTimers -> "timers timer countdown add new run start"

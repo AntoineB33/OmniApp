@@ -285,6 +285,7 @@ object TaskLanes {
          * - its categories are all above it there, and one of its parents where the tree has it;
          * - no sub-list keeps it out: it is in none, nothing under it is in one of what is above, and P holds none (*"with no other
          *   elements in the sub-list"*);
+         * - it has what P asks of those it takes in ([GraphRules.CHARACTERISTICS]), by where it stands without P;
          * - no list of the graph refuses it, and it is not under P already, nor above it (a loop counts for nothing: of two that
          *   would each take the other, the highest does, then the first by id).
          */
@@ -313,6 +314,7 @@ object TaskLanes {
                 for (t in loose) {
                     if (t in there || p in up(t, guests = true) || t in up(p, guests = true) || p in up(t, guests = false)) continue
                     if (!categories[t].orEmpty().all { it in there } || inTree[t].let { it != null && it.none { home -> home in there } }) continue
+                    if (!matches(t, rules.only[p].orEmpty())) continue
                     val under = subtree(t)
                     if (under.any { group[it] in lists || it in there || rules.notAbove[it]?.any { no -> no in there } == true }) continue
                     taken.getOrPut(p, ::ArrayList) += t
@@ -320,6 +322,39 @@ object TaskLanes {
                 }
             }
             return taken
+        }
+
+        private val parentsByLink: Map<String, List<String>> by lazy {
+            (state.elementLinks + state.elementCategories).groupBy({ it.child }, { it.parent })
+        }
+        private val keysAbove = HashMap<String, Set<String>>()
+
+        /** Every element [key] is under, at any height: tasks, categories, any other. */
+        private fun keysAbove(key: String): Set<String> = keysAbove.getOrPut(key) {
+            val out = LinkedHashSet<String>()
+            val open = ArrayDeque(listOf(key))
+            while (open.isNotEmpty()) {
+                val x = open.removeLast()
+                val task = taskOf(x)
+                val over = parentsByLink[x].orEmpty() + if (task == null) emptyList() else
+                    above(task).map(SearchDomain::taskKey) + state.tasks[task]?.categoryIds.orEmpty().map(ElementTree::categoryKey)
+                for (o in over) if (o != key && out.add(o)) open.addLast(o)
+            }
+            out
+        }
+
+        /** Whether [task] has every one of [characteristics]. */
+        private fun matches(task: TaskId, characteristics: List<GraphRule>): Boolean {
+            val key = SearchDomain.taskKey(task)
+            return characteristics.all { of ->
+                when (of.kind) {
+                    GraphRule.Kind.OnlyUnder -> of.other in keysAbove(key)
+                    GraphRule.Kind.OnlyNotUnder -> of.other !in keysAbove(key)
+                    GraphRule.Kind.OnlyOver -> key in keysAbove(of.other)
+                    GraphRule.Kind.OnlyNotOver -> key !in keysAbove(of.other)
+                    else -> true
+                }
+            }
         }
 
         /** Those of [guests] that take a part of what they are under: one whose priority is pinned has that one, wherever it stands. */
@@ -345,7 +380,7 @@ object TaskLanes {
     private var under: UnderMemo? = null
 
     private fun readOf(state: SchedulerState): List<Any> =
-        listOf(state.tasks, state.lists, state.cells, state.elementCategories, state.categorySubLists, state.categoryPriorities, state.graphRules)
+        listOf(state.tasks, state.lists, state.cells, state.elementCategories, state.categorySubLists, state.categoryPriorities, state.graphRules, state.elementLinks)
 
     private fun same(a: List<Any>, b: List<Any>): Boolean = a.indices.all { a[it] === b[it] }
 

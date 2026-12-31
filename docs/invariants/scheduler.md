@@ -444,6 +444,9 @@ User 2026-12-28 (`docs/general/directed graph.md`; `TaskLanes`, `SchedulerDomain
   "checked by default"; `GraphRule.Kind.AllowsOthers`, no row while checked; `Under.guestsFor`, the one place). Unchecked, it takes in every task
   that can stand right under it: its categories are all above it there, and a sub-list, a list of the graph or a loop does not keep it out. Each
   stands there **beside** where it was, shares the task's time with its other children, and one that is pinned keeps its priority.
+  **Its characteristics** say which (`GraphRules.CHARACTERISTICS`, one row per element named): what a task must have, or not have, above it and
+  below it, any elements, all of them holding. Read by where the task stands without the one that takes it in; kept, and without effect, while the option is
+  checked. A task that comes in brings what is under it whatever that matches: it needs to be there.
   **Agent readings**: what stands under another it comes with is not repeated beside it; a task that holds a sub-list takes none in (*"with no
   other elements in the sub-list"*); of two that would take each other in, the highest does, then the first by id; a task that needs several
   categories at once stays where they meet. It says what time a task is given, never that it must run during the one that takes it in.
