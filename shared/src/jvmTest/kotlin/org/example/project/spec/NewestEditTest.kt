@@ -75,7 +75,7 @@ class NewestEditTest {
         val move =
             if (drawn.size > 1) SchedulerIntent.ReplaceTaskPanels(drawn.map { it.id }, task(title), title, t0 + to.first * h, t0 + to.second * h, pin)
             else SchedulerIntent.UpdateTaskPanel(drawn.single().id, task(title), title, t0 + to.first * h, t0 + to.second * h, pin)
-        return SchedulerReducer.reduce(this, SchedulerIntent.DragBlock(move, listOf(TaskTimeRange(drawn.minOf { it.startEpochMillis }, drawn.maxOf { it.endEpochMillis }))))
+        return SchedulerReducer.reduce(this, SchedulerIntent.DragBlock(move, TaskTimeRange(drawn.minOf { it.startEpochMillis }, drawn.maxOf { it.endEpochMillis })))
     }
 
     @Test

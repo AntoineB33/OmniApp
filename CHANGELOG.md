@@ -8,6 +8,22 @@ Newest first within each section.
 
 ---
 
+### An edited occurrence stays listed on a synced device — 2026-12-31
+
+**Before** (since 2026-11-03): in "Blocks on the calendar", an occurrence of what repeats, once edited, was looked for under an id without the
+device's tag, so its row went. `SearchDomain.blockIdAfterEdit`, `SearchAddedElementsTest`. Client rebuild; no Supabase deploy.
+
+### A drag leaves "no A" only where the block was before it — 2026-12-31
+
+User, `docs/scheduler/calendar requirements.md` § *Drag in the calendar*: *"a period that forbids this element where it was before
+the drag and it now isn't, and everywhere else the held block has been it is simply removing the element except if the same
+element is supposed to be there independently of the drag"*.
+- **Before**: "no A" was left over all the block was carried over, so a hand that wandered forbade A everywhere it went.
+- **Now**: only where the block stood at the press and is no more. Going further and back changes nothing.
+- **The script of a held block** answers a hand that turns back without a new plan: a position has one state.
+- **Older rows**: a "no A" already left by a drag stays; it is the user's period, removed as any other.
+- `DragLeavesNoATest`, `HeldDragPreviewTest`, `HeldScriptTest`. Nothing persisted changes. Client rebuild; no Supabase deploy.
+
 ### A click on the calendar scrolls nothing around it — 2026-12-31
 
 User: *"Stop the scroll"*. The calendar's row is taller than its list: a click selected it and scrolled its bottom edge into

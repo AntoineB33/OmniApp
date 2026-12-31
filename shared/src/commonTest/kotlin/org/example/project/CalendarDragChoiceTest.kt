@@ -214,13 +214,12 @@ class CalendarDragChoiceTest {
         val part = work.copy(movedPart = true, entryId = null, entryIds = emptyList(), fullStartMillis = at(10.5), fullEndMillis = at(11.0))
         val move = calendarMoveOf(
             org.example.project.scheduler.state.SchedulerState.empty(), part, at(15.0), at(15.5), false, at(9.0), TimeZone.UTC,
-            swept = listOf(TaskTimeRange(at(10.5), at(11.0))),
         )
         val intent = assertIs<CalendarMove.Dispatch>(move).intent
         val drag = assertIs<SchedulerIntent.DragBlock>(intent)
         val pin = assertIs<SchedulerIntent.PinRecordAsPanel>(drag.move)
         assertEquals(at(15.0) to at(15.5), pin.startEpochMillis to pin.endEpochMillis)
-        assertEquals(listOf(TaskTimeRange(at(10.5), at(11.0))), drag.swept)
+        assertEquals(TaskTimeRange(at(10.5), at(11.0)), drag.from)
     }
 
     @Test

@@ -103,9 +103,6 @@ class CalendarElementDrag {
         /** The blocks held, as they stood when the press began. */
         internal var blocks: List<PlacedRecord> by mutableStateOf(blocks)
         internal var deltaMillis = 0L
-        /** How far it went either way: what a block it is given later is said to have swept. */
-        internal var leastMillis = 0L
-        internal var mostMillis = 0L
         /** How far across the pointer went, for [side]. */
         internal var fromX: Float? = null
         internal var movedX = 0f
@@ -152,52 +149,7 @@ class CalendarElementDrag {
     class Hold(val deltaMillis: Long, val puts: List<Held>, val at: ((deltaMillis: Long) -> List<Held>)?)
 
     /** The block a day column holds by its own gesture, or null. */
-    var heldInCalendar: Held?
-        get() = heldState
-        set(value) {
-            // A column lets go AFTER its release is committed: what was swept is read by that release, then forgotten.
-            if (value == null) heldState?.let { forget(it.block) }
-            else sweep(value.block, value.range)
-            heldState = value
-        }
-    private var heldState: Held? by mutableStateOf(null)
-
-    /**
-     * `docs/scheduler/calendar requirements.md`: *"each new position of the mouse under the hood actually removes A and
-     * place x where A no longer is, and places A in the new position."* **The spans each held block has stood on since
-     * the press**, where it was at rest included, by [calendarDragKey]: the release leaves "x -> no A" over them outside
-     * the span it is released on ([org.example.project.scheduler.state.SchedulerIntent.DragBlock]). Two positions read
-     * one after the other are joined by what lies between them — the pointer went through it, read or not.
-     */
-    private val swept = mutableMapOf<String, MutableList<TaskTimeRange>>()
-
-    /** Where each held block stood when last read, by [calendarDragKey]. */
-    private val lastAt = mutableMapOf<String, TaskTimeRange>()
-
-    private fun sweep(block: PlacedRecord, range: TaskTimeRange) {
-        val key = calendarDragKey(block)
-        val rest = TaskTimeRange(block.fullStartMillis, block.fullEndMillis)
-        val spans = swept.getOrPut(key) { mutableListOf(rest) }
-        val last = lastAt[key] ?: rest
-        if (last == range) return
-        lastAt[key] = range
-        spans += TaskTimeRange(minOf(last.startEpochMillis, range.startEpochMillis), maxOf(last.endEpochMillis, range.endEpochMillis))
-        // (bounded: the steps are merged as they come)
-        if (spans.size > 64) {
-            val merged = SchedulerDomain.mergeOccupied(spans)
-            spans.clear()
-            spans += merged
-        }
-    }
-
-    private fun forget(block: PlacedRecord) {
-        val key = calendarDragKey(block)
-        swept.remove(key)
-        lastAt.remove(key)
-    }
-
-    /** The spans [block] has swept since the press ([swept]); empty for a block not held. */
-    fun sweptOf(block: PlacedRecord): List<TaskTimeRange> = swept[calendarDragKey(block)].orEmpty().toList()
+    var heldInCalendar: Held? by mutableStateOf(null)
 
     /**
      * User rule 2026-10-11: **a field of another window waiting for an instant picked on the calendar** — *"a button
@@ -242,7 +194,6 @@ class CalendarElementDrag {
         shares: Boolean = false,
         side: Side? = null,
     ): Boolean {
-        held.forEach(::forget)
         deltaMillis = 0L
         resumed = false
         pressed = true
@@ -270,8 +221,6 @@ class CalendarElementDrag {
     private fun moveBy(delta: Long) {
         val d = drag ?: return
         d.deltaMillis = delta
-        d.leastMillis = minOf(d.leastMillis, delta)
-        d.mostMillis = maxOf(d.mostMillis, delta)
         deltaMillis = delta
     }
 
@@ -287,7 +236,6 @@ class CalendarElementDrag {
         if (deltaMillis == 0L) return null
         val at = placing(held)
         val puts = at(deltaMillis)
-        for (put in puts) if (put != null) sweep(put.block, put.range)
         return Hold(deltaMillis, puts.filterNotNull(), if (null in puts) null else { delta -> at(delta).mapIndexed { i, put -> put ?: puts[i]!! } })
     }
 
@@ -373,7 +321,6 @@ class CalendarElementDrag {
         }
         d.emptied = puts.isEmpty() && widths == null
         d.side?.draw?.invoke(null)
-        d.blocks.forEach(::forget)
     }
 
     /** The press ended without a release (the gesture was cancelled): nothing moves. */
@@ -381,7 +328,6 @@ class CalendarElementDrag {
         val d = drag ?: return
         letGo()
         d.side?.draw?.invoke(null)
-        d.blocks.forEach(::forget)
     }
 
     private fun letGo() {
@@ -401,8 +347,6 @@ class CalendarElementDrag {
         val done = drag !== d
         if (done && (drag != null || !d.emptied && d.unit?.let(standing) == false || d.unit != null && standing(d.unit!!) == null)) return
         d.side?.draw?.invoke(null)
-        d.blocks.forEach(::forget)
-        held.forEach(::forget)
         d.edges = edges
         d.sticks = sticks
         d.side = side
@@ -413,11 +357,7 @@ class CalendarElementDrag {
             return
         }
         drag = d
-        // What it swept, these blocks swept: the whole way it went, not only where it ended.
-        for (step in listOf(d.leastMillis, d.mostMillis, delta)) {
-            moveBy(step)
-            targets()
-        }
+        moveBy(delta)
         release()
     }
 

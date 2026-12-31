@@ -128,7 +128,7 @@ class HeldDragPreviewTest {
 
     /**
      * What the script of a held block is asked of ([HeldPlace]): the state the hand would leave anywhere else, which is the one it
-     * leaves once it went straight there — by the whole block or by a bound, over what gives way, "no A" left behind it.
+     * leaves once there, whatever way it went — by the whole block or by a bound, over what gives way, "no A" left behind it.
      */
     @Test
     fun what_the_hand_would_leave_elsewhere_is_what_it_leaves_once_there() {
@@ -147,7 +147,7 @@ class HeldDragPreviewTest {
             val drag = CalendarElementDrag().also { it.columns[0L] = CalendarElementDrag.Column(timeAt = { null }, records = { s.panels.map(::record) }) }
             for (delta in to) drag.heldInCalendar = CalendarElementDrag.Held(work, draggedBlockBounds(work, edge, delta, armed = true, others = emptyList()), allowOverlap = true)
             val held = drag.heldInCalendar!!
-            return heldPreviewOf(s, null, drag.ownHold(held), listOf(drag.sweptOf(work)), at(0.0), tz, answer)
+            return heldPreviewOf(s, null, drag.ownHold(held), at(0.0), tz, answer)
         }
 
         for (edge in listOf(null) + org.example.project.scheduler.state.CalendarEdge.entries) {
@@ -156,22 +156,18 @@ class HeldDragPreviewTest {
             for (delta in listOf(-2 * HOUR, HOUR / 4, HOUR, 3 * HOUR + HOUR / 2, 7 * HOUR)) {
                 val there = previewed(edge, HOUR / 2, delta)
                 assertEquals(there.state, place.stateAt(delta), "$edge by $delta ms")
-                assertEquals(there.place!!.carried, place.carriedAt(delta))
             }
         }
-        // Gone further and back, it leaves more behind it than straight there.
-        val back = previewed(null, 2 * HOUR, HOUR)
-        assertEquals(listOf(TaskTimeRange(at(10.0), at(13.0))), back.place!!.carried)
-        assertTrue(back.state != previewed(null, HOUR).state)
+        // Gone further and back, it leaves what it does straight there: "no A" where it stood, and nowhere else.
+        val back = previewed(null, 5 * HOUR, HOUR)
+        assertEquals(previewed(null, HOUR).state, back.state)
+        assertEquals(
+            listOf(at(10.0) to at(11.0)),
+            back.state.panels.filter { it.restrictiveKind == PeriodKinds.noTaskKind(task("Work")) }.map { it.startEpochMillis to it.endEpochMillis },
+        )
 
-        // What the script says is what is drawn in that very frame; and where the way the hand went is not in one piece, it is not asked.
+        // What the script says is what is drawn in that very frame.
         val said = previewed(null, HOUR) { held, place -> held.takeIf { place.position == HOUR } }
         assertSame(said.state, said.said)
-        val held = CalendarElementDrag.Held(work, TaskTimeRange(at(12.0), at(13.0)), allowOverlap = true)
-        val apart = heldPreviewOf(
-            s, null, CalendarElementDrag().ownHold(held), listOf(listOf(TaskTimeRange(at(10.0), at(11.0)), TaskTimeRange(at(12.0), at(13.0)))), at(0.0), tz,
-        ) { _, _ -> error("the script is not asked") }
-        assertNull(apart.place)
-        assertEquals(listOf(at(12.0) to at(13.0)), apart.state.panels.filter { it.taskId == task("Work") }.map { it.startEpochMillis to it.endEpochMillis })
     }
 }

@@ -236,9 +236,10 @@ class RepeatingBlocksFuzzTest {
                         val slots = if (resized) (from until to).toSet() else stands.slots.mapTo(HashSet()) { it + from - held.min() }
                         val move = SchedulerIntent.UpdateTaskPanel(p.id, p.taskId, p.title, t0 + from * SLOT, t0 + to * SLOT, pins, allowOverlap = share)
                         val old = blocksNow()
-                        // (held by the hand; its fields typed, the first occurrence's are the pattern's)
+                        // (held by the hand, from where it is released: what it leaves is not what is looked at; its fields typed, the first
+                        // occurrence's are the pattern's)
                         val typed = k == 0L && !PanelRepeats.isOccurrence(p) && random.nextInt(3) == 0
-                        make(if (typed) move else SchedulerIntent.DragBlock(move, emptyList()), "${if (typed) "type" else "drag"} ${p.id} ${at(p)} -> day ${from / daySlots} [${from % daySlots},${from % daySlots + to - from})" + if (share) " sharing" else "") { unit ->
+                        make(if (typed) move else SchedulerIntent.DragBlock(move, org.example.project.scheduler.model.TaskTimeRange(move.startEpochMillis, move.endEpochMillis)), "${if (typed) "type" else "drag"} ${p.id} ${at(p)} -> day ${from / daySlots} [${from % daySlots},${from % daySlots + to - from})" + if (share) " sharing" else "") { unit ->
                             if (k == null || typed) {
                                 state.panels.filter { it.id == p.id }.forEach { named[it.tmBlockId] = block }
                                 val back = Edit(unit, block, whatOf(p), ++turn, emptySet(), back = true)

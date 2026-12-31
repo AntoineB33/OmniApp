@@ -40,16 +40,16 @@ class EqualTasksTest : HeldBlockExample() {
         assertWithin(0.0005, "calculated", judged)
     }
 
-    /** [s] with the block carried from where it is over [swept] to [at]. */
-    private fun dragged(s: SchedulerState, at: Long, swept: TaskTimeRange): SchedulerState {
+    /** [s] with the block at [at], "no A" being left over [from]. */
+    private fun dragged(s: SchedulerState, at: Long, from: TaskTimeRange): SchedulerState {
         val block = s.panels.single { !it.auto && it.taskId == id(s, "A") }
         val move = SchedulerIntent.UpdateTaskPanel(block.id, block.taskId, block.title, at, at + HOUR, PanelPins(existence = true))
-        return SchedulerReducer.reduce(s.copy(automaticSchedule = false), SchedulerIntent.DragBlock(move, listOf(swept))).copy(automaticSchedule = true)
+        return SchedulerReducer.reduce(s.copy(automaticSchedule = false), SchedulerIntent.DragBlock(move, from)).copy(automaticSchedule = true)
     }
 
-    /** Dragged anywhere, back over where it was, "no A" being left there: the scheduler finds nothing better. */
+    /** Anywhere, "no A" being left over any stretch around it: the scheduler finds nothing better. */
     @Test
-    fun with_no_a_left_where_the_block_went_the_scheduler_finds_nothing_better() {
+    fun with_no_a_left_around_the_block_the_scheduler_finds_nothing_better() {
         val random = Random(20261231)
         val s = account(NOW)
         val overs = LinkedHashMap<String, Double>()
@@ -57,7 +57,7 @@ class EqualTasksTest : HeldBlockExample() {
             val from = random.nextLong(0, 300)
             val to = from + random.nextLong(0, 240)
             val at = random.nextLong(from, to + 1)
-            val what = "block at $at min, carried from $from to $to"
+            val what = "block at $at min, no A from $from to ${to + 60}"
             val held = dragged(s, NOW + at * MIN, TaskTimeRange(NOW + from * MIN, NOW + (to + 60) * MIN))
             val plan = assertNotNull(calculated(held), what)
             overs[what] = assertNotNull(SchedulerReducer.planOfHeld(held, NOW, until, emptyList(), SchedulerDomain.planInForce(plan, NOW), 0L)!!.over, "$what: it may be laid")
@@ -82,7 +82,7 @@ class EqualTasksTest : HeldBlockExample() {
             val from = passed + random.nextLong(-90, 300)
             val to = from + random.nextLong(0, 200)
             val at = random.nextLong(from, to + 1)
-            val what = "${passed} min on, block at $at min, carried from $from to $to"
+            val what = "${passed} min on, block at $at min, no A from $from to ${to + 60}"
             val held = dragged(s, NOW + at * MIN, TaskTimeRange(NOW + from * MIN, NOW + (to + 60) * MIN))
             val plan = assertNotNull(calculated(held, now), what)
             overs[what] = assertNotNull(SchedulerReducer.planOfHeld(held, now, until, emptyList(), SchedulerDomain.planInForce(plan, now), 0L)!!.over, "$what: it may be laid")
@@ -100,8 +100,8 @@ class EqualTasksTest : HeldBlockExample() {
             var s = account(NOW)
             val others = List(1 + it % 3) { (if (random.nextInt(3) == 0) "B" else "A") to 240 + random.nextLong(0, 600) }
             val at = random.nextLong(0, 900)
-            val swept = TaskTimeRange(NOW + (at - random.nextLong(0, 200)) * MIN, NOW + (at + 60 + random.nextLong(0, 200)) * MIN)
-            s = dragged(s, NOW + at * MIN, swept)
+            val left = TaskTimeRange(NOW + (at - random.nextLong(0, 200)) * MIN, NOW + (at + 60 + random.nextLong(0, 200)) * MIN)
+            s = dragged(s, NOW + at * MIN, left)
             for ((title, start) in others) {
                 val placed = SchedulerIntent.AddTaskPanel(id(s, title), title, NOW + start * MIN, NOW + (start + 60) * MIN, PanelPins(existence = true))
                 s = SchedulerReducer.reduce(s.copy(automaticSchedule = false), placed).copy(automaticSchedule = true)

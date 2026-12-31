@@ -562,17 +562,17 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   break" of the user's is read by the same question, and says nothing of a night. On the levels
   it is a period like another: of it and a period it refuses, the one above wins (`TimelineLevels.settle`). It refuses
   no task (`resilienceFor` = 1).
-- **A DRAG LEAVES "no A" WHERE A WENT AND IS NO MORE** (`calendar requirements.md`, user 2026-12-06: *"each new
-  position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new
-  position … the result must be equivalent"*). The equivalent result is ONE intent, `SchedulerIntent.DragBlock(move,
-  swept)` → `SchedulerReducer.reduceDragBlock`: the periods "x -> no A" (kind and title from `removalOf`, the funnel a
-  removal goes through) over `merge(swept) − released span`, laid on top, then the move — one Undo unit (the move's
-  `gestureOrigin` / `origin` is the state before the x). A sleep band or other rule's occurrence
-  (`PlaceDerivedPeriod`) gets its x as a unit after its two. `swept` is what the calendar saw the block stand on
-  (`CalendarElementDrag.sweptOf`): where it rested, every position read, and the hull of two positions read one after
-  the other (the pointer went through what lies between); forgotten when the block is let go (after its release is
-  committed) or cancelled. The held preview runs the same intent, so the x is drawn while the block is held. A resize
-  is a drag of an edge: what it gave up is "no A". Rings and reminder tags leave none (`removalOf` is null for them).
+- **A DRAG LEAVES "no A" WHERE A WAS BEFORE IT AND IS NO MORE, AND NOTHING ON ITS WAY** (`calendar requirements.md` § *Drag
+  in the calendar*, user 2026-12-31: *"a period that forbids this element where it was before the drag and it now isn't, and
+  everywhere else the held block has been it is simply removing the element except if the same element is supposed to be there
+  independently of the drag"*; until then "no A" was left over all it was carried over). ONE intent,
+  `SchedulerIntent.DragBlock(move, from)` → `SchedulerReducer.reduceDragBlock`: the periods "x -> no A" (kind and title from
+  `removalOf`, the funnel a removal goes through) over `from − released span`, laid on top, then the move — one Undo unit (the
+  move's `gestureOrigin` / `origin` is the state before the x). A sleep band or other rule's occurrence
+  (`PlaceDerivedPeriod`) gets its x as a unit after its two. `from` is the block as it stood at the press
+  (`calendarMoveOf`): **the way the hand went changes nothing, so nothing remembers it**. The held preview runs the same
+  intent, so the x is drawn while the block is held. A resize is a drag of an edge: what it gave up is "no A". Rings and
+  reminder tags leave none (`removalOf` is null for them).
 - **AN UNPINNED BLOCK IS NOT BLUE, AND THE PLAN MAY REMOVE IT** (same file: *"If the user unpins a block outlined in
   blue, it is not outlined in blue anymore and the generated script can remove it"*): `SchedulerDomain.isPinnedByUser`
   — `panelOutline` and `isUsersEdit` (what the rules give way to) read it. A task block's pin is `pinned`; a period's

@@ -9,30 +9,17 @@ import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * Where the hand has what it holds on the calendar, and what a release would leave of the timeline there or anywhere the
- * hand can go straight to from there. A snapshot: it is read off the main thread.
+ * Where the hand has what it holds on the calendar, and what a release would leave of the timeline there or anywhere
+ * else. A snapshot: it is read off the main thread.
  */
 class HeldPlace(
     /** How far the hand has it from where it stood when it was pressed, in millis of the line: what the script is parameterized by. */
     val position: Long,
-    /** All that each held block has been carried over since the press, where it stands included: "no A" is left there. */
-    val carried: List<TaskTimeRange>,
     /** Where each held block stands with the hand at a position. */
     val rangesAt: (position: Long) -> List<TaskTimeRange>,
-    private val stateWith: (position: Long, carried: List<TaskTimeRange>) -> SchedulerState,
-) {
-    /** What the blocks are carried over once the hand has gone straight to [position]. */
-    fun carriedAt(position: Long): List<TaskTimeRange> = carriedTo(carried, rangesAt(position))
-
-    /** The state a release at [position] would leave, the hand having gone straight there. */
-    fun stateAt(position: Long): SchedulerState = stateWith(position, carriedAt(position))
-
-    companion object {
-        /** [carried] once the blocks have been carried on to [ranges]. */
-        fun carriedTo(carried: List<TaskTimeRange>, ranges: List<TaskTimeRange>): List<TaskTimeRange> =
-            carried.zip(ranges) { c, r -> TaskTimeRange(minOf(c.startEpochMillis, r.startEpochMillis), maxOf(c.endEpochMillis, r.endEpochMillis)) }
-    }
-}
+    /** The state a release at a position would leave: the way the hand went there changes nothing. */
+    val stateAt: (position: Long) -> SchedulerState,
+)
 
 /**
  * `docs/scheduler/scheduler requirements.md` § *Anticipating changes*: *"The result is a generated script that could give
@@ -75,8 +62,7 @@ class HeldScript(
 
     /**
      * The schedule of the hand's positions [from] to [to]: between the plans at two of them, [a] and [b], every bound is in a
-     * straight line. What the drag leaves behind the block counts too: it is the schedule of a hand that goes straight from
-     * [place].
+     * straight line.
      */
     class Case internal constructor(
         internal val a: PlanAt,
@@ -87,13 +73,9 @@ class HeldScript(
         /** How many of the first runs of the two are the same tasks: what goes past the calendar's end may differ. */
         private val runs: Int = a.runs.size,
     ) {
-        /** Whether it is the schedule at [position] of a hand that goes straight there from [other] too. */
-        fun answers(other: HeldPlace, position: Long): Boolean {
-            if (position !in from..to) return false
-            val ranges = other.rangesAt(position)
-            return HeldPlace.carriedTo(place.carried, ranges) == HeldPlace.carriedTo(other.carried, ranges) &&
-                (place.rangesAt === other.rangesAt || place.rangesAt(position) == ranges)
-        }
+        /** Whether it is the schedule at [position] of the hand of [other]: what is held would be at the same place. */
+        fun answers(other: HeldPlace, position: Long): Boolean =
+            position in from..to && (place.rangesAt === other.rangesAt || place.rangesAt(position) == other.rangesAt(position))
 
         // The bound the hand moves the furthest from the one to the other, and where it is on the clock of each: where the hand
         // is over a break, nothing else moves.
@@ -305,7 +287,7 @@ class HeldScriptMaker(
         /** Up to where a line from [last] was seen not to hold. */
         var bent: Long? = null
     }
-    private val fronts = HashMap<Triple<Long, Int, List<TaskTimeRange>>, Front>()
+    private val fronts = HashMap<Pair<Long, Int>, Front>()
 
     /** The plan with the hand at [place], in a state no case answers; null: nobody wants it any more, or it is not [possible]. */
     suspend fun meet(place: HeldPlace): SchedulerState? {
@@ -316,18 +298,16 @@ class HeldScriptMaker(
 
     /**
      * One more plan next to what the script answers around [place]: the nearest first, where the hand is going ([towards])
-     * twice as far as where it comes from — and [moving], nowhere else: the way back changes with every step of it. False:
-     * nothing is left to do.
+     * twice as far as where it comes from — and [moving], nowhere else: what is ahead of it is asked for next. False: nothing
+     * is left to do.
      */
     suspend fun extend(place: HeldPlace, towards: Int, moving: Boolean = false): Boolean {
         val (dir, reached) = listOf(1, -1).map { it to reach(place, it) }.filter { (dir, r) -> abs(r.first - place.position) < REACH_MILLIS && !(moving && dir == -towards) }
             .minByOrNull { (dir, r) -> abs(r.first - place.position).let { if (dir == -towards) 1 + 2 * it else it } } ?: return false
         val (x, case) = reached
-        fun key(at: Long) = Triple(at, dir, place.carriedAt(at + dir))
+        fun key(at: Long) = at to dir
         val front = fronts[key(x)] ?: run {
-            // (what is left behind changes the way it goes on at the furthest the blocks have been: no line comes to it)
-            val here = place.carriedAt(x)
-            val last = script.cases.firstNotNullOfOrNull { c -> listOf(c.a, c.b).firstOrNull { it.position == x && it.ranges == place.rangesAt(x) && HeldPlace.carriedTo(c.place.carried, it.ranges) == here } }
+            val last = script.cases.firstNotNullOfOrNull { c -> listOf(c.a, c.b).firstOrNull { it.position == x && it.ranges == place.rangesAt(x) } }
                 ?: planned(place, x, null)?.first ?: return false
             Front(last, case?.takeIf { it.a !== it.b }, case?.let { 2 * abs(it.b.position - it.a.position) } ?: 0L).also { fronts[key(x)] = it }
         }
@@ -396,11 +376,10 @@ class HeldScriptMaker(
         return true
     }
 
-    /** From [x] to [q] at most: where the script answers again, and where the blocks have been the furthest, come first. */
+    /** From [x] to [q] at most: where the script answers again comes first. */
     private fun stepFrom(place: HeldPlace, x: Long, dir: Int, q: Long): Long {
         var to = q
         fun atMost(at: Long) { if (dir * (at - x) > 0 && dir * (to - at) > 0) to = at }
-        if (place.carriedAt(x + dir) == place.carried && place.carriedAt(q) != place.carried) atMost(lastWhere(x + dir, q) { place.carriedAt(it) == place.carried })
         for (c in script.cases) {
             val near = c.end(-dir)
             val far = c.end(dir)
@@ -436,11 +415,8 @@ class HeldScriptMaker(
     }
 
     private fun add(case: HeldScript.Case, place: HeldPlace) {
-        // A plan at one position is in the case that goes over it; and what is carried over only grows: a case that answers
-        // the hand nowhere any more never will.
-        val rest = script.cases.filterNot { c ->
-            (c.from == c.to && c.from in case.from..case.to && case.answers(place, c.from)) || !(c.answers(place, c.from) || c.answers(place, c.to))
-        }
+        // A plan at one position is in the case that goes over it.
+        val rest = script.cases.filterNot { c -> c.from == c.to && c.from in case.from..case.to && case.answers(place, c.from) }
         script = HeldScript(nowMillis, rest + case)
     }
 

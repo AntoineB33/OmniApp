@@ -82,7 +82,7 @@ class VacatedPeriodFillTest {
             s,
             SchedulerIntent.DragBlock(
                 SchedulerIntent.AddRestrictivePeriod(PeriodKinds.BREAK_15MIN, to.startEpochMillis, to.endEpochMillis),
-                listOf(from, TaskTimeRange(minOf(from.startEpochMillis, to.startEpochMillis), maxOf(from.endEpochMillis, to.endEpochMillis))),
+                from,
             ),
         )
 
@@ -98,7 +98,7 @@ class VacatedPeriodFillTest {
         assertTrue(inactivity(s2).isEmpty(), "no period chosen for it")
         assertEquals(listOf(span(8.0, 10.0), span(10.25, 12.0)), s2.tasks.getValue(work).record.sortedBy { it.startEpochMillis })
         assertEquals(
-            listOf(span(10.0, 14.0)),
+            listOf(span(10.0, 10.25)),
             s2.panels.filter { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.BREAK_15MIN) }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
         )
     }

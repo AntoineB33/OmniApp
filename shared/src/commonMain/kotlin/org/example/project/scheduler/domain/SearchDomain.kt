@@ -12483,7 +12483,7 @@ object SearchDomain {
         val base = PanelRepeats.baseOf(state, block.id)
         val occurrence = base?.let { PanelRepeats.occurrence(it, PanelRepeats.indexOf(block.id) ?: return@let null, timeZone) }
         val piece = occurrence?.let { PanelRepeats.piecesOf(state, it, timeZone) }?.indexOfFirst { it.id == block.id } ?: 0
-        return "panel/" + (state.nextPanelCounter + maxOf(piece, 0))
+        return "panel/" + SchedulerState.mintedNumber(state.nextPanelCounter + maxOf(piece, 0))
     }
 
     /** The alarm's or timer's id where [block] is a ring; null for a panel, a tag or a period. */

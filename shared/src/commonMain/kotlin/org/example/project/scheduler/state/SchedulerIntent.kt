@@ -1853,17 +1853,16 @@ sealed interface SchedulerIntent {
      * one decision. The result is normalized with the same-task merge on commit. Recorded as one delta.
      */
     /**
-     * `docs/scheduler/calendar requirements.md`: *"If the user wants to drag A from [0, 10] with the mouse, then each new
-     * position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new
-     * position. The real business logic can be different to be more optimized, but the result must be equivalent."*
+     * `docs/scheduler/calendar requirements.md` § *Drag in the calendar*: *"at each now position of the mouse is placed a
+     * period that forbids this element where it was before the drag and it now isn't, and everywhere else the held block has
+     * been it is simply removing the element"*.
      *
-     * [move] puts the block where the hand released it; [swept] is every span the block stood over while it was held,
-     * the one it started from included. The equivalent result: [move], and a period "x -> no A" over what [swept] covers
-     * outside the released span — what each step's removal leaves and no later step's A stands over.
+     * [move] puts the block where the hand released it; [from] is where it stood before the drag. The result: [move], and
+     * a period "x -> no A" over what [from] covers outside the released span. Where the hand went in between leaves nothing.
      */
     data class DragBlock(
         val move: SchedulerIntent,
-        val swept: List<org.example.project.scheduler.model.TaskTimeRange>,
+        val from: org.example.project.scheduler.model.TaskTimeRange,
     ) : SchedulerIntent
 
     /**

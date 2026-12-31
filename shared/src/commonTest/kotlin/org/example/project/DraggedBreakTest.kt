@@ -24,9 +24,8 @@ import org.example.project.ui.PlacedRecord
 
 /**
  * `docs/scheduler/calendar requirements.md`: any block can be dragged — a screen break too, behind the line or ahead of
- * it — and *"each new position of the mouse … removes A and place x where A no longer is, and places A in the new
- * position"*. A dragged break is the user's edit: their period of the break's kind where it is released, and "x -> no
- * <break>" where it no longer is — synced as any edit (*"one line per account"*), and read by the break machine as that
+ * it — and leaves behind *"a period that forbids this element where it was before the drag and it now isn't"*. A dragged break is the user's edit: their period of the break's kind where it is released, and "x -> no
+ * <break>" where it was — synced as any edit (*"one line per account"*), and read by the break machine as that
  * break ([DynamicPeriods.Spec.placed]) on every device.
  */
 class DraggedBreakTest {
@@ -73,12 +72,10 @@ class DraggedBreakTest {
     private fun spans(s: SchedulerState, kind: String) =
         s.panels.filter { it.restrictiveKind == kind }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }.sortedBy { it.startEpochMillis }
 
-    /** A break ahead of the line, dragged from 10:00 to 10:30 through 10:10 and 10:20. */
+    /** A break ahead of the line, dragged from 10:00 to 10:30. */
     private fun dragged(): SchedulerState = withClock {
         val block = band(10.0, 10.0 + 5.0 / 60)
-        val swept = listOf(10.0, 10.0, 10.5).zipWithNext().map { (a, b) -> TaskTimeRange(h(a), h(b + 5.0 / 60)) } +
-            TaskTimeRange(h(10.0), h(10.0 + 5.0 / 60))
-        val move = assertNotNull(calendarMoveOf(account(), block, h(10.5), h(10.5 + 5.0 / 60), true, now, TimeZone.UTC, swept = swept))
+        val move = assertNotNull(calendarMoveOf(account(), block, h(10.5), h(10.5 + 5.0 / 60), true, now, TimeZone.UTC))
         SchedulerReducer.reduce(account(), assertIs<CalendarMove.Dispatch>(move).intent)
     }
 
@@ -89,7 +86,7 @@ class DraggedBreakTest {
         val period = s.panels.single { it.restrictiveKind == PeriodKinds.BREAK_5MIN }
         assertTrue(SchedulerDomain.isUserPlaced(period), "blue: the user's")
         assertTrue(!period.screenBreak, "a period the state holds, not a band the machine draws")
-        assertEquals(listOf(TaskTimeRange(h(10.0), h(10.5))), spans(s, PeriodKinds.noPeriodKind(PeriodKinds.BREAK_5MIN)))
+        assertEquals(listOf(TaskTimeRange(h(10.0), h(10.0 + 5.0 / 60))), spans(s, PeriodKinds.noPeriodKind(PeriodKinds.BREAK_5MIN)))
     }
 
     @Test
@@ -103,7 +100,7 @@ class DraggedBreakTest {
         val env = SchedulerDomain.breakEnvironment(pulled, now, h(12.0), TimeZone.UTC)
         val spec = SchedulerDomain.dynamicPeriodSpecs(SchedulerDomain.DEFAULT_SCREEN_BREAKS, env.periods).single { it.label == DynamicPeriods.LABEL_5MIN }
         assertEquals(listOf(Span(h(10.5), h(10.5 + 5.0 / 60))), spec.placed)
-        assertEquals(listOf(Span(h(10.0), h(10.5))), spec.removed)
+        assertEquals(listOf(Span(h(10.0), h(10.0 + 5.0 / 60))), spec.removed)
         // And places none of its own in the hour after it: the user's is the anchor.
         val drawn = SchedulerDomain.screenBreakPanels(SchedulerDomain.DEFAULT_SCREEN_BREAKS, now, h(12.0), env.periods)
         assertTrue(
@@ -117,7 +114,7 @@ class DraggedBreakTest {
         val past = withClock {
             val block = band(7.0, 7.25, PeriodKinds.BREAK_15MIN)
             val move = assertNotNull(
-                calendarMoveOf(account(), block, h(8.0), h(8.25), true, now, TimeZone.UTC, swept = listOf(TaskTimeRange(h(7.0), h(8.25)))),
+                calendarMoveOf(account(), block, h(8.0), h(8.25), true, now, TimeZone.UTC),
             )
             SchedulerReducer.reduce(account(), assertIs<CalendarMove.Dispatch>(move).intent)
         }

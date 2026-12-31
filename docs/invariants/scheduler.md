@@ -859,9 +859,9 @@ mode switched on last holds. A plan is made as if the mode lasted.
     - **It is held against the plan RETURNED, on that plan's own breaks** (`fillSchedule`'s `overSink`): where the breaks follow the
       rests or the user's rules read the line, that is not the plan the search found, and a plan given back as it is cost
       thousands over itself (`a_plan_given_back_costs_nothing_over_itself`).
-    - **Where the hand went counts**: "no A" is left there, so a hand that turns back makes another state, and is met by one plan
-      (`HeldPlace.carried`). A schedule is the best one from where the chip was: a script answers for ten seconds, and the next
-      one is begun after seven.
+    - **Where the hand went does not count** (2026-12-31): "no A" is left where the block was before the drag alone, so a position
+      has one state, and a hand that turns back finds its cases. A schedule is the best one from where the chip was: a script
+      answers for ten seconds, and the next one is begun after seven.
     - **Where it does not answer**, the move is planned (`HeldScriptMaker.meet`) and the script made four steps ahead of there; a
       hand that rests meanwhile is answered first.
     - **It is only an option** (*"it must not be an excuse to increase the cpu usage for little gain"*; `easy`): made whatever it takes
@@ -871,9 +871,9 @@ mode switched on last holds. A plan is made as if the mode lasted.
   - **Two equal tasks and nothing else: the schedule is CALCULATED, and no scheduler is called for as long as the hand holds**
     (2026-12-31, the same example; `EqualTasks`, `SchedulerReducer.calculatedPlanOf`, `EqualTasksTest`,
     `HeldScriptTest.a_block_dragged_for_minutes_calls_no_scheduler`).
-    - **Why**: the script above is renewed every seven seconds, and a hand that turns back is planned: ten minutes of drag called
+    - **Why**: the script above is renewed every seven seconds: ten minutes of drag called
       the schedulers thousands of times.
-    - **What it depends on**: where the blocks are, every "no A" the hand left (user 2026-12-31: *Keep "no A"*), the chip, and what the
+    - **What it depends on**: where the blocks are, the "no A" (where the held block was, and any other), the chip, and what the
       past leads to (`ScheduleFill.joinedAtLine`). It is tried at every move, whatever `q` and the device's means; the press's run ends
       at its first plan. The calendar scrolled further is answered up to there (`Anticipation.shownFurther`).
     - **What it declines**, back to the script above: another number of tasks, other priorities or minimums, screen breaks, sleep, the

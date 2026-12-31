@@ -1,5 +1,6 @@
 package org.example.project.quota
 
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -8,6 +9,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.test.runTest
 import org.example.project.scheduler.domain.ProjectUsageMiss
 import org.example.project.scheduler.platform.DeviceKind
+import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.sync.SupabaseConfig
 
 /**
@@ -16,6 +18,14 @@ import org.example.project.scheduler.sync.SupabaseConfig
  * sends nothing — no sync, no guest account, no Refresh — since an account lives on the server it was made on.
  */
 class ServerChoiceTest {
+    // (a device of the scenario points it at its own id: put back, or the tests after this one mint tagged ids)
+    private val previousDeviceId = SchedulerReducer.deviceId
+
+    @AfterTest
+    fun restoreDeviceId() {
+        SchedulerReducer.deviceId = previousDeviceId
+    }
+
     private val t0 = 1_788_343_200_000L
 
     @Test

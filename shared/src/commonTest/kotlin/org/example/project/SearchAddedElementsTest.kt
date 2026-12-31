@@ -671,6 +671,24 @@ class SearchAddedElementsTest {
         assertEquals(emptySet(), SearchDomain.Config.decode("""{"query":"x"}""")!!.pickedBlocks)
     }
 
+    /** An id a synced device mints carries its tag: the row of an occurrence edited there is that block's all the same. */
+    @Test
+    fun on_a_synced_device_an_edited_occurrence_is_listed_under_the_id_it_got() {
+        val previous = SchedulerReducer.deviceId
+        SchedulerReducer.deviceId = { "a-synced-device" }
+        try {
+            val s = account().copy(sleep = org.example.project.scheduler.model.SleepSchedule())
+            val sleep = SearchDomain.resolve(s, listOf("RestrictivePeriod/" + PeriodKinds.SLEEP))
+            val from = millis("2030-03-04")
+            val night = SearchDomain.blocksOfAdded(s, sleep, TimeZone.UTC, from, from + 7 * 24 * HOUR)[3]
+            val intent = assertNotNull(SearchDomain.blockEditIntent(s, night, night.startMillis + HOUR, night.endMillis + HOUR, from, TimeZone.UTC))
+            val placed = SchedulerReducer.reduce(s, intent).panels.single { it.id == SearchDomain.blockIdAfterEdit(s, night) }
+            assertEquals(night.startMillis + HOUR, placed.startEpochMillis)
+        } finally {
+            SchedulerReducer.deviceId = previous
+        }
+    }
+
     /**
      * Anomaly 2026-10-11: *"In the Sleep period actions, I look at the drop-down menu of 'Blocks on the calendar', and
      * I see only one block. Since it is a pattern that repeats infinitely, they must not all showing in the drop-down

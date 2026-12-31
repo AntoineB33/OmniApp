@@ -3985,7 +3985,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         val heldInCalendar = calendarElementDrag.heldInCalendar
         fun previewOf(hold: org.example.project.ui.CalendarElementDrag.Hold): HeldPreview =
             heldPreviewOf(
-                schedulerState, frozenBreaks, hold, hold.puts.map { calendarElementDrag.sweptOf(it.block) }, clock.nowMillis(), tz, engine::heldAnswer,
+                schedulerState, frozenBreaks, hold, clock.nowMillis(), tz, engine::heldAnswer,
             )
         // The blocks the Search window's button holds: the calendar is the released one.
         val elementDragPreview =
@@ -4111,8 +4111,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 ) {
                     Perf.measure("display.dynamicBase") {
                         SchedulerDomain.breakEnvironment(
-                            // (while a block is held, where a release would put the breaks: `calendar requirements.md`,
-                            // *"each new position of the mouse under the hood actually removes A […] and places A"*)
+                            // (while a block is held, where a release would put the breaks)
                             state = displayState,
                             nowMillis = nowMillis,
                             untilMillis = breakEnvUntil,
@@ -5473,7 +5472,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                         val moves = puts.mapNotNull { put ->
                                             (calendarMoveOf(
                                                 from, put.block, put.range.startEpochMillis, put.range.endEpochMillis, put.allowOverlap, nowMillis, tz,
-                                                swept = calendarElementDrag.sweptOf(put.block),
                                             ) as? CalendarMove.Dispatch)?.intent
                                         } + listOfNotNull(
                                             widths?.takeIf { it.values.isNotEmpty() }?.let {
@@ -5523,7 +5521,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                             val move =
                                                 calendarMoveOf(
                                                     schedulerState, block, newStart, newEnd, allowOverlap, nowMillis, tz,
-                                                    swept = calendarElementDrag.sweptOf(block),
                                                 )
                                         ) {
                                             is CalendarMove.Dispatch -> dispatchFromCalendar(searchId, move.intent)
@@ -6429,13 +6426,10 @@ internal fun calendarMoveOf(
     allowOverlap: Boolean,
     nowMillis: Long,
     tz: TimeZone,
-    /**
-     * The spans the block stood on while held ([org.example.project.ui.CalendarElementDrag.sweptOf]): a drag removes
-     * A wherever it no longer is — "x -> no A" there ([SchedulerIntent.DragBlock]).
-     */
-    swept: List<org.example.project.scheduler.model.TaskTimeRange> = emptyList(),
-): CalendarMove? =
-    when {
+): CalendarMove? {
+    // Where it stood before the drag: "x -> no A" is left there where A no longer is ([SchedulerIntent.DragBlock]).
+    val from = TaskTimeRange(block.fullStartMillis, block.fullEndMillis)
+    return when {
         // PRD §8/§18: a ring dragged on the calendar restates its alarm's time (or the instant its timer ends at) —
         // a ring has no panel for the block path to write.
         block.alarm ->
@@ -6453,14 +6447,13 @@ internal fun calendarMoveOf(
                 )
             }
         // `docs/scheduler/calendar requirements.md` § drag in the calendar: a PART of an interval moved alone — "x -> no A"
-        // where the part was and on what it swept, and the part laid where it is released, as a block of its own (the rest
+        // where the part was, and the part laid where it is released, as a block of its own (the rest
         // of the interval stays where it is: the x laid over the part takes it there, being newer).
         block.movedPart -> {
-            val part = listOf(org.example.project.scheduler.model.TaskTimeRange(block.fullStartMillis, block.fullEndMillis))
             val periodKind = org.example.project.ui.calendarPeriodKindOf(block)
             when {
                 periodKind != null ->
-                    CalendarMove.Dispatch(SchedulerIntent.DragBlock(SchedulerIntent.AddRestrictivePeriod(periodKind, newStart, newEnd), swept.ifEmpty { part }))
+                    CalendarMove.Dispatch(SchedulerIntent.DragBlock(SchedulerIntent.AddRestrictivePeriod(periodKind, newStart, newEnd), from))
                 block.taskId != null ->
                     CalendarMove.Dispatch(
                         SchedulerIntent.DragBlock(
@@ -6475,7 +6468,7 @@ internal fun calendarMoveOf(
                                 pins = SchedulerDomain.pinsAfterHandPlacement(block.pins),
                                 allowOverlap = allowOverlap,
                             ),
-                            swept.ifEmpty { part },
+                            from,
                         ),
                     )
                 else -> null
@@ -6489,19 +6482,16 @@ internal fun calendarMoveOf(
                 CalendarMove.Dispatch(
                     SchedulerIntent.DragBlock(
                         SchedulerIntent.AddRestrictivePeriod(kind, newStart, newEnd),
-                        swept.ifEmpty { listOf(org.example.project.scheduler.model.TaskTimeRange(block.fullStartMillis, block.fullEndMillis)) },
+                        from,
                     ),
                 )
             }
         else ->
             commitBoundsIntent(
                 block, block.taskId, block.title, newStart, newEnd, SchedulerDomain.pinsAfterHandPlacement(block.pins), allowOverlap,
-            )?.let { move ->
-                // (the first occurrence of what repeats is held as any other: it leaves the pattern, resized too)
-                val first = block.entryId?.let { org.example.project.scheduler.domain.PanelRepeats.patternOf(state, it) }?.id == block.entryId && block.entryId != null
-                CalendarMove.Dispatch(if (swept.isEmpty() && !first) move else SchedulerIntent.DragBlock(move, swept))
-            }
+            )?.let { move -> CalendarMove.Dispatch(SchedulerIntent.DragBlock(move, from)) }
     }
+}
 
 /**
  * User rule 2026-10-02 / 2026-10-07: **the calendar as releasing [moves] would leave it** — the stored [state] and
@@ -6538,33 +6528,30 @@ internal class HeldPreview(
     val said: SchedulerState?,
 )
 
-/** The [HeldPreview] of [hold], each of its blocks having been carried over its [swept] since the press. */
+/** The [HeldPreview] of [hold]: where the hand went before changes nothing. */
 internal fun heldPreviewOf(
     state: SchedulerState,
     frozen: org.example.project.scheduler.domain.FrozenScreenBreaks?,
     hold: org.example.project.ui.CalendarElementDrag.Hold,
-    swept: List<List<TaskTimeRange>>,
     nowMillis: Long,
     tz: TimeZone,
     answer: (SchedulerState, org.example.project.scheduler.domain.HeldPlace) -> SchedulerState?,
 ): HeldPreview {
-    fun left(puts: List<org.example.project.ui.CalendarElementDrag.Held>, swept: List<List<TaskTimeRange>>) =
+    fun left(puts: List<org.example.project.ui.CalendarElementDrag.Held>) =
         calendarMovePreview(
             state, frozen,
-            puts.mapIndexedNotNull { i, held ->
-                calendarMoveOf(state, held.block, held.range.startEpochMillis, held.range.endEpochMillis, held.allowOverlap, nowMillis, tz, swept[i])
+            puts.mapNotNull { held ->
+                calendarMoveOf(state, held.block, held.range.startEpochMillis, held.range.endEpochMillis, held.allowOverlap, nowMillis, tz)
             },
             nowMillis,
         )
     val at = hold.at
-    // (what was swept is in one piece: the pointer went through it)
-    val carried = swept.mapNotNull { spans -> SchedulerDomain.mergeOccupied(spans).singleOrNull() }
-    if (at == null || carried.size != hold.puts.size) return left(hold.puts, swept).let { (left, breaks) -> HeldPreview(left, breaks, null, null) }
+    if (at == null) return left(hold.puts).let { (left, breaks) -> HeldPreview(left, breaks, null, null) }
     val place =
         org.example.project.scheduler.domain.HeldPlace(
-            hold.deltaMillis, carried,
+            hold.deltaMillis,
             rangesAt = { delta -> at(delta).map { it.range } },
-            stateWith = { delta, over -> left(at(delta), over.map(::listOf)).first },
+            stateAt = { delta -> left(at(delta)).first },
         )
     val here = place.stateAt(place.position)
     return HeldPreview(here, frozen, place, answer(here, place))

@@ -4163,11 +4163,9 @@ object SchedulerReducer {
     }
 
     /**
-     * `docs/scheduler/calendar requirements.md`, a block dragged with the mouse ([SchedulerIntent.DragBlock]): each new
-     * position removes A — "x -> no A" where A no longer is — and places A there. The equivalent result, in ONE unit:
-     * the periods "x -> no A" over what the block swept outside the span it was released on, each laid as the edits were
-     * made (before the A placed last, which is the newest), then the move. The swept spans that the released A stands on
-     * carry no x: every step's A there is newer than any removal there, and the last one is never removed.
+     * `docs/scheduler/calendar requirements.md`, a block dragged with the mouse ([SchedulerIntent.DragBlock]), in ONE
+     * unit: the periods "x -> no A" over where the block stood before the drag and is no more, then the move, which is the
+     * newest. Anywhere else the hand carried it, what is there without the drag is there still.
      */
     private fun reduceDragBlock(state: SchedulerState, intent: SchedulerIntent.DragBlock): SchedulerState {
         // What the hand holds is an interval: an occurrence of what repeats, the first as any other, first leaves its pattern where
@@ -4212,7 +4210,7 @@ object SchedulerReducer {
             }
         val leaving =
             if (removal == null || released == null) emptyList()
-            else SchedulerDomain.subtractRegions(SchedulerDomain.mergeOccupied(intent.swept), listOf(released))
+            else SchedulerDomain.subtractRegions(listOf(intent.from), listOf(released))
                 .filter { it.endEpochMillis > it.startEpochMillis }
         if ((removal == null || leaving.isEmpty()) && source === state) return reduce(state, move)
         if (move is SchedulerIntent.PlaceDerivedPeriod && removal != null) {

@@ -121,7 +121,7 @@ class HeldScriptTest : HeldBlockExample() {
         fun at(minutes: Long): HeldPreview {
             val held = CalendarElementDrag.Held(block, draggedBlockBounds(block, edge, minutes * MIN, armed = false, others = emptyList()), allowOverlap = false)
             drag.heldInCalendar = held
-            return heldPreviewOf(s, null, drag.ownHold(held), listOf(drag.sweptOf(block)), rig.now, TimeZone.UTC, rig.engine::heldAnswer)
+            return heldPreviewOf(s, null, drag.ownHold(held), rig.now, TimeZone.UTC, rig.engine::heldAnswer)
                 .also { rig.engine.planHeld(it.state, it.place, said = it.said != null) }
         }
 
@@ -160,7 +160,7 @@ class HeldScriptTest : HeldBlockExample() {
         val s = account(NOW)
         val ranges = { at: Long -> listOf(TaskTimeRange(NOW + at, NOW + at + HOUR)) }
         fun moveTo(minutes: Long): Pair<SchedulerState, SchedulerState?> {
-            val place = HeldPlace(minutes * MIN, emptyList(), ranges) { at, _ -> heldAt(s, NOW + at) }
+            val place = HeldPlace(minutes * MIN, ranges) { at -> heldAt(s, NOW + at) }
             val held = place.stateAt(place.position)
             val said = rig.engine.heldAnswer(held, place)
             rig.engine.planHeld(held, place, said != null)
@@ -186,7 +186,7 @@ class HeldScriptTest : HeldBlockExample() {
         assertWithin(BEST, "the script of the press", judged)
     }
 
-    /** On the calendar the block leaves "no A" where it went and is no more, which is another state each time the hand turns back. */
+    /** On the calendar the block leaves "no A" where it was before the drag. A hand that turns back finds the script made for it. */
     @Test
     fun a_block_dragged_on_the_calendar_has_its_schedule_in_the_frame_that_draws_it() = runTest {
         val rig = Rig(this)
@@ -201,7 +201,7 @@ class HeldScriptTest : HeldBlockExample() {
             runCurrent()
             overs[x] = over(rig, preview.state, assertNotNull(hand.drawn(preview), "moved by $x min: it has a plan"), "moved by $x min")
         }
-        assertTrue(late.all { it == 59L || it == -89L }, "only where the hand turned back did the frame have to wait: $late")
+        assertEquals(emptyList(), late, "no frame had to wait, where the hand turned back neither")
         assertVeryGood("a block held by the calendar", overs)
     }
 
@@ -326,7 +326,7 @@ class HeldScriptTest : HeldBlockExample() {
     }
 
     /**
-     * The same on the calendar, the chip going on and the hand turning back over "no A" it left: *"doesn't call the schedulers as
+     * The same on the calendar, the chip going on and the hand turning back: *"doesn't call the schedulers as
      * long as the user just keeps dragging the block"*. Ten minutes of dragging, a position every two seconds; what was drawn is
      * judged once the hand is done, the judge being a run of the scheduler itself.
      */
@@ -441,13 +441,13 @@ class HeldScriptTest : HeldBlockExample() {
         return s.copy(automaticSchedule = true)
     }
 
-    /** That block with the hand [at] so far from where it was pressed, gone straight there. */
+    /** That block with the hand [at] so far from where it was pressed. */
     private fun heldFrom(s: SchedulerState, at: Long): HeldPlace {
         val block = s.panels.single { !it.auto && it.taskId == id(s, "A") }
         fun moved(by: Long) = TaskTimeRange(block.startEpochMillis + by, block.endEpochMillis + by)
-        return HeldPlace(at, listOf(TaskTimeRange(moved(minOf(at, 0L)).startEpochMillis, moved(maxOf(at, 0L)).endEpochMillis)), { listOf(moved(it)) }) { position, carried ->
+        return HeldPlace(at, { listOf(moved(it)) }) { position ->
             val move = moved(position).let { SchedulerIntent.UpdateTaskPanel(block.id, block.taskId, block.title, it.startEpochMillis, it.endEpochMillis, PanelPins(existence = true)) }
-            SchedulerReducer.reduce(s.copy(automaticSchedule = false), SchedulerIntent.DragBlock(move, carried)).copy(automaticSchedule = true)
+            SchedulerReducer.reduce(s.copy(automaticSchedule = false), SchedulerIntent.DragBlock(move, moved(0L))).copy(automaticSchedule = true)
         }
     }
 

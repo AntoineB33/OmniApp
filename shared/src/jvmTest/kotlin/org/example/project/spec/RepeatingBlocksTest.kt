@@ -103,7 +103,7 @@ class RepeatingBlocksTest {
     private fun SchedulerState.drag(title: String, hour: Long, to: Pair<Long, Long>): SchedulerState {
         val p = line().single { it.id == at(title, hour) }
         val move = SchedulerIntent.UpdateTaskPanel(p.id, p.taskId, p.title, t0 + to.first * h, t0 + to.second * h, pin)
-        return reduce(SchedulerIntent.DragBlock(move, listOf(TaskTimeRange(p.startEpochMillis, p.endEpochMillis))))
+        return reduce(SchedulerIntent.DragBlock(move, TaskTimeRange(p.startEpochMillis, p.endEpochMillis)))
     }
 
     private fun daily(vararg spans: Pair<Long, Long>, days: LongRange = 0L..3L) = days.flatMap { d -> spans.map { (a, b) -> d * 24 + a to d * 24 + b } }
@@ -380,7 +380,7 @@ class RepeatingBlocksTest {
         val reopened = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(s)))
         assertEquals(s.on("Read"), reopened.on("Read"))
         assertEquals(s.patterns(), reopened.patterns())
-        assertEquals(daily(10L till 12), reopened.reduce(SchedulerIntent.DragBlock(SchedulerIntent.UpdateTaskPanel(reopened.at("Write", 10), reopened.task("Write"), "Write", t0 + 14 * h, t0 + 16 * h, pin), emptyList())).on("Read"))
+        assertEquals(daily(10L till 12), reopened.reduce(SchedulerIntent.DragBlock(SchedulerIntent.UpdateTaskPanel(reopened.at("Write", 10), reopened.task("Write"), "Write", t0 + 14 * h, t0 + 16 * h, pin), TaskTimeRange(t0 + 10 * h, t0 + 12 * h))).on("Read"))
         // What a build before this one wrote — the pattern among the panels whatever is over it — reads as it was.
         val older = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(s.copy(panels = s.panels + s.patterns(), hiddenPanels = emptyList()))))
         assertEquals(PanelRepeat(1), older.patterns().single().repeat)
