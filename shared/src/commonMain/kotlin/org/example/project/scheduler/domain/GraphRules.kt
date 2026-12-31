@@ -32,6 +32,9 @@ data class GraphRule(val element: String, val kind: Kind, val other: String) {
  * A key naming what the account no longer holds is ignored, never removed (the rule of [ElementLink]).
  */
 object GraphRules {
+    /** The lists an element has, those of a sub-list aside. */
+    val OF_ELEMENTS: List<GraphRule.Kind> = listOf(GraphRule.Kind.AntiCategory, GraphRule.Kind.AntiSub)
+
     fun of(state: SchedulerState, element: String, kind: GraphRule.Kind): List<String> =
         state.graphRules.filter { it.element == element && it.kind == kind }.map { it.other }
 

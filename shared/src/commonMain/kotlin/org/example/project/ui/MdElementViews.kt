@@ -672,10 +672,20 @@ internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result
     }
 }
 
-/** `docs/general/directed graph.md`: the "anti-category" or "anti-sub" list of the added elements ([org.example.project.scheduler.domain.GraphRules]). */
+/** `docs/general/directed graph.md`: the "anti-category" and "anti-sub" lists of the added elements ([org.example.project.scheduler.domain.GraphRules]). */
 @androidx.compose.runtime.Composable
-internal fun GraphRulesField(state: SchedulerState, added: List<SearchDomain.Result>, kind: org.example.project.scheduler.domain.GraphRule.Kind, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+internal fun GraphRulesFields(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
     val keys = added.map(SearchDomain::keyOf)
+    Column(Modifier.fillMaxWidth()) {
+        NoteText("Never above, among the categories:")
+        GraphRulesField(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiCategory, run, rowId)
+        NoteText("Never below, among what is in this category:")
+        GraphRulesField(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiSub, run, rowId)
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun GraphRulesField(state: SchedulerState, keys: List<String>, kind: org.example.project.scheduler.domain.GraphRule.Kind, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
     val shared = keys.map { org.example.project.scheduler.domain.GraphRules.of(state, it, kind).toSet() }.distinct().singleOrNull()
     ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
         for (key in keys) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetGraphRules(key, kind, chosen - key)))

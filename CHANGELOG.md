@@ -12,7 +12,7 @@ Newest first within each section.
 
 User, `docs/general/directed graph.md` § *Definition* (which replaces `DAG.md`).
 - **A sub-list is on every branch from its node P**, where it stood under the fewest tasks that held it: the example's E goes from 0.2 to 0.5.
-- **"Never in the categories", "Never in this category"** (anti-category, anti-sub) on every element, and on a sub-list the nodes it is on
+- **"Never above or below"** (the anti-category and anti-sub lists) on every element, and on a sub-list the nodes it is on
   every branch from and what may not stand in between (forbidden mid-nodes). An edit against one of the first two is refused.
 - **Of two graphs with as many nodes and the same priorities**, the one of the lowest levels.
 - **Not yet**: elements that allow other descendants than those they must have, characteristics in place of elements, a sub-list with several
