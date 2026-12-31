@@ -1,3 +1,25 @@
+Those constraints and optimization goals are the default ones.
+Any change of those set of rules and goals from real life contexts must naturally be included in what the two schedulers are able to solve efficiently.
+
+# Constraints
+- "sleep" from 22:50 to 06:50, nowhere else. Other options allow customizing it easily depending on life constraints or other contexts.
+- "sleep" → "relaxing without screen" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals.
+- "sleep" → no "task"
+- "eye-strain" ↔ "high eye-strain" or "light eye-strain"
+- "eye rest and moving" → no "eye-strain"
+- "high eye-strain" → no "light eye-strain"
+- When a device of the account has the screen on → "screen on" (but can be edited later by the user)
+- When a computer of the account has the screen on → "computer"
+- When a phone of the account has the screen on → "phone" (can be useful information on the calendar)
+- User action on a device of the account → "high eye-strain" (but a mode rule wins over it)
+- **Modes on by default:**
+  - Mode "high eye-strain when screen on" → "high eye-strain" or no "screen on"
+- **Modes off by default:** Some combination of modes are impossible.
+  - Mode "reading a book" → "high eye-strain"
+  - Mode "light eye-strain when screen on" → "light eye-strain" or no "screen on"
+  - Mode "light eye-strain" → "light eye-strain"
+  - mode "inactivity" → no "task"
+
 # optimization goals
 All those optimization goals are using the minimum window discrepancy criterion.
 - **Eye breaks:** Those optimization goals have absolute priority over the next ones.
@@ -19,26 +41,6 @@ All those optimization goals are using the minimum window discrepancy criterion.
   $$
 - B with presence ratio target evolution $p_b = |\cos(t^2)|$
 ...
-
-# Constraints
-
-- "sleep" from 22:50 to 06:50, nowhere else. Other options allow customizing it easily depending on life constraints or other contexts.
-- "sleep" → "relaxing without screen" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals.
-- "sleep" → no "task"
-- "eye-strain" ↔ "high eye-strain" or "light eye-strain"
-- "eye rest and moving" → no "eye-strain"
-- "high eye-strain" → no "light eye-strain"
-- When a device of the account has the screen on → "screen on" (but can be edited later by the user)
-- When a computer of the account has the screen on → "computer"
-- When a phone of the account has the screen on → "phone" (can be useful information on the calendar)
-- User action on a device of the account → "high eye-strain" (but a mode rule wins over it)
-- **Modes on by default:**
-  - Mode "high eye-strain when screen on" → "high eye-strain" or no "screen on"
-- **Modes off by default:** Some combination of modes are impossible.
-  - Mode "reading a book" → "high eye-strain"
-  - Mode "light eye-strain when screen on" → "light eye-strain" or no "screen on"
-  - Mode "light eye-strain" → "light eye-strain"
-  - mode "inactivity" → no "task"
 
 # Default constraints on a task T
 - T → no "relaxing without screen"

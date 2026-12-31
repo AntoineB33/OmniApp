@@ -5,11 +5,12 @@ Any interval of elements on the calendar is an element, so it shows in a window 
 If the user adds A [0, 10], it is a user edit the generated script can't remove. A [0, 10] is outlined in blue.
 If the user wants to remove B at [20, 70], under the hood it actually doesn't remove B but places a period x outlined in blue with "x -> no B". The generated script can't remove x [20, 70].
 If the user unpins a block outlined in blue, it is not outlined in blue anymore and the generated script can remove it.
-If the user wants to drag A from [0, 10] with the mouse, then each new position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new position. The real business logic can be different to be more optimized, but the result must be equivalent.
 
 When a user edits an interval of an element, it becomes outlined in blue.
 
 # Drag in the calendar
+If the user wants to drag an interval of elements, at each now position of the mouse is placed a period that forbids this element where it was before the drag and it now isn't, and everywhere else the held block has been it is simply removing the element except if the same element is supposed to be there independently of the drag.
+
 When the user wants to move an element interval bound, the user can drag the element interval bound. If the user wants to move the whole element interval, they can left-click the block and drag it while keeping the mouse click pressed. But if there is an ambiguity on what to resize or move, a pop-up window P opens showing the list of intervals of elements and bounds of intervals of elements. The drag is not cancelled, as it is done with the default option checked in P.
 The search configuration of P enables the display mode “user drag on calendar option”, so each row has a checkbox and an arrow. The arrow shows a pop-up window to specify things even more (e.g. if moving an interval of element, only move a part of it; enable or not sticking to other bounds nearby when dragging etc…).
 There can be several kinds of editing in P: drag the top, drag the bottom, drag the right, drag the left, drag the block. If there are several kinds, the user expands the row of the right group and checks the right ones.
