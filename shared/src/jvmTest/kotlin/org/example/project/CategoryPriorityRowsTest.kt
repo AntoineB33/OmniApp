@@ -18,7 +18,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.ui.CategoryPriorityRows
 
-/** `docs/general/DAG.md`: "Relative priority" of a task no cell gives time, typed before it has its categories. */
+/** `docs/general/directed graph.md`: "Relative priority" of a task no cell gives time, typed before it has its categories. */
 class CategoryPriorityRowsTest {
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
     @Test

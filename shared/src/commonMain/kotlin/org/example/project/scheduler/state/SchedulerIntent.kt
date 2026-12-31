@@ -195,7 +195,7 @@ sealed interface SchedulerIntent {
         val value: Double,
     ) : SchedulerIntent
 
-    /** `docs/general/DAG.md`: the priority of [taskId] relative to [relativeTo], a task it is under by its categories ([SetRelativePriority]), stated no more. */
+    /** `docs/general/directed graph.md`: the priority of [taskId] relative to [relativeTo], a task it is under by its categories ([SetRelativePriority]), stated no more. */
     data class ClearCategoryPriority(val taskId: TaskId, val relativeTo: TaskId) : SchedulerIntent
 
     /**
@@ -975,7 +975,7 @@ sealed interface SchedulerIntent {
     /** User 2026-12-16: [elements] (keys) drawn in [mode] in every list ([org.example.project.scheduler.domain.ElementDisplayModes]). */
     data class SetDisplayModes(val elements: List<String>, val mode: org.example.project.scheduler.domain.DisplayMode?) : SchedulerIntent
 
-    /** `docs/general/DAG.md`: the categories of [element] are exactly [keys], any elements ([org.example.project.scheduler.domain.ElementCategories]). */
+    /** `docs/general/directed graph.md`: the categories of [element] are exactly [keys], any elements ([org.example.project.scheduler.domain.ElementCategories]). */
     data class SetElementCategories(val element: String, val keys: List<String>) : SchedulerIntent
 
     /** `docs/general/window_row.md` § *Elements*: the elements that have [category] as a direct category are exactly [keys] ([org.example.project.scheduler.domain.ElementCategories.membersOf]). */
@@ -987,11 +987,17 @@ sealed interface SchedulerIntent {
     /** § *Elements* too: a new timer, in the "associations" list of each of [elements]. */
     data class AddTimerTo(val elements: List<String>) : SchedulerIntent
 
-    /** `docs/general/DAG.md`: *"The user can also launch a new calculation round"* of the minimum-node DAG ([org.example.project.scheduler.domain.TaskDag.oneMoreRound]). */
+    /** `docs/general/directed graph.md`: *"The user can also launch a new calculation round"* of the minimum-node DAG ([org.example.project.scheduler.domain.TaskDag.oneMoreRound]). */
     data object AnotherDagRound : SchedulerIntent
 
-    /** `docs/general/DAG.md`: the category sub-list [anchors] are in (a new one, in none) is [members]; refused where one is in another. */
+    /** `docs/general/directed graph.md`: the category sub-list [anchors] are in (a new one, in none) is [members]; refused where one is in another. */
     data class SetCategorySubList(val anchors: List<String>, val members: List<String>) : SchedulerIntent
+
+    /** `docs/general/directed graph.md`: the list [kind] of [element] (of a sub-list, by its id) is exactly [others] ([org.example.project.scheduler.domain.GraphRules]). */
+    data class SetGraphRules(val element: String, val kind: org.example.project.scheduler.domain.GraphRule.Kind, val others: List<String>) : SchedulerIntent
+
+    /** `docs/general/directed graph.md`: the sub-list [list] is associated to exactly [nodes] ([org.example.project.scheduler.domain.ElementCategories.associatedTo]). */
+    data class SetSubListNodes(val list: String, val nodes: List<String>) : SchedulerIntent
 
     /** `docs/general/window_row.md` § *Elements*: the "associations" list of [element] is exactly [keys], any elements ([org.example.project.scheduler.domain.Associations.withList]). */
     data class SetAssociated(val element: String, val keys: List<String>) : SchedulerIntent

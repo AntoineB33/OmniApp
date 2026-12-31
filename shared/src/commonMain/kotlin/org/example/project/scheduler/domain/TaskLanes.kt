@@ -5,16 +5,16 @@ import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.WellKnownIds
 import org.example.project.scheduler.state.SchedulerState
 
-/** `docs/general/DAG.md`: the priority of [task] relative to [relativeTo], a task it is under by its categories. Synced, one row per pair. */
+/** `docs/general/directed graph.md`: the priority of [task] relative to [relativeTo], a task it is under by its categories. Synced, one row per pair. */
 data class CategoryPriority(val task: TaskId, val relativeTo: TaskId, val share: Double) {
     val id: String get() = task.value + ">" + relativeTo.value
 }
 
 /**
- * **The tasks that are on the line at the same time** (`docs/general/DAG.md`): what the categories and the category sub-lists of an
+ * **The tasks that are on the line at the same time** (`docs/general/directed graph.md`): what the categories and the category sub-lists of an
  * account's tasks say of its plan. Null ([of]) for an account whose tasks have neither: its plan is one task after another.
  *
- * What follows from them alone, with `docs/general/DAG.md` read per sub-list:
+ * What follows from them alone, with `docs/general/directed graph.md` read per sub-list:
  * - the tasks of one sub-list keep each other out, and share their parent's time among themselves ([priorityByCategories],
  *   [sameGroup]);
  * - children in no sub-list share it among themselves too, and may be there together (user 2026-12-28: *"they can overlap"*):
@@ -131,6 +131,9 @@ object TaskLanes {
     /** The tasks and what they are under, by the tree and by the categories. */
     internal class Under(private val state: SchedulerState) {
         val group: Map<TaskId, String> = state.categorySubLists.mapNotNull { m -> taskOf(m.element)?.let { it to m.list } }.toMap()
+
+        /** What the lists of the graph refuse ([GraphRules]). */
+        val rules = GraphRules.OfTasks(state.graphRules)
 
         /** The tasks each is under in the tree: not the root of all trees for one that holds none of its time (created as no one's child). */
         val inTree = HashMap<TaskId, LinkedHashSet<TaskId>>()
@@ -292,7 +295,7 @@ object TaskLanes {
     private var under: UnderMemo? = null
 
     private fun readOf(state: SchedulerState): List<Any> =
-        listOf(state.tasks, state.lists, state.cells, state.elementCategories, state.categorySubLists, state.categoryPriorities)
+        listOf(state.tasks, state.lists, state.cells, state.elementCategories, state.categorySubLists, state.categoryPriorities, state.graphRules)
 
     private fun same(a: List<Any>, b: List<Any>): Boolean = a.indices.all { a[it] === b[it] }
 
@@ -354,7 +357,7 @@ object TaskLanes {
     }
 
     /**
-     * `docs/general/DAG.md`: the priority of [task] relative to [to] as things stand: *"the multiplication of the priorities of all the
+     * `docs/general/directed graph.md`: the priority of [task] relative to [to] as things stand: *"the multiplication of the priorities of all the
      * descendants of A up to T, relative to the direct ascendant. If there are several paths, it is summed"*. So of a task that is
      * under [to] and elsewhere too, the part it has under [to]. [priorities]: [SchedulerDomain.absoluteTaskPriorities].
      */

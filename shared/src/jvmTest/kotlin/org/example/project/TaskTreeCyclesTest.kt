@@ -135,7 +135,7 @@ class TaskTreeCyclesTest {
         val day = SchedulerDomain.fillSchedule(s, T0, TimeZone.UTC, horizonMillis = T0 + 86_400_000L)
         val held = day.filter { it.taskId in listOf(pie, banana) }.groupBy { it.taskId }.mapValues { (_, on) -> on.sumOf { it.endEpochMillis - it.startEpochMillis }.toDouble() }
         assertEquals(0.5, held.getValue(pie) / held.values.sum(), 0.1)
-        // `docs/general/DAG.md`: relative to an ascendant, over the paths down from it.
+        // `docs/general/directed graph.md`: relative to an ascendant, over the paths down from it.
         assertEquals(0.5, RelativePriorityDomain.relativePriority(s, apple, main(s)), 1e-9)
         assertEquals(1.0, RelativePriorityDomain.relativePriority(s, pie, apple), 1e-9)
         assertEquals(0.0, RelativePriorityDomain.relativePriority(s, apple, pie), 1e-9)

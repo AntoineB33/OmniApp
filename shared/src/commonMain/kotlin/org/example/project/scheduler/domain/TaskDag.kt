@@ -6,14 +6,16 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.state.planQ
 
 /**
- * **The minimum-node DAG of the tasks** (`docs/general/DAG.md`, user 2026-12-29): where each group of tasks stands under a parent
- * that has several. *"An element in a category sub-list appears with all the other elements of this set as siblings, and only
- * them"*: so of the groups of a parent one stands right under it, and each other under tasks of those already there, its HOSTS.
+ * **The minimum-node DAG of the tasks** (`docs/general/directed graph.md`, user 2026-12-29): where each group of tasks stands under a parent
+ * that has several. *"A "sub-list" associated to nodes P means that any branch from a node P has at one point this exact sub-list,
+ * with no other elements in the sub-list"* (`docs/general/directed graph.md`, 2026-12-31): so of the groups of a parent one stands right
+ * under it, and each other sub-list under EVERY end of what is already there, its HOSTS. The tasks of no sub-list are asked on no
+ * branch: under the fewest hosts that hold them. None stands where a list of the graph refuses it ([GraphRules]).
  *
  * - **"Possible with relative priority"**: the hosts hold the pinned priorities of the group and of what is under it, and leave
  *   something to its unpinned tasks. A task of several categories has them all above it.
  * - **The fewest nodes first**, a node being a row of the tree wholly expanded; **then the highest priorities**, the lowest of
- *   them first; then the first by id, so that the same account has the same DAG on every device and an edit elsewhere moves nothing.
+ *   them first; **then the lowest levels**; then the first by id, so that the same account has the same DAG on every device and an edit elsewhere moves nothing.
  * - **"To keep a lightweight app, it doesn't need to completely reach those optimization goals"**: a number of steps is counted,
  *   not timed ([CategoryDag.workFor]). Past it the best found
  *   is kept; [exhausted] says so, and [ROUND] is how the user asks for one more round.
@@ -95,12 +97,12 @@ object TaskDag {
         return Placement(hosts, exhausted)
     }
 
-    private class Found(val hosts: Map<Group, List<TaskId>>, val apart: Int, val rows: Int, val priorities: List<Double>) {
+    private class Found(val hosts: Map<Group, List<TaskId>>, val apart: Int, val rows: Int, val priorities: List<Double>, val levels: Long) {
         fun betterThan(other: Found): Boolean {
             if (apart != other.apart) return apart < other.apart
             if (rows != other.rows) return rows < other.rows
             for ((a, b) in priorities.zip(other.priorities)) if (kotlin.math.abs(a - b) > EPS) return a > b
-            return false
+            return levels < other.levels
         }
     }
 
@@ -126,13 +128,14 @@ object TaskDag {
             steps += below.size
             val priority = prioritiesOf(hosts)
             if (placed.size == groups.size) {
-                val found = Found(hosts, met.count { !meets(it, hosts, priority) }, rows, below.filter { it != parent }.map(priority).sorted())
+                val found = Found(hosts, met.count { !meets(it, hosts, priority) }, rows, below.filter { it != parent }.map(priority).sorted(), levelsOf(hosts))
                 if (best?.let(found::betterThan) != false) best = found
                 return
             }
             val times = HashMap<TaskId, Int>()
-            val free = leaves(placed, hosts, times).filter { priority(it) > EPS }
-            for (group in groups) if (group !in placed) for (under in hostsFor(group, free, times, priority)) {
+            val all = leaves(placed, hosts, times)
+            val free = all.filter { priority(it) > EPS }
+            for (group in groups) if (group !in placed) for (under in hostsFor(group, all, free, times, hosts, priority)) {
                 next(placed + group, hosts + (group to under), rows + (under.sumOf(times::getValue) - 1) * sizeOf(group))
             }
         }
@@ -144,8 +147,8 @@ object TaskDag {
             fun down(t: TaskId, rows: Int) {
                 if (t in times) return
                 times[t] = rows
-                // (one with several groups is laid after: what those are given is not known yet)
-                if (t in several) return
+                // (one with several groups is laid after: it is an end itself, and what stands under it is beside those)
+                if (t in several) { if (t !in taken) out += t; return }
                 val kids = under.directOf(t)
                 if (kids.isEmpty()) { if (t !in taken) out += t } else kids.sortedBy { it.value }.forEach { down(it, rows) }
             }
@@ -160,10 +163,50 @@ object TaskDag {
 
         private fun sizeOf(g: Group): Int = members(g).flatMapTo(HashSet()) { under.subtree(it) }.size
 
-        private fun hostsFor(g: Group, free: List<TaskId>, times: Map<TaskId, Int>, priority: (TaskId) -> Double): List<List<TaskId>> {
+        /** The sum of the levels of the rows under [parent], one for each place a task stands in. */
+        private fun levelsOf(hosts: Map<Group, List<TaskId>>): Long {
+            val on = HashMap<TaskId, ArrayList<TaskId>>()
+            for ((g, of) in hosts) members(g).let { m -> of.forEach { on.getOrPut(it, ::ArrayList) += m } }
+            val known = HashMap<TaskId, LongArray>()
+            // (how many rows it makes, and the sum of their levels under it)
+            fun of(t: TaskId, below: Set<TaskId>): LongArray = known[t] ?: LongArray(2).also { out ->
+                out[0] = 1
+                val kids = under.directOf(t).filter { Group(t, under.group[it]) !in hosts } + on[t].orEmpty()
+                for (k in kids) if (k !in below) of(k, below + k).let { out[0] += it[0]; out[1] += it[0] + it[1] }
+                known[t] = out
+            }
+            return of(parent, setOf(parent))[1]
+        }
+
+        /** What is between [parent] and what would stand under [host], [host] included, on any branch. */
+        private fun between(host: TaskId, hosts: Map<Group, List<TaskId>>): Set<TaskId> {
+            val out = LinkedHashSet<TaskId>()
+            fun up(t: TaskId) {
+                if (t == parent || t !in below || !out.add(t)) return
+                for (home in under.homesOf(t)) hosts[Group(home, under.group[t])]?.forEach(::up) ?: up(home)
+            }
+            up(host)
+            return out
+        }
+
+        /** Whether [g] may stand under [host], by the lists of the graph. */
+        private fun mayStand(g: Group, host: TaskId, hosts: Map<Group, List<TaskId>>): Boolean {
+            if (under.rules.isEmpty) return true
+            val path = between(host, hosts)
+            if (under.rules.notBetween[g.list]?.any { it in path } == true) return false
+            return members(g).flatMapTo(HashSet()) { under.subtree(it) }.none { t -> under.rules.notAbove[t]?.any { it in path } == true }
+        }
+
+        private fun hostsFor(g: Group, all: List<TaskId>, usable: List<TaskId>, times: Map<TaskId, Int>, hosts: Map<Group, List<TaskId>>, priority: (TaskId) -> Double): List<List<TaskId>> {
             val members = members(g)
             val need = under.neededBy(members, parent, priority)
             val some = members.any { under.pinOf(it) == null }
+            if (g.list != null) {
+                val held = all.sumOf(priority)
+                val holds = if (some) held > need + EPS else held >= need - EPS
+                return if (all.isNotEmpty() && holds && all.all { mayStand(g, it, hosts) }) listOf(all.sortedBy { it.value }) else emptyList()
+            }
+            val free = usable.filter { mayStand(g, it, hosts) }
             fun filled(start: List<TaskId>, order: List<TaskId>): List<TaskId>? {
                 val out = start.toMutableList()
                 var held = out.sumOf(priority)

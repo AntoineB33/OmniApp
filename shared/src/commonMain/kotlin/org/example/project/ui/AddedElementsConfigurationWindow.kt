@@ -1904,6 +1904,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.ElementTitledLists -> ElementListsEditor(state, added, run, rowId)
         SearchDomain.AddedAction.ElementAllCategories -> CategoriesField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementSubList -> SubListField(state, added, run, rowId)
+        SearchDomain.AddedAction.ElementAntiCategories -> GraphRulesField(state, added, org.example.project.scheduler.domain.GraphRule.Kind.AntiCategory, run, rowId)
+        SearchDomain.AddedAction.ElementAntiSub -> GraphRulesField(state, added, org.example.project.scheduler.domain.GraphRule.Kind.AntiSub, run, rowId)
         SearchDomain.AddedAction.ElementInCategory -> CategoryMembersField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementPriority -> ElementPriorityEditor(state, added, run)
         SearchDomain.AddedAction.ElementTimers -> ElementTimersEditor(state, added, handlers, run, rowId)

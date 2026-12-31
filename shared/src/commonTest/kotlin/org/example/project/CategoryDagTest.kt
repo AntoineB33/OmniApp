@@ -61,7 +61,7 @@ class CategoryDagTest {
     }
 
     /**
-     * `docs/general/DAG.md`: *"Every element in the DAG must have all the elements in its "category" list to be in its ascendants"*: the
+     * `docs/general/directed graph.md`: *"Every element in the DAG must have all the elements in its "category" list to be in its ascendants"*: the
      * categories too, in each place they have. Against every such DAG over four categories.
      */
     @Test

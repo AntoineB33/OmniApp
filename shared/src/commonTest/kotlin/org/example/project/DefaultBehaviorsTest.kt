@@ -17,7 +17,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerSelection
 import org.example.project.scheduler.state.SchedulerState
 
-/** docs/general/DAG.md (user 2026-12-20), read on a new account. */
+/** docs/general/directed graph.md (user 2026-12-20), read on a new account. */
 class DefaultBehaviorsTest {
     private fun r(state: SchedulerState, intent: SchedulerIntent) = SchedulerReducer.reduce(state, intent)
 

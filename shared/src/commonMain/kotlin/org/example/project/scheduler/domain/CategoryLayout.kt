@@ -1,7 +1,7 @@
 package org.example.project.scheduler.domain
 
 /**
- * **The category tree** (`docs/general/DAG.md`): [CategoryDag], with the category sub-lists the user made.
+ * **The category tree** (`docs/general/directed graph.md`): [CategoryDag], with the category sub-lists the user made.
  *
  * With no sub-list it is that DAG, node for node. An element of a sub-list stands with the others of it and nothing else:
  *

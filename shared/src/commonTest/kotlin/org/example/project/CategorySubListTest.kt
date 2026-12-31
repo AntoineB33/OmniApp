@@ -19,7 +19,7 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.ui.shownRowOrder
 
-/** `docs/general/DAG.md`: tasks as categories, and the category sub-lists. */
+/** `docs/general/directed graph.md`: tasks as categories, and the category sub-lists. */
 class CategorySubListTest {
     private val names = listOf("main tree", "A", "B", "C", "D", "E", "F")
     private fun task(name: String) = "Task/$name"
@@ -122,7 +122,8 @@ class CategorySubListTest {
         val there = base.then(SchedulerIntent.SetElementCategories(task("E"), emptyList()), SchedulerIntent.SetCategorySubList(listOf(task("D")), listOf("E", "D", "F").map(::task)))
         val (b, l, r) = listOf(base, here, there).map(SchedulerStateCodec::encodeSnapshot)
         val merged = SchedulerStateCodec.decodeSnapshot(org.example.project.scheduler.sync.SnapshotMerge.merge(b, l, r)!!)!!
-        assertEquals(setOf("A", "D", "E").map(::task).toSet(), ElementCategories.of(merged, task("F")).toSet())
+        // (and the node of the sub-list it joined)
+        assertEquals(setOf("A", "D", "E", "main tree").map(::task).toSet(), ElementCategories.of(merged, task("F")).toSet())
         assertEquals(emptyList(), ElementCategories.of(merged, task("E")))
         assertEquals(1, merged.categorySubLists.count { it.element == task("F") })
     }

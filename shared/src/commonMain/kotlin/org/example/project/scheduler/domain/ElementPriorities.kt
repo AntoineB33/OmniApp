@@ -9,7 +9,7 @@ data class ElementPriority(val element: String, val share: Double)
 /**
  * **Any element's priority** (`docs/general/window_row.md` § *Elements*: *"any element can get a priority value"*). A task's is the
  * scheduler's own ([SchedulerDomain.absoluteTaskPriorities]), stated where a task's always was. Any other element's is what the user
- * stated ([SchedulerState.elementPriorities]), else `docs/general/DAG.md`'s default: 0 under no category, else what each of its
+ * stated ([SchedulerState.elementPriorities]), else `docs/general/directed graph.md`'s default: 0 under no category, else what each of its
  * categories leaves to its children, once the stated ones are taken off, shared equally. The scheduler reads none of these.
  */
 object ElementPriorities {
@@ -43,7 +43,7 @@ object ElementPriorities {
     private fun tableOf(state: SchedulerState): (String) -> Double {
         val read = listOf(
             state.tasks, state.lists, state.cells, state.panels, state.categories, state.elementLinks, state.elementCategories,
-            state.categorySubLists, state.categoryPriorities, state.elementPriorities, state.relativePriorityPins, MdDomain.parentIndex(state.mdElements),
+            state.categorySubLists, state.graphRules, state.categoryPriorities, state.elementPriorities, state.relativePriorityPins, MdDomain.parentIndex(state.mdElements),
         )
         memo?.let { (of, table) -> if (of.indices.all { of[it] === read[it] }) return table }
         val tasks = SchedulerDomain.absoluteTaskPriorities(state)

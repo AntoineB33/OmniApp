@@ -419,7 +419,7 @@ object MdDomain {
 
     /**
      * **What each md element's file lists** ([Related]). Its **siblings, children and parents** are the md elements beside it, right
-     * under it and right above it in the minimum-node category DAG, the one tree `docs/general/DAG.md` has: the rows of
+     * under it and right above it in the minimum-node category DAG, the one tree `docs/general/directed graph.md` has: the rows of
      * [SearchDomain.categoryTreeOf], so a file says what the Life context window shows. A sub-list's members are each other's
      * siblings, wherever they stand; any other elements at the root have no parent, so no sibling. An element that is no md
      * element (a category "Sport") is a parent all the same, which no file can name. Derived, never stored.

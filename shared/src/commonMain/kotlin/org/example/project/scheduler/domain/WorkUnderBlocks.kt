@@ -78,7 +78,7 @@ object WorkUnderBlocks {
      * dragged over recorded work hides what it refuses ([SchedulerDomain.breakRefusedRanges]), and dragged away again
      * gives it back. Until then that work was deleted, and the place a break left was filled from its edges.
      *
-     * So does a task's block the user placed (2026-12-23, `docs/general/DAG.md`: *"a sibling of T that is not a
+     * So does a task's block the user placed (2026-12-23, `docs/general/directed graph.md`: *"a sibling of T that is not a
      * descendant or an ascendant of T can't overlap with T"*; `docs/scheduler/scheduler requirements.md`: *"Edits from the user
      * … win over what is on the line"*), over the work of a task that cannot be there with it and over its own, which it says
      * already; one that shares the width leaves it. And so do the user's rules: [refused], what they keep of each task's work

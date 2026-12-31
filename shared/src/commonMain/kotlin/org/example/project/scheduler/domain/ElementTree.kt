@@ -340,7 +340,7 @@ object ElementTree {
      * those the user put these under. One the account no longer holds is none. What a [CategoryDag] is made of.
      */
     fun categoriesAbove(state: SchedulerState): (String) -> Set<String> {
-        // An element that is a category of another is one too, while the account holds it (`docs/general/DAG.md`).
+        // An element that is a category of another is one too, while the account holds it (`docs/general/directed graph.md`).
         val held = state.categories.mapTo(HashSet()) { categoryKey(it.id) }
         val inTree = ElementCategories.allTreeCategories(state)
         held += SearchDomain.resolve(state, (state.elementCategories.map { it.parent } + inTree.values.flatten()).distinct(), { emptyMap() }).map(SearchDomain::keyOf)

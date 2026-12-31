@@ -363,7 +363,7 @@ class ActionContextsTest {
         val window = SearchDomain.Config(kinds = setOf(Kind.Chrono), added = listOf(key("a")), actionsExpanded = true)
         val asked = setOf(
             AddedAction.ElementCallers, AddedAction.ElementInCategory, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn,
-            AddedAction.ElementTitledLists, AddedAction.ElementPriority, AddedAction.ElementTimers,
+            AddedAction.ElementTitledLists, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementAntiCategories, AddedAction.ElementAntiSub,
         )
         val all = actionRows(rows("a"), window)
         val found = all.filter { it.action in asked }

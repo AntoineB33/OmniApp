@@ -7,7 +7,7 @@ import org.example.project.scheduler.model.WellKnownIds
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **What is under what has no loop** (`docs/general/DAG.md`: a DAG). The app lets a task be put under its own descendant, or have as
+ * **What is under what has no loop** (`docs/general/directed graph.md`: a DAG). The app lets a task be put under its own descendant, or have as
  * a category a task that has it as one: the place that CLOSES the loop is kept and drawn, and counts for nothing. It takes no
  * part of its list's time, gives its task none, and does not make its parent a task that has sub-tasks (user 2026-12-30: the priority of
  * such a task was 0).

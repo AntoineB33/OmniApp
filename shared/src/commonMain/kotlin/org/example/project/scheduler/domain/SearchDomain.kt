@@ -7858,8 +7858,12 @@ object SearchDomain {
         ElementTimers(null, "Timers"),
         /** `docs/general/window_row.md` § *Caller*: **the pop-up windows the element's row opens**, each one's search configuration and parts ([CallerWindows]). */
         ElementCallers(null, "Windows its row opens"),
-        /** `docs/general/DAG.md`: **the category sub-list the element is in**: the others it stands with in the category tree, and only them. */
+        /** `docs/general/directed graph.md`: **the category sub-list the element is in**: the others it stands with in the category tree, and only them. */
         ElementSubList(null, "Category sub-list"),
+        /** `docs/general/directed graph.md`: **the elements that must not be above the element** ([GraphRules]). */
+        ElementAntiCategories(null, "Never in the categories"),
+        /** `docs/general/directed graph.md`: **the elements that must not be below the element** ([GraphRules]). */
+        ElementAntiSub(null, "Never in this category"),
         /**
          * User rule 2026-11-26 (*"each element has in the action section the behavior of when [it] is clicked, when it is
          * double-clicked etc…"*): **what each press does on a row of the added elements' kinds, in each context**
@@ -8399,6 +8403,8 @@ object SearchDomain {
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row))
             AddedAction.ElementAllCategories -> ElementCategories.of(state, keyOf(row)).toSet()
             AddedAction.ElementSubList -> ElementCategories.besides(state, keyOf(row)).toSet()
+            AddedAction.ElementAntiCategories -> GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory).toSet()
+            AddedAction.ElementAntiSub -> GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub).toSet()
             AddedAction.ElementInCategory -> ElementCategories.membersOf(state, keyOf(row)).toSet()
             AddedAction.ElementPriority -> ElementPriorities.of(state, keyOf(row))
             AddedAction.ElementTimers -> timersOf(state, keyOf(row)).toSet()
@@ -8524,7 +8530,7 @@ object SearchDomain {
      * notes. Their pairs gather every element of the account ([CONTEXT_KINDS]), never a kind's, and have no "no state" pair:
      * every element holds one.
      */
-    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers) }
+    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementAntiCategories, AddedAction.ElementAntiSub, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers) }
 
     /** The timers associated with the element [key], by key: what its "Timers" row holds ([AddedAction.ElementTimers]). */
     fun timersOf(state: SchedulerState, key: String): List<String> = Associations.either(state, key).filter { it.startsWith(Kind.Timer.name + "/") }
@@ -8563,6 +8569,8 @@ object SearchDomain {
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row)).label
             AddedAction.ElementAllCategories -> names(ElementCategories.of(state, keyOf(row)))
             AddedAction.ElementSubList -> names(ElementCategories.besides(state, keyOf(row)))
+            AddedAction.ElementAntiCategories -> names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory))
+            AddedAction.ElementAntiSub -> names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub))
             AddedAction.ElementInCategory -> names(ElementCategories.membersOf(state, keyOf(row)))
             AddedAction.ElementPriority -> formatNumber(ElementPriorities.of(state, keyOf(row)) * 100.0) + " %"
             AddedAction.ElementTimers -> names(timersOf(state, keyOf(row)))
@@ -8917,6 +8925,11 @@ object SearchDomain {
             }
             AddedAction.ElementSubList ->
                 one(AddedCommand.Raw(SchedulerIntent.SetCategorySubList(listOf(keyOf(from)), ElementCategories.besides(state, keyOf(from)) + keyOf(from) + to.map(::keyOf))))
+            AddedAction.ElementAntiCategories, AddedAction.ElementAntiSub -> {
+                val rules = if (action == AddedAction.ElementAntiSub) GraphRule.Kind.AntiSub else GraphRule.Kind.AntiCategory
+                val of = GraphRules.of(state, keyOf(from), rules)
+                to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetGraphRules(keyOf(t), rules, of - keyOf(t)))) }
+            }
             // What is in it, put in each target; its priority; its timers, each target's other associations kept.
             AddedAction.ElementInCategory -> {
                 val members = ElementCategories.membersOf(state, keyOf(from))
@@ -9211,7 +9224,7 @@ object SearchDomain {
 
     /** The added elements' parents and categories: nothing a list without an element offers ([actionsFor]). */
     val ELEMENT_CATEGORY_ACTIONS: Set<AddedAction> = setOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory)
-    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementCallers)
+    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementAntiCategories, AddedAction.ElementAntiSub, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementCallers)
 
     /**
      * User rule 2026-11-12: **the Search window "Add a parent" opens**, *"with the search configuration of only tasks"*: the
@@ -9944,7 +9957,7 @@ object SearchDomain {
             ),
             ActionCategory(
                 "filed", "Categories, parents & notes",
-                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementCallers, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementTimers, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.ElementPriority),
+                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementCallers, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementTimers, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementAntiCategories, AddedAction.ElementAntiSub, AddedAction.ElementInCategory, AddedAction.ElementPriority),
             ),
         )
     }
@@ -9982,7 +9995,7 @@ object SearchDomain {
         ActionCategory(
             "task-tree", "Sub-tasks & place in the tree",
             listOf(
-                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory, AddedAction.TaskAddUnder,
+                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementAntiCategories, AddedAction.ElementAntiSub, AddedAction.ElementInCategory, AddedAction.TaskAddUnder,
                 AddedAction.TaskTreeName, AddedAction.TaskCollapseSubtrees, AddedAction.TaskAddDefaultSubtree,
                 AddedAction.TaskDefaultSubtree,
             ),
@@ -10358,7 +10371,9 @@ object SearchDomain {
             AddedAction.ElementAssociatedIn -> "associated with elements that have this one associations list link linked related reverse"
             AddedAction.ElementTitledLists -> "list lists of elements title titled own named collection group add new"
             AddedAction.ElementAllCategories -> "categories category add remove task element dag tree"
-            AddedAction.ElementSubList -> "category sub-list siblings group dag tree"
+            AddedAction.ElementSubList -> "category sub-list siblings group dag tree associated node forbidden mid-node between"
+            AddedAction.ElementAntiCategories -> "anti-category anti category categories forbidden not above ascendants graph tree"
+            AddedAction.ElementAntiSub -> "anti-sub anti sub forbidden not below descendants graph tree"
             AddedAction.ElementInCategory -> "members elements in category contains holds list add remove dag tree"
             AddedAction.ElementPriority -> "priority value percentage share importance"
             AddedAction.ElementTimers -> "timers timer countdown add new run start"

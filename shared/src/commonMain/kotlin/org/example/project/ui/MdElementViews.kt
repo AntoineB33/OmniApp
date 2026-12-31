@@ -603,7 +603,7 @@ internal fun CategoriesField(state: SchedulerState, added: List<SearchDomain.Res
     }, "$rowId/categories")
 }
 
-/** `docs/general/DAG.md`: the priority of each added task relative to the tasks it is under by its categories, and to the trees' roots. */
+/** `docs/general/directed graph.md`: the priority of each added task relative to the tasks it is under by its categories, and to the trees' roots. */
 @androidx.compose.runtime.Composable
 internal fun CategoryPriorityRows(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit) {
     val lanes = org.example.project.scheduler.domain.TaskLanes
@@ -633,7 +633,7 @@ internal fun CategoryPriorityRows(state: SchedulerState, added: List<SearchDomai
 }
 
 /**
- * `docs/general/DAG.md`: the category sub-list of the added elements: the elements selector holds all of it, the added ones
+ * `docs/general/directed graph.md`: the category sub-list of the added elements: the elements selector holds all of it, the added ones
  * included, so taking one out of it is taking its chip out. One already in another sub-list is refused, and named.
  */
 @androidx.compose.runtime.Composable
@@ -657,7 +657,29 @@ internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result
             val names = SearchDomain.resolve(state, refused, { emptyMap() }).joinToString(", ") { it.name }
             androidx.compose.material3.Text("Already in another category sub-list: " + names, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
         }
+        // (the one the siblings of the task tree make of themselves stands where the tree has it)
+        if (list != null && !list.startsWith(org.example.project.scheduler.domain.SiblingsAsSubLists.PREFIX)) {
+            val rules = org.example.project.scheduler.domain.GraphRule.Kind.MidNode
+            NoteText("On every branch from:")
+            ElementSelectorField(state, null, categories.associatedTo(state, list), { chosen ->
+                run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetSubListNodes(list, chosen)))
+            }, "$rowId/sub-list-nodes")
+            NoteText("With none of these in between:")
+            ElementSelectorField(state, null, org.example.project.scheduler.domain.GraphRules.of(state, list, rules), { chosen ->
+                run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetGraphRules(list, rules, chosen)))
+            }, "$rowId/sub-list-between")
+        }
     }
+}
+
+/** `docs/general/directed graph.md`: the "anti-category" or "anti-sub" list of the added elements ([org.example.project.scheduler.domain.GraphRules]). */
+@androidx.compose.runtime.Composable
+internal fun GraphRulesField(state: SchedulerState, added: List<SearchDomain.Result>, kind: org.example.project.scheduler.domain.GraphRule.Kind, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val keys = added.map(SearchDomain::keyOf)
+    val shared = keys.map { org.example.project.scheduler.domain.GraphRules.of(state, it, kind).toSet() }.distinct().singleOrNull()
+    ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
+        for (key in keys) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetGraphRules(key, kind, chosen - key)))
+    }, "$rowId/graph-" + kind.name)
 }
 
 /** `docs/general/window_row.md` § *Elements*: *"A list shows all the elements that have this element as a category."* — of any element, and edited there. */

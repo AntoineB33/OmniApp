@@ -14,7 +14,7 @@ which would leave it nowhere the tree reaches. So **every walk of the tree must 
 meets a cell or task it already holds. The drawing (`visibleRows`, `CellListSection`) draws a row met again on its own
 path and does not walk under it a second time; a deep copy copies a task met again without its children.
 
-**What is under what has no loop all the same** (`docs/general/DAG.md`; `TaskLoops`, 2026-12-30): the place that closes one is
+**What is under what has no loop all the same** (`docs/general/directed graph.md`; `TaskLoops`, 2026-12-30): the place that closes one is
 drawn and counts for nothing. It takes no part of its list's time and gives its task none, and what it is under is planned where
 nothing else is under that. It is the place that leads no further from the root than what it is under, so a task keeps the place it
 is highest at, whatever order the tree is read in. Until then such a task's priority was 0 unless pinned; the user took that sentence
@@ -169,7 +169,7 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   links written as file links, then the six lists of `docs/general/md files.md` between two `omniapp:lists` comments, an
   empty one left out (`MdDomain.withLists`, `relations`: derived, never stored nor synced); and a `CLAUDE.md` guide. **How that
   document is read** (2026-12-30, six lists for nine): the siblings, children and parents of a file are the md elements beside it, right
-  under it and right above it in the minimum-node category DAG, the only tree `docs/general/DAG.md` has. They are read off the rows
+  under it and right above it in the minimum-node category DAG, the only tree `docs/general/directed graph.md` has. They are read off the rows
   the Life context button shows (`SearchDomain.categoryTreeOf`), so a file never says another tree than the app. What is no md element (a
   category "Sport", a task) is a parent no file can name; two at the root are siblings where one sub-list holds them. The folder is
   written again whenever what its
@@ -2401,7 +2401,7 @@ suggestions before it was ever entered.
   Typed into, every row flat. It is a `NavigationTree` like "Tree to navigate", over which it wins, and is left out of the
   same lists. A category stands at several nodes, so a node's rows are found by `nodeKeyOf`, never by the row's key. On in
   the Life context button's window (every md element, `LIFE_CONTEXT`).
-- **CATEGORY SUB-LISTS SHAPE THAT TREE** (user 2026-12-28, `docs/general/DAG.md`; `CategoryLayout`, `ElementCategories`,
+- **CATEGORY SUB-LISTS SHAPE THAT TREE** (user 2026-12-28, `docs/general/directed graph.md`; `CategoryLayout`, `ElementCategories`,
   `CategorySubListTest`). `CategoryLayout` is the one layout; the notes' lists are read off the tree it makes
   (`MdDomain.relations`). With no sub-list it is `CategoryDag`'s, node for node. A sub-list is laid as one element, whose categories
   are those ALL its members have, in a node of its own: its category's row once more where something else is under it, a node

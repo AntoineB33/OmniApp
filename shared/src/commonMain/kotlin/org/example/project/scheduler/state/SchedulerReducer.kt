@@ -268,6 +268,9 @@ object SchedulerReducer {
 
     /** [reduceIntent] with what a reduction keeps true of the account ([reduce]). */
     private fun reduced(state: SchedulerState, intent: SchedulerIntent): SchedulerState =
+        org.example.project.scheduler.domain.GraphRules.settle(state, settled(state, intent))
+
+    private fun settled(state: SchedulerState, intent: SchedulerIntent): SchedulerState =
         SearchDomain.withLastTreePathsStamped(
             state,
             // User 2026-12-16: a new element given its kind's relations ([org.example.project.scheduler.domain.ElementDefaults.settleNew]).
@@ -1086,6 +1089,10 @@ object SchedulerReducer {
                 settingsUnit(state, "Category DAG calculation round") { org.example.project.scheduler.domain.TaskDag.oneMoreRound(it) }
             is SchedulerIntent.SetCategorySubList ->
                 settingsUnit(state, "Category sub-list") { org.example.project.scheduler.domain.ElementCategories.withSubList(it, intent.anchors, intent.members) }
+            is SchedulerIntent.SetGraphRules ->
+                settingsUnit(state, "Graph rules") { org.example.project.scheduler.domain.GraphRules.with(it, intent.element, intent.kind, intent.others) }
+            is SchedulerIntent.SetSubListNodes ->
+                elementsUnit(state, "Nodes of a sub-list") { org.example.project.scheduler.domain.ElementCategories.withSubListNodes(it, intent.list, intent.nodes) }
             is SchedulerIntent.ClearCategoryPriority ->
                 settingsUnit(state, "Clear relative priority") { org.example.project.scheduler.domain.ElementCategories.withPriority(it, intent.taskId, intent.relativeTo, null) }
             is SchedulerIntent.SetDisplayModes -> {
@@ -2881,7 +2888,7 @@ object SchedulerReducer {
         moved = evaluatePostEditCleanup(moved)
         moved = ensureTrailingPlaceholder(moved, sourceListId)
         moved = ensureTrailingPlaceholder(moved, targetListId)
-        // docs/general/DAG.md: added to another sub-list, the unpinned children there share equally.
+        // docs/general/directed graph.md: added to another sub-list, the unpinned children there share equally.
         if (targetListId != sourceListId) moved = sharedOnArrival(moved, movingOrdered)
         val after = moved.captureTree()
         if (refusedCell != null) return moveRefusal(state, refusedCell, targetListId, moving, moved)
@@ -2968,15 +2975,16 @@ object SchedulerReducer {
         val bindings = tree.pressBindings.filterNot { it.element in keys }
         val associations = tree.associations.filterNot { it.element in keys || it.other in keys }
         val lists = tree.elementLists.filterNot { it.element in keys }.map { l -> if (l.members.any { it in keys }) l.copy(members = l.members.filterNot { it in keys }) else l }
-        val after = tree.copy(elementLinks = links, pressBindings = bindings, associations = associations, elementLists = lists)
+        val rules = tree.graphRules.filterNot { it.element in keys || it.other in keys }
+        val after = tree.copy(elementLinks = links, pressBindings = bindings, associations = associations, elementLists = lists, graphRules = rules)
         val parts = listOfNotNull(
             PanelDelta(state.panels, panels, label, records = records, hidden = EntryChanges.ofList(state.hiddenPanels, hidden) { it.id })
                 .takeIf { panels != state.panels || records.tasks.isNotEmpty() || hidden != state.hiddenPanels },
             treeChangeDelta(timeless, tree, label),
             ElementLinksDelta(state.elementLinks, links).takeIf { links != state.elementLinks },
             PressBindingsDelta(state.pressBindings, bindings).takeIf { bindings != state.pressBindings },
-            SettingsDelta.of(state, state.copy(associations = associations, elementLists = lists), label)
-                .takeIf { associations != state.associations || lists != state.elementLists },
+            SettingsDelta.of(state, state.copy(associations = associations, elementLists = lists, graphRules = rules), label)
+                .takeIf { associations != state.associations || lists != state.elementLists || rules != state.graphRules },
         )
         return commitDelta(state, CompositeDelta(parts, label), committed = after)
     }
@@ -5952,7 +5960,7 @@ private fun pasteTreeAtCell(
     nodes: List<SchedulerDomain.CopiedNode>,
 ): SchedulerState {
     if (nodes.isEmpty()) return state
-    // docs/general/DAG.md: pasted beside tasks already there, the pasted ones are added to that sub-list and
+    // docs/general/directed graph.md: pasted beside tasks already there, the pasted ones are added to that sub-list and
     // share with its unpinned children. Pasted into an empty sub-list, they are the copied table and keep its weights, as
     // the rows under them do.
     val beside = state.cells[targetCellId]?.let { state.lists[it.parentListId] }?.cellIds.orEmpty()
@@ -6376,7 +6384,7 @@ private fun createTaskDelta(state: SchedulerState, titleRaw: String): Delta? {
     val placeholder = TaskPathsDomain.placeholderOf(state, state.rootListId) ?: return null
     val named = applySetCellTitleNaming(state, placeholder, title)
     if (named === state) return null
-    // docs/general/DAG.md (user 2026-12-20): *"a task's priority value is 0 if created not as a child of
+    // docs/general/directed graph.md (user 2026-12-20): *"a task's priority value is 0 if created not as a child of
     // another task"* — its row holds 0 in every column, and the trees beside it keep their shares.
     val after = named.cells[placeholder]?.let { c -> named.copy(cells = named.cells + (placeholder to c.copy(priorityWeights = c.priorityWeights.map { 0.0 }))) } ?: named
     return TreeMutationDelta(before = state.captureTree(), after = after.captureTree(), label = "New task")
@@ -8006,7 +8014,7 @@ private fun applySetCellTitle(
 }
 
 /**
- * docs/general/DAG.md (user 2026-12-20): *"If this task T is then added in the sublist of another task P,
+ * docs/general/directed graph.md (user 2026-12-20): *"If this task T is then added in the sublist of another task P,
  * then all the task children of P that don't have a pinned priority relative to P share equivalently the rest of the
  * priority relative to P."* The tasks of [arrived] have just arrived in one sub-list, by whatever way (named there, a path
  * added, assigned, moved from another list): every child of P keeps its share where it is pinned relative to P (a

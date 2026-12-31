@@ -1027,13 +1027,15 @@ data class SchedulerState(
     /** `docs/general/window_row.md` § *Elements*: **the lists of elements the user made on an element and titled** ([org.example.project.scheduler.domain.ElementLists]). Synced one row each. */
     val elementLists: List<org.example.project.scheduler.domain.ElementList> = emptyList(),
     /**
-     * `docs/general/DAG.md`: **the elements that are a category of another without being a category object** (the task A of
+     * `docs/general/directed graph.md`: **the elements that are a category of another without being a category object** (the task A of
      * the task F); read and written through [org.example.project.scheduler.domain.ElementCategories] alone. Synced one row each.
      */
     val elementCategories: List<org.example.project.scheduler.domain.ElementLink> = emptyList(),
-    /** `docs/general/DAG.md`: **the category sub-list each element is in**, through [org.example.project.scheduler.domain.ElementCategories] too. Synced one row each. */
+    /** `docs/general/directed graph.md`: **the category sub-list each element is in**, through [org.example.project.scheduler.domain.ElementCategories] too. Synced one row each. */
     val categorySubLists: List<org.example.project.scheduler.domain.CategorySubListMember> = emptyList(),
-    /** `docs/general/DAG.md`: **the priority of a task relative to one it is under by its categories**, where the user states it. Synced one row each. */
+    /** `docs/general/directed graph.md`: **the "anti-category", "anti-sub" and "forbidden mid-node" lists** ([org.example.project.scheduler.domain.GraphRules]). Synced one row each. */
+    val graphRules: List<org.example.project.scheduler.domain.GraphRule> = emptyList(),
+    /** `docs/general/directed graph.md`: **the priority of a task relative to one it is under by its categories**, where the user states it. Synced one row each. */
     val categoryPriorities: List<org.example.project.scheduler.domain.CategoryPriority> = emptyList(),
     /** `docs/general/window_row.md` § *Elements*: **the priority the user stated for an element that is no task** ([org.example.project.scheduler.domain.ElementPriorities]). Synced one row each. */
     val elementPriorities: List<org.example.project.scheduler.domain.ElementPriority> = emptyList(),

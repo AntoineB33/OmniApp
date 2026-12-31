@@ -12,7 +12,7 @@ Global rules that always apply: `AGENTS.md`.
 - Right-clicking a cell's **percentage** opens "relative priority" / "priority weights" — not the row's §13
   menu. It consumes the press; the row's handler skips consumed presses.
 - Relative priority with `t_r == MAIN` is **exactly** `absoluteTaskPriorities`. Keep that identity.
-- **Relative to an ascendant A, every path from A counts** (`docs/general/DAG.md`: *"If there are several paths, it is summed"*;
+- **Relative to an ascendant A, every path from A counts** (`docs/general/directed graph.md`: *"If there are several paths, it is summed"*;
   2026-12-30). `RelativePriorityDomain.occurrenceChains` gives one chain per PATH, not per cell: a task in the sub-list of a task that
   stands twice under A is on two (256 at most). A place that closes a loop is on none (`TaskLoops`). **What a priority is by default,
   relative to one of the task's categories, is `TaskLanes.relativePriority`**: the part of the task's time that is in A's, so what the
@@ -130,7 +130,7 @@ Global rules that always apply: `AGENTS.md`.
   shares their time instead of the parent's (`scheduler.md`, `TaskDag`); the relative priority window multiplies shares along the tree and does not
   say it.
 - **A task arriving in a sub-list: the unpinned children share what the pinned ones leave** (user 2026-12-20,
-  `docs/general/DAG.md`; `sharedOnArrival` in `SchedulerReducer`, `DefaultBehaviorsTest`). However it arrives (named, moved
+  `docs/general/directed graph.md`; `sharedOnArrival` in `SchedulerReducer`, `DefaultBehaviorsTest`). However it arrives (named, moved
   from another list, assigned to an empty row, given a path, pasted beside others), right after the naming below, every child of the list's parent P that is pinned relative to P (a relative-priority pin of (child, P),
   a pinned weight of its row, or a weight formula) keeps its share, and the others, the arriving one included, take
   equal parts of the rest; each row then carries its share in every column. Weights the user gave

@@ -3,11 +3,11 @@ package org.example.project.scheduler.domain
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.state.SchedulerState
 
-/** `docs/general/DAG.md`: [element] is in the category sub-list [list]. One row per element, so it is in one at most. Synced. */
+/** `docs/general/directed graph.md`: [element] is in the category sub-list [list]. One row per element, so it is in one at most. Synced. */
 data class CategorySubListMember(val element: String, val list: String)
 
 /**
- * **An element's list of categories, and the category sub-lists** (`docs/general/DAG.md`, `docs/general/window_row.md`
+ * **An element's list of categories, and the category sub-lists** (`docs/general/directed graph.md`, `docs/general/window_row.md`
  * § *Elements*: *"Every element has those sets of elements that can contain any element: categories, children, parents,
  * associations"*). The one funnel that reads and writes them.
  *
@@ -92,7 +92,7 @@ object ElementCategories {
     /** Whether [category] can be a category of [key]: two elements, no "New …" row, not itself. */
     fun canBe(key: String, category: String): Boolean = key != category && isElement(key) && isElement(category)
 
-    private fun isElement(key: String): Boolean =
+    internal fun isElement(key: String): Boolean =
         !ElementDefaults.isCreationKey(key) && ElementTree.kindOf(key)?.let(ElementTree::isElement) == true
 
     /** The sub-list each element is in. */
@@ -153,7 +153,30 @@ object ElementCategories {
         val taken = others.mapTo(HashSet()) { it.list }
         val id = kept ?: wanted.min().let { first -> generateSequence(1) { it + 1 }.map { if (it == 1) first else "$first#$it" }.first { it !in taken } }
         val next = others + wanted.map { CategorySubListMember(it, id) }
-        return if (next.toSet() == state.categorySubLists.toSet()) state else state.copy(categorySubLists = next)
+        if (next.toSet() == state.categorySubLists.toSet()) return state
+        // (one that joins a sub-list is associated to what the sub-list is)
+        val nodes = kept?.let { associatedTo(state, it) }.orEmpty()
+        val made = state.copy(categorySubLists = next)
+        return wanted.filter { index[it] != own }.fold(made) { s, m -> nodes.fold(s) { acc, node -> with(acc, m, node, on = true) } }
+    }
+
+    /**
+     * `docs/general/directed graph.md`: *"A "sub-list" associated to nodes P"* — the elements that are a category of all of [list]:
+     * *"any branch from a node P has at one point this exact sub-list"* ([TaskDag]).
+     */
+    fun associatedTo(state: SchedulerState, list: String): List<String> {
+        val members = state.categorySubLists.filter { it.list == list }.map { it.element }
+        if (members.isEmpty()) return emptyList()
+        val by = state.elementCategories.groupBy({ it.child }, { it.parent })
+        return members.map { by[it].orEmpty() }.reduce { a, b -> a.filter(b::contains) }
+    }
+
+    /** [state] with the sub-list [list] associated to exactly [nodes]. */
+    fun withSubListNodes(state: SchedulerState, list: String, nodes: Collection<String>): SchedulerState {
+        val members = state.categorySubLists.filter { it.list == list }.map { it.element }
+        val now = associatedTo(state, list).toSet()
+        val changed = (now - nodes.toSet()).map { it to false } + (nodes.toSet() - now - members.toSet()).map { it to true }
+        return changed.fold(state) { s, (node, on) -> members.fold(s) { acc, m -> with(acc, m, node, on) } }
     }
 
     /**

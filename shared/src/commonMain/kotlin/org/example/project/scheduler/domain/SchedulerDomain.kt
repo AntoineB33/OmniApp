@@ -1027,7 +1027,7 @@ object SchedulerDomain {
             memo[taskId]?.let { return it }
             if (!visiting.add(taskId)) return 0.0 // (no loop is left: [TaskLoops])
             var sum = 0.0
-            // `docs/general/DAG.md`: a task under no other gets its time from the tasks that are its categories.
+            // `docs/general/directed graph.md`: a task under no other gets its time from the tasks that are its categories.
             val byCategories = under?.byCategories(taskId) == true
             if (byCategories) sum = TaskLanes.priorityByCategories(under!!, taskId, hosts, ::absolute)
             else for (cellId in cellsByTask[taskId].orEmpty()) {
@@ -6211,7 +6211,7 @@ object SchedulerDomain {
     private const val LANE_PASSES: Int = 6
 
     /**
-     * [main], the plan made of [state], with what goes on at the same time laid over it (`docs/general/DAG.md`, [TaskLanes]): lane after
+     * [main], the plan made of [state], with what goes on at the same time laid over it (`docs/general/directed graph.md`, [TaskLanes]): lane after
      * lane, each by the instant schedule, where what it needs is and nothing else. A task that needs the eyes is laid where one of the plan's
      * own that needs them is: the breaks are placed on the plan alone, and none of its rests is taken away.
      */
@@ -7570,7 +7570,7 @@ object SchedulerDomain {
         // inside one is its own resilience to that kind ([Task.resilience]). A stretch nobody may run in is simply
         // not on the score's schedulable clock, which is what makes a break or a night suspend a run rather than
         // cut it (PRD §15/§17) without a rule of its own.
-        // **The constraints of the task tree** ([TreeConstraints], `docs/general/DAG.md`): only a leaf is
+        // **The constraints of the task tree** ([TreeConstraints], `docs/general/directed graph.md`): only a leaf is
         // planned, so a block of a task that has sub-tasks is not one the plan goes around — it asks for one of them
         // there. Like any block the user placed, the night and its hour give way to it where it refuses them — and to the
         // removal of a period, where they or what they carry were taken away.
@@ -8015,6 +8015,7 @@ object SchedulerDomain {
         if (TaskLanes.any(state)) {
             for (c in state.elementCategories.sortedBy { it.id }) result = 31 * result + (c.parent + ">" + c.child).hashCode()
             for (m in state.categorySubLists.sortedBy { it.element }) result = 31 * result + (m.element + ">" + m.list).hashCode()
+            for (r in state.graphRules.sortedBy { it.id }) result = 31 * result + r.id.hashCode()
             for (p in state.categoryPriorities.sortedBy { it.id }) result = 31 * result + p.id.hashCode() + p.share.hashCode()
         }
         return result
@@ -8520,7 +8521,7 @@ object SchedulerDomain {
         // "already in the sub-list": the same task can't appear twice in the cell's own list.
         if (taskId in siblingTaskIds(state, cellId)) return false
         // docs/general/window_row.md (user 2026-12-20): *"Any element can be associated with any element, as children,
-        // parents, or neither one of them"*, and `docs/general/DAG.md` gives a task that is one of its own
+        // parents, or neither one of them"*, and `docs/general/directed graph.md` gives a task that is one of its own
         // ascendants a priority of 0. So PRD §1's Constraint 2 (no task among its own ancestors) is gone: a cycle is
         // allowed, and every walk of the tree is guarded against it (`TaskTreeCyclesTest`).
         return true

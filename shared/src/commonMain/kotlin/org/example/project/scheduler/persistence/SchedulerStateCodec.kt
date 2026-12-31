@@ -691,6 +691,7 @@ object SchedulerStateCodec {
             elementCategories = elementCategories.map { it.toPersisted() },
             // (those the siblings of the task tree make of themselves are read off it: [SiblingsAsSubLists])
             categorySubLists = org.example.project.scheduler.domain.SiblingsAsSubLists.stored(this).map { PersistedSubListMember(it.element, it.list) },
+            graphRules = graphRules.map { PersistedGraphRule(it.element, it.kind.name, it.other) },
             categoryPriorities = categoryPriorities.map { PersistedCategoryPriority(it.task.value, it.relativeTo.value, it.share) },
             elementPriorities = elementPriorities.map { PersistedElementPriority(it.element, it.share) },
             heldValues = heldValues.sorted(),
@@ -1509,6 +1510,8 @@ object SchedulerStateCodec {
             categorySubLists = org.example.project.scheduler.domain.ElementCategories.healedSubLists(
                 categorySubLists.map { org.example.project.scheduler.domain.CategorySubListMember(it.element, it.list) },
             ),
+            // New 2026-12-31: a payload written before has none. A kind this build does not know is left out.
+            graphRules = org.example.project.scheduler.domain.GraphRules.healed(graphRules.mapNotNull { it.toGraphRule() }),
             // New 2026-12-29: a payload written before has none.
             elementPriorities = org.example.project.scheduler.domain.ElementPriorities.healed(
                 elementPriorities.map { org.example.project.scheduler.domain.ElementPriority(it.element, it.share) },
@@ -2074,6 +2077,8 @@ private data class PersistedState(
     val elementCategories: List<PersistedElementLink> = emptyList(),
     val categorySubLists: List<PersistedSubListMember> = emptyList(),
     val categoryPriorities: List<PersistedCategoryPriority> = emptyList(),
+    /** New 2026-12-31: absent from every older payload, which has none. */
+    val graphRules: List<PersistedGraphRule> = emptyList(),
     /** New 2026-12-29: absent from every older payload, which has none. */
     val elementPriorities: List<PersistedElementPriority> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
@@ -2700,11 +2705,18 @@ private data class PersistedAssociation(val a: String = "", val b: String = "", 
 @Serializable
 private data class PersistedElementList(val id: String = "", val element: String = "", val title: String = "", val members: List<String> = emptyList())
 
-/** `docs/general/DAG.md`: the sub-list an element is in ([org.example.project.scheduler.domain.CategorySubListMember]). */
+/** `docs/general/directed graph.md`: the sub-list an element is in ([org.example.project.scheduler.domain.CategorySubListMember]). */
 @Serializable
 private data class PersistedSubListMember(val element: String = "", val list: String = "")
 
-/** `docs/general/DAG.md`: a task's priority relative to one it is under by its categories ([org.example.project.scheduler.domain.CategoryPriority]). */
+/** `docs/general/directed graph.md`: what must not be above, below or between ([org.example.project.scheduler.domain.GraphRule]). */
+@Serializable
+private data class PersistedGraphRule(val element: String = "", val kind: String = "", val other: String = "") {
+    fun toGraphRule(): org.example.project.scheduler.domain.GraphRule? =
+        org.example.project.scheduler.domain.GraphRule.Kind.entries.firstOrNull { it.name == kind }?.let { org.example.project.scheduler.domain.GraphRule(element, it, other) }
+}
+
+/** `docs/general/directed graph.md`: a task's priority relative to one it is under by its categories ([org.example.project.scheduler.domain.CategoryPriority]). */
 @Serializable
 private data class PersistedCategoryPriority(val task: String = "", val relativeTo: String = "", val share: Double = 0.0)
 
@@ -4052,6 +4064,7 @@ internal object SettingEntries {
             for (l in s.elementLists) put("elementList|" + l.id, json.encodeToString(PersistedElementList.serializer(), PersistedElementList(l.id, l.element, l.title, l.members)))
             for (id in s.heldValues) put("held|$id", "true")
             for (m in s.categorySubLists) put("subList|" + m.element, m.list)
+            for (r in s.graphRules) put("graphRule|" + r.id, r.kind.name + "\n" + r.element + "\n" + r.other)
             for (p in s.elementPriorities) put("elementPriority|" + p.element, p.share.toString())
             for (p in s.categoryPriorities) put(pair("categoryPriority", p.task.value, p.relativeTo.value), p.share.toString())
         }
@@ -4117,6 +4130,12 @@ internal object SettingEntries {
                 val element = key.substringAfter('|')
                 val others = s.categorySubLists.filterNot { it.element == element }
                 s.copy(categorySubLists = if (value == null) others else others + org.example.project.scheduler.domain.CategorySubListMember(element, value))
+            }
+            "graphRule" -> {
+                val id = key.substringAfter('|')
+                val others = s.graphRules.filterNot { it.id == id }
+                val row = value?.split('\n')?.takeIf { it.size == 3 }?.let { PersistedGraphRule(it[1], it[0], it[2]).toGraphRule() }
+                s.copy(graphRules = if (row == null) others else others + row)
             }
             "elementPriority" ->
                 org.example.project.scheduler.domain.ElementPriorities.with(s, listOf(key.substringAfter('|')), value?.toDoubleOrNull())

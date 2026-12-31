@@ -10,7 +10,7 @@ package org.example.project.scheduler.domain
  *
  * A file stands in one node, and **its categories are that node's and those of every node above it**, no other. So a
  * category may be on several nodes ("Sport" under "Health" and under "Work"), and files of the same categories share one.
- * **A category stands under its own categories, wherever it is** (`docs/general/DAG.md`: *"Every element in the DAG must have all the
+ * **A category stands under its own categories, wherever it is** (`docs/general/directed graph.md`: *"Every element in the DAG must have all the
  * elements in its "category" list to be in its ascendants"*), and maybe under others. Of two that are each in the other, which no DAG
  * can satisfy, the first is above.
  *

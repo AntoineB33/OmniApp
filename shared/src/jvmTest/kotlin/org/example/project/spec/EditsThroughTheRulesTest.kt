@@ -30,7 +30,7 @@ import org.example.project.time.AppClock
  * - *"When a change on the line is due to element rules triggered by a user edit and has no other reasons to be there,
  *   then when this reason disappears, the change is removed."* — behind the chip too, where no plan is made any more.
  *
- * And `docs/general/DAG.md` (of the tasks of one category sub-list since 2026-12-28): *"a sibling of T that is not a descendant or an ascendant of T can't overlap with
+ * And `docs/general/directed graph.md` (of the tasks of one category sub-list since 2026-12-28): *"a sibling of T that is not a descendant or an ascendant of T can't overlap with
  * T"*, for a block placed over work that was done.
  */
 class EditsThroughTheRulesTest {

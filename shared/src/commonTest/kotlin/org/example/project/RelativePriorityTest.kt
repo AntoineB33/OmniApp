@@ -119,7 +119,7 @@ class RelativePriorityTest {
         assertClose(0.375, RelativePriorityDomain.relativePriority(f.state, f.write, WellKnownIds.ROOT_TASK))
     }
 
-    /** `docs/general/DAG.md`: *"If there are several paths, it is summed"*. A sub-list belongs to its task: what is in it is on every path to it. */
+    /** `docs/general/directed graph.md`: *"If there are several paths, it is summed"*. A sub-list belongs to its task: what is in it is on every path to it. */
     @Test
     fun what_is_under_a_task_standing_in_two_places_is_on_both_paths() {
         val f = fixture()

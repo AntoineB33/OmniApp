@@ -141,7 +141,7 @@ object RelativePriorityDomain {
     private const val MOST_CHAINS = 256
 
     /**
-     * One chain per PATH from [relativeTo] down to [taskId] (`docs/general/DAG.md`: *"If there are several paths, it is summed"*): the
+     * One chain per PATH from [relativeTo] down to [taskId] (`docs/general/directed graph.md`: *"If there are several paths, it is summed"*): the
      * cells from the one sitting directly in [relativeTo]'s sub-list down to the occurrence itself. A sub-list belongs to
      * its task, so an occurrence in the sub-list of a task that stands in two places is on two paths. One outside [relativeTo]'s
      * sub-tree contributes no chain (its priority is not part of [relativeTo]'s), nor does a place that closes a loop ([TaskLoops]).

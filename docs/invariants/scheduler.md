@@ -391,7 +391,7 @@ model exists to prevent.
 
 - **What the plan is held to**: the user's rules read on the plan itself (`UserRules.outputs`, `heldToUserRules`; `docs/user-rules.md`),
   the breaks its runs give (`heldToItsBreaks`, `screen-breaks.md` § *The breaks and the plan read each other*), and the task tree
-  (`TreeConstraints`; `docs/general/DAG.md`: two of one category sub-list, a parent with one of its children, a task
+  (`TreeConstraints`; `docs/general/directed graph.md`: two of one category sub-list, a parent with one of its children, a task
   with one of its parents). Only an account that has such a thing pays for it: `UserRules.readTheLine`, `hasLeafOffScreen`.
 - **A pass is a whole plan** (`Making.plan`). What the rules ask of the plan so far (`UserRules.Asks`: settled, taken, withdrawn) is
   given to the next one as periods; after a few passes the plan is held to what it was asked already (`USER_RULES_HOLD_FROM…`), so
@@ -418,21 +418,30 @@ model exists to prevent.
 
 ### Tasks at the same time: the lanes
 
-User 2026-12-28 (`docs/general/DAG.md`; `TaskLanes`, `SchedulerDomain.laidOver`, `TaskLanesTest`).
+User 2026-12-28 (`docs/general/directed graph.md`; `TaskLanes`, `SchedulerDomain.laidOver`, `TaskLanesTest`).
 - **The main plan is one task after another, and knows nothing of what is laid over it.** Its tasks are `mainLeaves`; everything that
   reads "the plan" reads `isPlanRun`. What is laid over it has ids `auto/over/…` (`isLaneRun`); a reader that wants every run the
   scheduler placed (the drawing, the past, the edits, the rules) reads `isScheduledRun`. A new reader picks one of the two.
 - **A lane is laid again with every plan**, from it: only the main plan is handed on, adopted, searched and compared.
 - **`DAG.md`'s priorities are read per sub-list**: the tasks of one keep each other out and share the time they are given, less what is pinned
   among them and under them (`Under.freeShare`, `neededBy`).
-- **The minimum-node DAG says what time that is** (user 2026-12-29; `TaskDag`, `TaskDagTest`). Of the groups of tasks under one parent, one is
-  right under it and each other under tasks of those (its hosts), whose time it shares: the example's E is 0.2. Fewest rows of the wholly
-  expanded tree first, then the highest priorities, the lowest first; hosts hold the pinned priorities and leave something to the unpinned.
-  It gives priorities and never constraints: D may still be on the line during C. A parent with one group is not in it, so it costs an
-  ordinary account nothing. Its steps are counted (`CategoryDag.workFor`); "new calculation round of the category DAG" in the root row's menu
-  gives it eight times more (`TaskDag.ROUND`, a row among the sub-lists that names no element).
-  **Agent readings**: rows count, not elements; an element's children stand under each of its rows; tasks in no sub-list are one group and
-  still share (user 2026-12-28); no host is looked for under a task that has several groups itself; ties go to the first by id.
+- **The graph with the fewest nodes says what time that is** (`docs/general/directed graph.md`; `TaskDag`, `TaskDagTest`). Of the groups of tasks under
+  one parent, one is right under it. **A sub-list is on every branch from its parent** (user 2026-12-31: *"any branch from a node P has at one
+  point this exact sub-list"*): each other one stands under every end of what is there (its hosts) and shares the whole of the parent's
+  time, so the example's E is 0.5 (it was 0.2 while a sub-list stood under the fewest hosts that held it). Fewest rows first, then the
+  highest priorities, the lowest first, then the lowest levels. It gives priorities and never constraints: D may still be on the line during C.
+  A parent with one group is not in it, so it costs an ordinary account nothing. Its steps are counted (`CategoryDag.workFor`); "new
+  calculation round of the category DAG" in the root row's menu gives it eight times more (`TaskDag.ROUND`, a row among the sub-lists that
+  names no element).
+  **Agent readings**: rows count, not elements; an element's children stand under each of its rows; tasks in no sub-list are one group, still
+  share (user 2026-12-28) and are asked on no branch, so stand under the fewest hosts; a task with several groups of its own is an end, what
+  stands under it being beside those; where no order is possible (the pinned priorities, the lists) each group stays right under the parent;
+  ties go to the first by id.
+- **What must not be above, below or between** (`GraphRules`, 2026-12-31): the "anti-category" and "anti-sub" lists of an element and the
+  "forbidden mid-node" list of a sub-list, one synced `GraphRule` row each. An edit that puts an element under what a list keeps it from is
+  refused (`GraphRules.settle`, the one place, after every edit); the graph chooses no order they refuse (`TaskDag.mayStand`).
+- **A sub-list's node P is a category all its members have** (`ElementCategories.associatedTo`), never stored beside them: what joins the
+  sub-list gets it. The direct parents and children of an element are its places in the tree (`ElementTree`).
 - **A task that arrives beside tasks of a sub-list joins it** (user 2026-12-29; `SiblingsAsSubLists.afterEdit`, run after every edit, undo
   and redo included, since a tree's undo says nothing of the sub-lists). An only child starts one; beside tasks the user took out of theirs it
   stays in none.

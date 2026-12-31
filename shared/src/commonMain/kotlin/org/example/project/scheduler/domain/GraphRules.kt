@@ -1,0 +1,107 @@
+package org.example.project.scheduler.domain
+
+import org.example.project.scheduler.model.TaskId
+import org.example.project.scheduler.state.SchedulerState
+
+/**
+ * One row of what an element, or a sub-list, must NOT have in the graph ([GraphRules]): [other] is in the list [kind] of [element].
+ * Synced, one row each.
+ */
+data class GraphRule(val element: String, val kind: Kind, val other: String) {
+    enum class Kind {
+        /** [other] must not be among the ascendants of [element]. */
+        AntiCategory,
+        /** [other] must not be among the descendants of [element]. */
+        AntiSub,
+        /** [element] is the id of a sub-list: [other] must not stand between it and the node it is associated to. */
+        MidNode,
+    }
+
+    val id: String get() = kind.name + "|" + element + "|" + other
+}
+
+/**
+ * `docs/general/directed graph.md` § *Definition*: **the lists that say what must not be above or below** — *"Every element in the
+ * "anti-category" list of a node must not appear among its ascendants"*, the *"anti-sub"* list, and the *"forbidden mid-node"* list of
+ * a sub-list. What must be there has its places already: the categories and the sub-lists ([ElementCategories]), the direct parents
+ * and children ([ElementTree]).
+ *
+ * - An edit that puts under an element what one of these lists refuses is refused ([settle]).
+ * - Where the graph chooses ([TaskDag]: which sub-list stands under which), it chooses none they refuse.
+ *
+ * A key naming what the account no longer holds is ignored, never removed (the rule of [ElementLink]).
+ */
+object GraphRules {
+    fun of(state: SchedulerState, element: String, kind: GraphRule.Kind): List<String> =
+        state.graphRules.filter { it.element == element && it.kind == kind }.map { it.other }
+
+    /** [state] with the list [kind] of [element] being exactly [others]. */
+    fun with(state: SchedulerState, element: String, kind: GraphRule.Kind, others: Collection<String>): SchedulerState {
+        val wanted = others.filterTo(LinkedHashSet()) { ElementCategories.canBe(element, it) || (kind == GraphRule.Kind.MidNode && ElementCategories.isElement(it)) }
+        if (element.isBlank() || (kind != GraphRule.Kind.MidNode && !ElementCategories.isElement(element))) return state
+        val now = of(state, element, kind)
+        if (now.toSet() == wanted) return state
+        return state.copy(
+            graphRules = state.graphRules.filterNot { it.element == element && it.kind == kind && it.other !in wanted } +
+                (wanted - now.toSet()).map { GraphRule(element, kind, it) },
+        )
+    }
+
+    fun healed(rows: List<GraphRule>): List<GraphRule> = rows.filter { it.element.isNotBlank() && it.other.isNotBlank() }.distinctBy { it.id }
+
+    /** The rules between tasks, as [TaskDag] reads them. */
+    internal class OfTasks(rules: List<GraphRule>) {
+        /** What must not be above each task, by either of the two lists. */
+        val notAbove = HashMap<TaskId, HashSet<TaskId>>()
+        /** What must not stand between each sub-list and its parent. */
+        val notBetween = HashMap<String, HashSet<TaskId>>()
+        val isEmpty: Boolean get() = notAbove.isEmpty() && notBetween.isEmpty()
+
+        init {
+            for (rule in rules) {
+                val other = TaskLanes.taskOf(rule.other) ?: continue
+                if (rule.kind == GraphRule.Kind.MidNode) { notBetween.getOrPut(rule.element, ::HashSet) += other; continue }
+                val element = TaskLanes.taskOf(rule.element) ?: continue
+                if (rule.kind == GraphRule.Kind.AntiCategory) notAbove.getOrPut(element, ::HashSet) += other
+                else notAbove.getOrPut(other, ::HashSet) += element
+            }
+        }
+    }
+
+    /** What the account has all the same: pairs of an element and one above it that a list refuses there. */
+    fun broken(state: SchedulerState): Set<Pair<String, String>> {
+        val pairs = state.graphRules.mapNotNullTo(LinkedHashSet()) {
+            when (it.kind) {
+                GraphRule.Kind.AntiCategory -> it.element to it.other
+                GraphRule.Kind.AntiSub -> it.other to it.element
+                GraphRule.Kind.MidNode -> null
+            }
+        }
+        if (pairs.isEmpty()) return emptySet()
+        val categories = ElementTree.categoriesAbove(state)
+        val under = TaskLanes.underOf(state) ?: TaskLanes.Under(state)
+        val above = HashMap<String, Set<String>>()
+        fun aboveOf(key: String) = above.getOrPut(key) {
+            categories(key) + TaskLanes.taskOf(key)?.let { t -> under.aboveAll(t).map(SearchDomain::taskKey) }.orEmpty()
+        }
+        return pairs.filterTo(LinkedHashSet()) { (below, over) -> over in aboveOf(below) }
+    }
+
+    /** [after], made of [before] by an edit: refused where it puts something under what a list keeps it from. What was so already is let be. */
+    fun settle(before: SchedulerState, after: SchedulerState): SchedulerState {
+        if (after === before || after.graphRules.isEmpty()) return after
+        if (
+            after.graphRules === before.graphRules && after.cells === before.cells && after.lists === before.lists && after.tasks === before.tasks &&
+            after.elementCategories === before.elementCategories && after.elementLinks === before.elementLinks &&
+            after.categories === before.categories && after.panels === before.panels && after.mdElements === before.mdElements
+        ) return after
+        val now = broken(after)
+        if (now.isEmpty()) return after
+        val (below, above) = (now - broken(before)).firstOrNull() ?: return after
+        val names = SearchDomain.resolve(after, listOf(below, above), { emptyMap() }).associate { SearchDomain.keyOf(it) to it.name }
+        return EditRefusal.refused(
+            before, after, "Refused: it breaks an anti-category or anti-sub list",
+            "\"" + (names[below] ?: below) + "\" would be under \"" + (names[above] ?: above) + "\", which one of their lists forbids",
+        )
+    }
+}

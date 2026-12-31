@@ -8,6 +8,18 @@ Newest first within each section.
 
 ---
 
+### A sub-list on every branch, and the lists of what must not be there — 2026-12-31
+
+User, `docs/general/directed graph.md` § *Definition* (which replaces `DAG.md`).
+- **A sub-list is on every branch from its node P**, where it stood under the fewest tasks that held it: the example's E goes from 0.2 to 0.5.
+- **"Never in the categories", "Never in this category"** (anti-category, anti-sub) on every element, and on a sub-list the nodes it is on
+  every branch from and what may not stand in between (forbidden mid-nodes). An edit against one of the first two is refused.
+- **Of two graphs with as many nodes and the same priorities**, the one of the lowest levels.
+- **Not yet**: elements that allow other descendants than those they must have, characteristics in place of elements, a sub-list with several
+  nodes P, and the current graph kept on a tie or while a window shows it.
+- **Older rows**: no such list (`graphRules` absent).
+- `TaskDagTest`. Client rebuild; no Supabase deploy.
+
 ### The system tray has no margin — 2026-12-30
 
 User, `docs/general/window_row.md` § *UI components*: *"The system tray in the app is actually a row in a window with no margin or header."*

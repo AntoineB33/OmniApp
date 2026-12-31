@@ -8,6 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.CategorySubListMember
 import org.example.project.scheduler.domain.ElementCategories
+import org.example.project.scheduler.domain.GraphRule
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SiblingsAsSubLists
@@ -21,7 +22,7 @@ import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
-/** `docs/general/DAG.md` (user 2026-12-29): the minimum-node DAG gives the tasks their priorities. */
+/** `docs/general/directed graph.md` (user 2026-12-29): the minimum-node DAG gives the tasks their priorities. */
 class TaskDagTest {
     private fun SchedulerState.then(vararg intents: SchedulerIntent) = intents.fold(this) { s, i -> SchedulerReducer.reduce(s, i) }
     private fun SchedulerState.id(title: String): TaskId = tasks.values.first { it.title == title }.id
@@ -42,17 +43,76 @@ class TaskDagTest {
         return s.then(SchedulerIntent.SetPriorityWeight(s.cells.values.first { it.taskId == s.id("main") }.id, 0, 1.0))
     }
 
-    private fun example() = listOf("A", "B", "C", "D", "E").fold(created("A", "B", "C", "D", "E", "F")) { s, t -> s.categories(t, "main") }
-        .pin("A", 0.4).pin("B", 0.3).pin("C", 0.3).pin("D", 0.5).pin("F", 0.1).categories("F", "A", "D").subList("A", "B", "C").subList("E", "D")
+    private fun SchedulerState.listId(title: String) = ElementCategories.subListIndex(this).getValue(key(title))
+    private fun SchedulerState.node(title: String, vararg of: String) = then(SchedulerIntent.SetSubListNodes(listId(title), of.map { key(it) }))
+    private fun SchedulerState.never(element: String, kind: GraphRule.Kind, vararg of: String) = then(SchedulerIntent.SetGraphRules(element, kind, of.map { key(it) }))
+
+    /** As the document has the user do it: the sub-lists associated to the root of the main tree. */
+    private fun asWritten() = created("A", "B", "C", "D", "E", "F").categories("F", "A", "D").subList("A", "B", "C").subList("E", "D")
+        .node("A", "main").node("E", "main").pin("A", 0.4).pin("B", 0.3).pin("C", 0.3).pin("D", 0.5).pin("F", 0.1)
+
+    /** With what puts D and E under the others, as "D → (A or B or C)" asks: one row more. */
+    private fun example() = asWritten().let { it.never(it.listId("A"), GraphRule.Kind.MidNode, "D", "E") }
+
+    @Test
+    fun a_sub_list_is_on_every_branch_and_the_fewest_rows_win() {
+        val s = asWritten()
+        assertEquals(mapOf(setOf("A", "B", "C") to setOf("D", "E")), s.hosts())
+        assertEquals(mapOf(setOf("D", "E") to setOf("A", "B", "C")), example().hosts())
+        for ((t, share) in listOf("A" to 0.4, "B" to 0.3, "C" to 0.3, "D" to 0.5, "E" to 0.5, "F" to 0.1)) assertEquals(share, s.of(t), 1e-9, t)
+        // The same said by the lists of the elements, either way round.
+        assertEquals(example().hosts(), s.never(s.key("A"), GraphRule.Kind.AntiCategory, "D").hosts())
+        assertEquals(example().hosts(), s.never(s.key("E"), GraphRule.Kind.AntiSub, "B").hosts())
+    }
+
+    @Test
+    fun what_joins_a_sub_list_is_associated_to_its_node() {
+        val s = created("A", "B", "C").subList("A", "B").node("A", "main")
+        assertEquals(listOf(s.key("main")), ElementCategories.of(s, s.key("A")))
+        val three = s.then(SchedulerIntent.SetCategorySubList(listOf(s.key("A")), listOf("A", "B", "C").map { s.key(it) }))
+        assertEquals(listOf(s.key("main")), ElementCategories.associatedTo(three, three.listId("C")))
+        assertEquals(emptyList(), ElementCategories.of(three.node("A"), s.key("C")))
+        assertEquals(s.elementCategories.toSet(), three.then(SchedulerIntent.Undo).elementCategories.toSet())
+    }
+
+    @Test
+    fun what_a_list_forbids_is_refused() {
+        val s = created("A", "B", "C").let { it.never(it.key("C"), GraphRule.Kind.AntiCategory, "A") }
+        val refused = s.categories("C", "A")
+        assertNotNull(refused.editRefusal)
+        assertEquals(s.elementCategories, refused.elementCategories)
+        // At any height, in the task tree too, and by the other list.
+        assertNotNull(s.categories("B", "A").categories("C", "B").editRefusal)
+        assertNotNull(s.under("A", "B").under("B", "C").editRefusal)
+        assertNotNull(s.never(s.key("A"), GraphRule.Kind.AntiSub, "B").categories("B", "A").editRefusal)
+        // A list that says so of what is there already is refused too; what it does not name goes in.
+        assertNotNull(s.categories("B", "A").let { it.never(it.key("A"), GraphRule.Kind.AntiSub, "B") }.editRefusal)
+        assertEquals(null, s.categories("C", "B").editRefusal)
+        assertEquals(null, s.never(s.key("C"), GraphRule.Kind.AntiCategory).categories("C", "A").editRefusal)
+    }
+
+    @Test
+    fun the_lists_are_stored_undone_merged_and_absent_in_what_was_written_before() {
+        val none = asWritten()
+        val s = example().let { it.never(it.key("A"), GraphRule.Kind.AntiCategory, "B", "C") }
+        val written = SchedulerStateCodec.encode(s)
+        assertEquals(s.graphRules, assertNotNull(SchedulerStateCodec.decode(written)).graphRules)
+        assertEquals(emptyList(), assertNotNull(SchedulerStateCodec.decode(written.replace(Regex(""","graphRules":\[[^]]*]"""), "").also { assertTrue(it != written) })).graphRules)
+        assertEquals(none.graphRules, s.then(SchedulerIntent.Undo, SchedulerIntent.Undo).graphRules)
+        assertEquals(s.graphRules.toSet(), s.then(SchedulerIntent.Undo, SchedulerIntent.Undo, SchedulerIntent.Redo, SchedulerIntent.Redo).graphRules.toSet())
+        val (one, two) = none.never(none.key("A"), GraphRule.Kind.AntiCategory, "B") to none.never(none.key("A"), GraphRule.Kind.AntiCategory, "C")
+        val merged = org.example.project.scheduler.sync.SnapshotMerge.merge(SchedulerStateCodec.encodeSnapshot(none), SchedulerStateCodec.encodeSnapshot(one), SchedulerStateCodec.encodeSnapshot(two))!!
+        assertEquals(setOf(none.key("B"), none.key("C")), assertNotNull(SchedulerStateCodec.decodeSnapshot(merged)).graphRules.map { it.other }.toSet())
+    }
 
     @Test
     fun the_example() {
         val s = example()
-        assertEquals(mapOf(setOf("D", "E") to setOf("A", "B")), s.hosts())
-        for ((t, share) in listOf("A" to 0.4, "B" to 0.3, "C" to 0.3, "D" to 0.5, "E" to 0.2, "F" to 0.1)) assertEquals(share, s.of(t), 1e-9, t)
+        assertEquals(mapOf(setOf("D", "E") to setOf("A", "B", "C")), s.hosts())
+        for ((t, share) in listOf("A" to 0.4, "B" to 0.3, "C" to 0.3, "D" to 0.5, "E" to 0.5, "F" to 0.1)) assertEquals(share, s.of(t), 1e-9, t)
         // F with no priority of its own: what D has under A.
         val free = s.then(SchedulerIntent.ClearCategoryPriority(s.id("F"), s.id("main")))
-        assertEquals(0.5 * 0.4 / 0.7, free.of("F"), 1e-9)
+        assertEquals(0.5 * 0.4, free.of("F"), 1e-9)
         // D and E may still be there during C.
         for (t in listOf("D", "E")) assertTrue(!TreeConstraints.apart(s, s.id(t), s.id("C")))
     }
@@ -64,7 +124,7 @@ class TaskDagTest {
         fun lines(row: SearchDomain.Result, depth: Int): List<String> =
             listOf("  ".repeat(depth) + row.name) + tree.rowsOf[SearchDomain.nodeKeyOf(row)].orEmpty().flatMap { lines(it, depth + 1) }
         assertEquals(
-            listOf("Task trees", "  main", "    A", "      D", "        F", "      E", "    B", "      D", "      E", "    C"),
+            listOf("Task trees", "  main", "    A", "      D", "        F", "      E", "    B", "      D", "      E", "    C", "      D", "      E"),
             tree.roots.flatMap { lines(it, 0) },
         )
     }
@@ -97,7 +157,7 @@ class TaskDagTest {
         assertEquals(0.6, s.of("Z"), 1e-9)
     }
 
-    /** Two groups, by reading every set of hosts of either: the fewest rows, then the highest priorities, the lowest first. */
+    /** Two groups, one on every branch of the other: the fewest rows, then the highest priorities, the lowest first. */
     @Test
     fun against_every_dag_of_two_groups() {
         val r = Random(5)
@@ -121,10 +181,7 @@ class TaskDagTest {
             class Dag(val rows: Int, val low: List<Double>)
             val all = listOf(first to second, second to first).flatMap { (top, low) ->
                 val of = shared(top, 1.0) ?: return@flatMap emptyList()
-                (1 until (1 shl top.size)).mapNotNull { mask ->
-                    val hosts = top.filterIndexed { i, _ -> mask shr i and 1 == 1 }
-                    shared(low, hosts.sumOf(of::getValue))?.let { Dag(top.size + low.size * hosts.size, (of.values + it.values).sorted()) }
-                }
+                listOfNotNull(shared(low, of.values.sum())?.let { Dag(top.size + low.size * top.size, (of.values + it.values).sorted()) })
             }
             if (all.isEmpty()) return@repeat assertEquals(emptyMap(), s.hosts(), "round $round")
             val rows = all.minOf { it.rows }

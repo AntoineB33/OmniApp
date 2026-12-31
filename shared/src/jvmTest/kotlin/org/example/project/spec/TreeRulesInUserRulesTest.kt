@@ -24,7 +24,7 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * The rules the user writes, held with the constraints of the task trees and with the default rules, on the calendar
- * (`docs/scheduler/scheduler requirements.md`: the rules hold all at once; `docs/general/DAG.md`: a parent goes with one of its
+ * (`docs/scheduler/scheduler requirements.md`: the rules hold all at once; `docs/general/directed graph.md`: a parent goes with one of its
  * children, siblings do not overlap). One account: Work{Read, Write} and Rest, all of them needing the eyes, a "gym" from 11:00 to 12:00, the
  * chip at 9:00. Minutes are from the chip.
  */

@@ -220,7 +220,7 @@ class MdLinkTest {
         assertEquals(s.mdElements.size + 1, files.size)
     }
 
-    /** `docs/general/DAG.md`: the md element whose text makes another its child is one of its categories, read off the text. */
+    /** `docs/general/directed graph.md`: the md element whose text makes another its child is one of its categories, read off the text. */
     @Test
     fun a_child_link_is_a_category_and_taken_off_leaves_a_plain_link() {
         val a = MdElement("md-1", "# A\n[>B](b.md) then [again](B.md#Part), [[>B]] and [>C](c.md)")
