@@ -170,6 +170,7 @@ class TaskDagTest {
             for (t in names) if (r.nextInt(6) == 0) s = s.pin(t, r.nextInt(1, 4) / 10.0)
             s = s.open(*names.filter { r.nextInt(3) == 0 }.toTypedArray())
             if (r.nextInt(3) == 0) s = s.never(s.key(names.random(r)), GraphRules.CHARACTERISTICS.random(r), names.random(r))
+            if (r.nextInt(3) == 0) s = s.describe(GraphRules.DESCRIBABLE.take(2).random(r), s.key(names.random(r)), GraphRules.CHARACTERISTICS.random(r), s.key(names.random(r)))
             val under = assertNotNull(TaskLanes.underOf(s))
             val guests = under.guestsFor(under.placement.hosts)
             taken += guests.values.sumOf { it.size }
@@ -198,6 +199,76 @@ class TaskDagTest {
         assertNotNull(s.categories("B", "A").let { it.never(it.key("A"), GraphRule.Kind.AntiSub, "B") }.editRefusal)
         assertEquals(null, s.categories("C", "B").editRefusal)
         assertEquals(null, s.never(s.key("C"), GraphRule.Kind.AntiCategory).categories("C", "A").editRefusal)
+    }
+
+    private fun SchedulerState.sport(vararg of: String): SchedulerState {
+        val s = if (categories.any { it.title == "Sport" }) this else then(SchedulerIntent.CreateCategory("Sport"))
+        return of.fold(s) { at, t -> at.then(SchedulerIntent.SetElementCategories(at.key(t), ElementCategories.of(at, at.key(t)) + at.sportKey())) }
+    }
+    private fun SchedulerState.sportKey() = org.example.project.scheduler.domain.ElementTree.categoryKey(categories.single { it.title == "Sport" }.id)
+    private fun SchedulerState.describe(kind: GraphRule.Kind, element: String, what: GraphRule.Kind, vararg of: String) =
+        then(SchedulerIntent.SetGraphRules(GraphRules.described(kind, element), what, of.toList()))
+
+    /** *"a node can be referenced by elements, but can also have lists for ascendants or descendant it must or must not have"*. */
+    @Test
+    fun a_list_refuses_what_it_describes() {
+        val s = created("A", "B", "C", "X").sport("A").let { it.describe(GraphRule.Kind.AntiCategory, it.key("C"), GraphRule.Kind.OnlyUnder, it.sportKey()) }
+        assertEquals(1, s.graphRules.size)
+        assertNotNull(s.categories("C", "A").editRefusal)
+        assertNotNull(s.categories("B", "A").categories("C", "B").editRefusal)
+        val under = s.categories("C", "B")
+        assertEquals(null, under.editRefusal)
+        // What gets the category is refused above C from then on, by the edit that gives it.
+        assertNotNull(under.sport("B").editRefusal)
+        // All of it holds: with X below it too.
+        val both = s.describe(GraphRule.Kind.AntiCategory, s.key("C"), GraphRule.Kind.OnlyOver, s.key("X"))
+        assertEquals(null, both.categories("C", "A").editRefusal)
+        assertNotNull(both.categories("X", "A").categories("C", "A").editRefusal)
+        assertNotNull(both.categories("C", "A").categories("X", "A").editRefusal)
+        // By the other list.
+        val below = created("A", "B", "C").sport("B").let { it.describe(GraphRule.Kind.AntiSub, it.key("A"), GraphRule.Kind.OnlyUnder, it.sportKey()) }
+        assertNotNull(below.then(SchedulerIntent.SetElementCategories(below.key("B"), listOf(below.key("A"), below.sportKey()))).editRefusal)
+        assertNotNull(below.categories("B", "A").sport("B").editRefusal)
+        assertEquals(null, below.categories("C", "A").editRefusal)
+        // Without a characteristic it describes nothing.
+        assertEquals(null, below.describe(GraphRule.Kind.AntiSub, below.key("A"), GraphRule.Kind.OnlyUnder).categories("B", "A").editRefusal)
+    }
+
+    /** Written one list at a time: what is there already is said, not refused, and no other edit is for it. */
+    @Test
+    fun a_description_is_written_whatever_is_there() {
+        val there = created("A", "B", "C").sport("A").categories("C", "A")
+        val s = there.describe(GraphRule.Kind.AntiCategory, there.key("C"), GraphRule.Kind.OnlyUnder, there.sportKey())
+        assertEquals(null, s.editRefusal)
+        assertEquals(1, s.graphRules.size)
+        assertEquals(listOf(s.key("A")), GraphRules.brokenOf(s, GraphRule.Kind.AntiCategory, s.key("C")))
+        assertEquals(null, s.categories("B", "A").editRefusal)
+        // Every characteristic can be given, in any order, and taken out.
+        for (what in GraphRules.CHARACTERISTICS) {
+            val one = there.describe(GraphRule.Kind.AntiCategory, there.key("C"), what, there.key("B"))
+            assertEquals(null, one.editRefusal, what.name)
+            assertEquals(1, one.graphRules.size, what.name)
+            assertEquals(emptyList(), one.describe(GraphRule.Kind.AntiCategory, one.key("C"), what).graphRules)
+        }
+    }
+
+    @Test
+    fun a_sub_list_has_none_of_those_it_describes_in_between() {
+        val named = asWritten().sport()
+        val list = named.listId("A")
+        val s = named.describe(GraphRule.Kind.MidNode, list, GraphRule.Kind.OnlyUnder, named.sportKey())
+        assertEquals(asWritten().hosts(), s.hosts())
+        // D and E get the category: they no longer stand between, and the plan is another.
+        val after = s.sport("D", "E")
+        assertEquals(example().hosts(), after.hosts())
+        assertTrue(SchedulerDomain.schedulingSignature(after) != SchedulerDomain.schedulingSignature(named.sport("D", "E")))
+        assertEquals(example().hosts(), named.sport("D").let { it.describe(GraphRule.Kind.AntiCategory, it.key("A"), GraphRule.Kind.OnlyUnder, it.sportKey()) }.hosts())
+        // Stored, and undone.
+        val read = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(after)))
+        assertEquals(after.graphRules, read.graphRules)
+        assertEquals(after.hosts(), read.hosts())
+        assertEquals(emptyList(), s.then(SchedulerIntent.Undo).graphRules)
+        assertEquals(s.graphRules, s.then(SchedulerIntent.Undo, SchedulerIntent.Redo).graphRules)
     }
 
     @Test

@@ -133,7 +133,9 @@ object TaskLanes {
         val group: Map<TaskId, String> = state.categorySubLists.mapNotNull { m -> taskOf(m.element)?.let { it to m.list } }.toMap()
 
         /** What the lists of the graph refuse ([GraphRules]). */
-        val rules = GraphRules.OfTasks(state.graphRules)
+        val rules: GraphRules.OfTasks by lazy {
+            GraphRules.OfTasks(state.graphRules) { of -> reached.filter { GraphRules.matches(SearchDomain.taskKey(it), of, ::keysAbove) } }
+        }
 
         /** The tasks each is under in the tree: not the root of all trees for one that holds none of its time (created as no one's child). */
         val inTree = HashMap<TaskId, LinkedHashSet<TaskId>>()
@@ -330,7 +332,7 @@ object TaskLanes {
         private val keysAbove = HashMap<String, Set<String>>()
 
         /** Every element [key] is under, at any height: tasks, categories, any other. */
-        private fun keysAbove(key: String): Set<String> = keysAbove.getOrPut(key) {
+        internal fun keysAbove(key: String): Set<String> = keysAbove.getOrPut(key) {
             val out = LinkedHashSet<String>()
             val open = ArrayDeque(listOf(key))
             while (open.isNotEmpty()) {
@@ -344,18 +346,7 @@ object TaskLanes {
         }
 
         /** Whether [task] has every one of [characteristics]. */
-        private fun matches(task: TaskId, characteristics: List<GraphRule>): Boolean {
-            val key = SearchDomain.taskKey(task)
-            return characteristics.all { of ->
-                when (of.kind) {
-                    GraphRule.Kind.OnlyUnder -> of.other in keysAbove(key)
-                    GraphRule.Kind.OnlyNotUnder -> of.other !in keysAbove(key)
-                    GraphRule.Kind.OnlyOver -> key in keysAbove(of.other)
-                    GraphRule.Kind.OnlyNotOver -> key !in keysAbove(of.other)
-                    else -> true
-                }
-            }
-        }
+        private fun matches(task: TaskId, characteristics: List<GraphRule>): Boolean = GraphRules.matches(SearchDomain.taskKey(task), characteristics, ::keysAbove)
 
         /** Those of [guests] that take a part of what they are under: one whose priority is pinned has that one, wherever it stands. */
         internal fun sharing(guests: Map<TaskId, List<TaskId>>): Map<TaskId, List<TaskId>> =

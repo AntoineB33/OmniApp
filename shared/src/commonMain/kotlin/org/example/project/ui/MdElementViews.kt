@@ -668,6 +668,7 @@ internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result
             ElementSelectorField(state, null, org.example.project.scheduler.domain.GraphRules.of(state, list, rules), { chosen ->
                 run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetGraphRules(list, rules, chosen)))
             }, "$rowId/sub-list-between")
+            DescribedFields(state, listOf(list), rules, run, rowId)
         }
     }
 }
@@ -679,8 +680,10 @@ internal fun GraphRulesFields(state: SchedulerState, added: List<SearchDomain.Re
     Column(Modifier.fillMaxWidth()) {
         NoteText("Never above, among the categories:")
         GraphRulesField(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiCategory, run, rowId)
+        DescribedFields(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiCategory, run, rowId)
         NoteText("Never below, among what is in this category:")
         GraphRulesField(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiSub, run, rowId)
+        DescribedFields(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiSub, run, rowId)
         // (the graph takes tasks alone in)
         if (keys.isNotEmpty() && added.all { it is SearchDomain.TaskResult }) {
             val rules = org.example.project.scheduler.domain.GraphRules
@@ -696,6 +699,29 @@ internal fun GraphRulesFields(state: SchedulerState, added: List<SearchDomain.Re
                 NoteText(if (taken.isEmpty()) "No other task can stand there now: those of a sub-list keep to it" + (if (rules.CHARACTERISTICS.any { rules.of(state, key, it).isNotEmpty() }) ", or none is as asked above." else ".") else "Also below it: $taken")
             }
         }
+    }
+}
+
+/** What the list [kind] of [keys] refuses without naming it, by what is above and below it ([org.example.project.scheduler.domain.GraphRules.described]). */
+@androidx.compose.runtime.Composable
+private fun DescribedFields(state: SchedulerState, keys: List<String>, kind: org.example.project.scheduler.domain.GraphRule.Kind, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val rules = org.example.project.scheduler.domain.GraphRules
+    val described = keys.map { rules.described(kind, it) }
+    var opened by androidx.compose.runtime.remember(described) { androidx.compose.runtime.mutableStateOf(false) }
+    if (!opened && state.graphRules.none { it.element in described }) {
+        FrameButton("or say what they have above and below them", enabled = keys.isNotEmpty()) { opened = true }
+        return
+    }
+    NoteText("Nor any that is all of this:")
+    for (of in rules.CHARACTERISTICS) {
+        NoteText(rules.characteristicLabel(of, "Those"))
+        GraphRulesField(state, described, of, run, "$rowId/" + kind.name)
+    }
+    if (kind != org.example.project.scheduler.domain.GraphRule.Kind.MidNode) {
+        val there = androidx.compose.runtime.remember(keys, state.graphRules, state.tasks, state.cells, state.lists, state.panels, state.categories, state.elementLinks, state.elementCategories, state.mdElements) {
+            SearchDomain.resolve(state, keys.flatMap { rules.brokenOf(state, kind, it) }.distinct(), { emptyMap() }).joinToString(", ") { it.name }
+        }
+        if (there.isNotEmpty()) NoteText("There already, and left there: $there")
     }
 }
 

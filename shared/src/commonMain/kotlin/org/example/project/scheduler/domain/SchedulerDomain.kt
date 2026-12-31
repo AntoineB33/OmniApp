@@ -8023,6 +8023,10 @@ object SchedulerDomain {
             for (r in state.graphRules.sortedBy { it.id }) result = 31 * result + r.id.hashCode()
             // (what is taken in follows the categories of the tasks too, when a characteristic names one)
             for ((p, of) in TaskDag.takenIn(state)) result = 31 * result + (p + ">" + of).hashCode()
+            if (state.graphRules.any { GraphRules.describedOf(it.element) != null }) {
+                val hosts = TaskLanes.underOf(state)?.placement?.hosts.orEmpty().map { (group, of) -> group.toString() + ">" + of }.sorted()
+                result = 31 * result + hosts.hashCode()
+            }
             for (p in state.categoryPriorities.sortedBy { it.id }) result = 31 * result + p.id.hashCode() + p.share.hashCode()
         }
         return result

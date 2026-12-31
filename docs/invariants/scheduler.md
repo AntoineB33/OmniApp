@@ -450,6 +450,13 @@ User 2026-12-28 (`docs/general/directed graph.md`; `TaskLanes`, `SchedulerDomain
   **Agent readings**: what stands under another it comes with is not repeated beside it; a task that holds a sub-list takes none in (*"with no
   other elements in the sub-list"*); of two that would take each other in, the highest does, then the first by id; a task that needs several
   categories at once stays where they meet. It says what time a task is given, never that it must run during the one that takes it in.
+- **A list of the graph refuses what it describes as well as what it names** (*"a node can be referenced by elements, but can also have lists for
+  ascendants or descendant it must or must not have"*; `GraphRules.described`: one description for each "never above", "never below" and "none in
+  between" list, its characteristics the four of `CHARACTERISTICS`, all of them holding; none, and it refuses nothing). The tasks that match become named ones
+  before the DAG reads the lists (`OfTasks`), so there is no second path; a match changes the plan's signature by the hosts it moves.
+  **Agent readings**: **writing a description is never refused** — it is written one list at a time and says too much until the last — and what
+  breaks it already is said beside it and left (`brokenOf`); an edit after it that puts there one more is refused, whether it moves the element or makes it match. The root
+  of all trees is never described: it is above everything.
 - **A sub-list's node P is a category all its members have** (`ElementCategories.associatedTo`), never stored beside them: what joins the
   sub-list gets it. The direct parents and children of an element are its places in the tree (`ElementTree`).
 - **A task that arrives beside tasks of a sub-list joins it** (user 2026-12-29; `SiblingsAsSubLists.afterEdit`, run after every edit, undo

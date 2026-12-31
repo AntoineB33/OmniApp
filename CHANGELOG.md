@@ -8,12 +8,21 @@ Newest first within each section.
 
 ---
 
+### The lists of what must not be there describe elements too — 2026-12-31
+
+User, `docs/general/directed graph.md` § *Definition*: *"a node can be referenced by elements, but can also have lists for ascendants or
+descendant it must or must not have"*, and *"Go on with it"*.
+- **"or say what they have above and below them"**, under "Never above", "Never below" and a sub-list's "With none of these in between".
+- **Writing one is never refused**; what breaks it already is listed beside it. Later edits that would add to that are.
+- **Older rows**: none.
+- `TaskDagTest`. Client rebuild; no Supabase deploy.
+
 ### Characteristics of the others a task allows — 2026-12-31
 
 User, `docs/general/directed graph.md` § *Definition*: *"or if the only other elements allowed are elements that match characteristics"*, and *"Go on
 with it"*.
 - **Under the option, once unchecked: the elements those taken in must have, or must not have, above and below them.** All of it holds.
-- **Not yet**: characteristics in the other lists (never above or below, the sub-lists), and others than what is above and below.
+- **Not yet**: characteristics others than what is above and below.
 - **Older rows**: none.
 - `TaskDagTest`. Client rebuild; no Supabase deploy.
 

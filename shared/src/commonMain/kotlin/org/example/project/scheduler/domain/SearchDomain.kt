@@ -8401,7 +8401,7 @@ object SearchDomain {
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row))
             AddedAction.ElementAllCategories -> ElementCategories.of(state, keyOf(row)).toSet()
             AddedAction.ElementSubList -> ElementCategories.besides(state, keyOf(row)).toSet()
-            AddedAction.ElementNever -> GraphRules.OF_ELEMENTS.map { GraphRules.of(state, keyOf(row), it).toSet() }
+            AddedAction.ElementNever -> GraphRules.listsOf(keyOf(row)).map { (of, kind) -> GraphRules.of(state, of, kind).toSet() }
             AddedAction.ElementInCategory -> ElementCategories.membersOf(state, keyOf(row)).toSet()
             AddedAction.ElementPriority -> ElementPriorities.of(state, keyOf(row))
             AddedAction.ElementTimers -> timersOf(state, keyOf(row)).toSet()
@@ -8568,6 +8568,7 @@ object SearchDomain {
             AddedAction.ElementSubList -> names(ElementCategories.besides(state, keyOf(row)))
             AddedAction.ElementNever ->
                 "above: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory)) + "; below: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub)) +
+                    (if (GraphRules.listsOf(keyOf(row)).any { (of, kind) -> of != keyOf(row) && GraphRules.of(state, of, kind).isNotEmpty() }) "; and those described" else "") +
                     if (GraphRules.allowsOthers(state, keyOf(row))) "; others allowed below" +
                         (if (GraphRules.CHARACTERISTICS.any { GraphRules.of(state, keyOf(row), it).isNotEmpty() }) " that match its characteristics" else "") else ""
             AddedAction.ElementInCategory -> names(ElementCategories.membersOf(state, keyOf(row)))
@@ -8924,9 +8925,9 @@ object SearchDomain {
             }
             AddedAction.ElementSubList ->
                 one(AddedCommand.Raw(SchedulerIntent.SetCategorySubList(listOf(keyOf(from)), ElementCategories.besides(state, keyOf(from)) + keyOf(from) + to.map(::keyOf))))
-            AddedAction.ElementNever -> GraphRules.OF_ELEMENTS.flatMap { rules ->
-                val of = GraphRules.of(state, keyOf(from), rules)
-                to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetGraphRules(keyOf(t), rules, of - keyOf(t)))) }
+            AddedAction.ElementNever -> GraphRules.listsOf(keyOf(from)).flatMapIndexed { i, (list, kind) ->
+                val of = GraphRules.of(state, list, kind)
+                to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetGraphRules(GraphRules.listsOf(keyOf(t))[i].first, kind, of - keyOf(t)))) }
             }
             // What is in it, put in each target; its priority; its timers, each target's other associations kept.
             AddedAction.ElementInCategory -> {
