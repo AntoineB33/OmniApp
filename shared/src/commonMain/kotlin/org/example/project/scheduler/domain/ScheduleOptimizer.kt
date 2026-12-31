@@ -480,6 +480,11 @@ class ScheduleOptimizer(
             candidates.add(completed to scoreOf(start, completed))
         }
         candidates.add(built to scoreOf(start, built))
+        // (what keeps a goal over any window where it clashes with another is found by many starts, not by moves)
+        if (model.windowGoals.isNotEmpty()) {
+            val instant = InstantSchedule(model).plan(start, untilU, forcedFirst, refusedFirst, firstAmong)
+            complete(start, instant, untilU, forcedFirst, refusedFirst, firstAmong, built, budget)?.let { candidates.add(it to scoreOf(start, it)) }
+        }
         for (seed in seeds) {
             val completed =
                 complete(start, seed, untilU, forcedFirst, refusedFirst, firstAmong, built, budget) ?: continue
@@ -642,7 +647,7 @@ class ScheduleOptimizer(
         val out = ArrayList<Run>()
         var u = start.u
         // What the runs give the quantities, where there are any: the constraint is checked as they are laid.
-        val quantified = if (model.qCount > 0) start.copy() else null
+        val quantified = if (model.constrained) start.copy() else null
         val sorted = runs.filter { it.task >= ScoreModel.IDLE && it.toU > u + ScoreModel.EPS }.sortedBy { it.fromU }
         var idx = 0
         var decided = false

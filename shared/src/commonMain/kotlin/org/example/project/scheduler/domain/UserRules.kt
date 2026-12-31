@@ -245,9 +245,9 @@ object UserRules {
     fun readTheMode(state: SchedulerState): Boolean =
         readTheLine(state) && runCatching { parse(formalOf(state.userRules)) }.getOrNull()?.modeRules?.isNotEmpty() == true
 
-    /** The part of the rules the formal engine reads: neither the totals of time ([TimeTotals]) nor the goals ([UserGoals]). */
+    /** The part of the rules the formal engine reads: neither the totals of time ([TimeTotals]) nor the goals ([UserGoals], [WindowGoals]). */
     private fun formalOf(text: String): String =
-        formal?.takeIf { it.first == text }?.second ?: spelled(UserGoals.withoutGoals(TimeTotals.withoutTotals(text))).also { formal = text to it }
+        formal?.takeIf { it.first == text }?.second ?: spelled(UserGoals.withoutGoals(WindowGoals.withoutGoals(TimeTotals.withoutTotals(text)))).also { formal = text to it }
 
     private var formal: Pair<String, String>? = null
 
@@ -303,6 +303,17 @@ object UserRules {
             } catch (e: IllegalArgumentException) {
                 return "These rules are refused: ${e.message}"
             }
+        val windowGoals =
+            try {
+                WindowGoals.goalsOf(text)
+            } catch (e: IllegalArgumentException) {
+                return "These rules are refused: ${e.message}"
+            }
+        WindowGoals.unknownElements(state, windowGoals).firstOrNull()?.let { name ->
+            val period = kindOfElement(state, name) != null || state.allPeriodKinds.any { PeriodKinds.periodTitle(it).equals(name, ignoreCase = true) }
+            return "These rules are refused because of\n${windowGoals.first { name in it.from + it.elements }.line}\n${showKind(name)} is no task nor category" +
+                (if (period) ": such a goal is about them. The eye break has its own, under its \"Optimization goals\"." else ".")
+        }
         val formal = formalOf(text)
         val rules =
             try {

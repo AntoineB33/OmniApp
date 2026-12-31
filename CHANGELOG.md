@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### How often a task comes back — 2026-12-31
+
+User, on the goals of the eye breaks' form about any task or category: *"Extend them"*.
+- **Now**: `- in any 3h, 10min of "Walk"` (`from "Work"`, `2 times`), a line of the user's rules written by "At least this often" (a task's "How long it takes",
+  a category's scheduler actions). Kept by both schedulers before the percentages, like a total of time. `WindowGoals`, `ScoreModel.windowGoals`.
+- No persisted field: the line is in `userRules`, synced and undone with them. **An older build** refuses the line where it reads the rules, so every
+  device needs the new one.
+- `WindowGoalsTest`, `WindowGoalsInTheSearchTest`. Client rebuild; no Supabase deploy.
+
 ### The goals of the eye breaks are the account's — 2026-12-31
 
 User: *"Any change of those set of rules and goals from real life contexts must naturally be included in what the two schedulers are able to solve

@@ -87,6 +87,8 @@ import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.CategoryId
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.domain.TimeTotals
+import org.example.project.scheduler.domain.UserRules
+import org.example.project.scheduler.domain.WindowGoals
 import org.example.project.scheduler.domain.UserGoals
 import org.example.project.scheduler.state.SchedulerState
 
@@ -2574,6 +2576,10 @@ private fun AddedActionBlocks(
                 run,
             )
         SearchDomain.AddedAction.TaskTimeTotal -> TimeTotalForm(state, tasks.map { it.title }.filter { it.isNotBlank() }.distinct(), nowMillis, run)
+        // User 2026-12-31: a goal of the form of the eye breaks' over the added tasks or categories ([WindowGoals]).
+        SearchDomain.AddedAction.TaskWindowGoal -> WindowGoalForm(state, tasks.map { it.title }.filter { it.isNotBlank() }.distinct(), run)
+        SearchDomain.AddedAction.CategoryWindowGoal ->
+            WindowGoalForm(state, SearchDomain.addedIds(added, SearchDomain.Kind.Category).mapNotNull { state.categoryById(CategoryId(it))?.title }.distinct(), run)
         // User 2026-12-09: a goal of the user's rules over the added tasks or categories ([UserGoals]).
         SearchDomain.AddedAction.TaskGoal -> GoalForm(state, tasks.map { it.title }.filter { it.isNotBlank() }.distinct(), run)
         SearchDomain.AddedAction.CategoryGoal ->
@@ -4630,6 +4636,75 @@ private fun TimeTotalForm(state: SchedulerState, elements: List<String>, nowMill
             if (elements.size > 1) "Together: the time of any of them counts. The scheduler lays what is missing ahead."
             else "The scheduler lays what is missing ahead, spread over the free time until the end.",
         )
+    }
+}
+
+/**
+ * User 2026-12-31 (*"Extend them"*): **how often the added elements must come back** — a line of the user's rules ([WindowGoals]), written by this
+ * form so a new user never writes the syntax: *in any* [3h] *from* [any other task], [1] *times* [10min] **Add**. Those already naming them are
+ * listed above it, each with its ✕.
+ */
+@Composable
+internal fun WindowGoalForm(state: SchedulerState, elements: List<String>, run: (SearchDomain.AddedCommand) -> Unit) {
+    if (elements.isEmpty()) {
+        NoteText("—")
+        return
+    }
+    val goals = remember(state.userRules) {
+        state.userRules.lines().filter(WindowGoals::isGoalLine).mapNotNull { line -> runCatching { line to WindowGoals.parse(line) }.getOrNull() }
+    }
+    val account = (LocalHeldAccount.current ?: state).userRules
+    fun write(text: String) = run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetUserRules(text)))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((line, goal) in goals.filter { (_, g) -> g.elements.any { it in elements } }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    WindowGoals.lineOf(goal.withinMillis, goal.from, goal.times, goal.lengthMillis, goal.elements).removePrefix("- "),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                CrossButton { write(account.lines().filterNot { it == line }.joinToString("\n")) }
+            }
+        }
+        var within by remember { mutableStateOf("") }
+        var from by remember { mutableStateOf("") }
+        var times by remember { mutableStateOf("1") }
+        var length by remember { mutableStateOf("") }
+        val withinMillis = TimeTotals.parseDuration(within)
+        val lengthMillis = TimeTotals.parseDuration(length)
+        val count = times.trim().toIntOrNull()?.takeIf { it in 1..WindowGoals.MOST_TIMES }
+        val fromKnown = from.isBlank() || UserRules.tasksOfElement(state, from.trim()).isNotEmpty()
+        @Composable
+        fun Field(value: String, placeholder: String, width: Int, wrong: Boolean, onChange: (String) -> Unit) = OutlinedTextField(
+            value = value, onValueChange = onChange, singleLine = true, isError = value.isNotBlank() && wrong,
+            placeholder = { Text(placeholder) }, modifier = Modifier.width(width.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("in any", style = MaterialTheme.typography.bodyMedium)
+            InfoHint("A duration: 3h, 90min, 1h30min. A night, or an hour with nothing planned, is no part of it.") {
+                Field(within, "3h", 90, withinMillis == null) { within = it }
+            }
+            Text("from", style = MaterialTheme.typography.bodyMedium)
+            InfoHint("The task or category those hours are counted from. Empty: any other task.") {
+                Field(from, "any other task", 170, !fromKnown) { from = it }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("have", style = MaterialTheme.typography.bodyMedium)
+            InfoHint("How many separate times, 1 to ${WindowGoals.MOST_TIMES}.") { Field(times, "1", 64, count == null) { times = it } }
+            Text(if (count == 1) "time" else "times", style = MaterialTheme.typography.bodyMedium)
+            InfoHint("How long each lasts at least: 10min, 1h.") { Field(length, "10min", 90, lengthMillis == null) { length = it } }
+        }
+        val problem = if (withinMillis != null && lengthMillis != null && count != null) WindowGoals.problemOf(withinMillis, count, lengthMillis) else null
+        if (problem != null) NoteText("This cannot be had: $problem.", color = MaterialTheme.colorScheme.error)
+        if (!fromKnown) NoteText("\"${from.trim()}\" is no task nor category.", color = MaterialTheme.colorScheme.error)
+        FrameButton("Add", enabled = withinMillis != null && lengthMillis != null && count != null && problem == null && fromKnown) {
+            val line = WindowGoals.lineOf(withinMillis!!, listOfNotNull(from.trim().takeIf { it.isNotEmpty() }), count!!, lengthMillis!!, elements)
+            write(if (account.isBlank()) line else account.trimEnd() + "\n" + line)
+            within = ""
+            length = ""
+        }
+        NoteText(if (elements.size > 1) "Any of them counts, one after the other too." else "The scheduler keeps it before the percentages, wherever the task may be.")
     }
 }
 

@@ -108,6 +108,8 @@ internal object ScheduleFill {
         val minimumWeight: Double = 1.0,
         /** `docs/scheduler_score.md` § *Quantities by a date*: the totals of presence the plan keeps ([ScoreModel.quantities]). */
         val quantities: List<PlanQuantity> = emptyList(),
+        /** § *Goals over any window* ([WindowGoals]): the past they go on from is read here, from [history]. */
+        val windowGoals: List<PlanWindowGoal> = emptyList(),
         /** The tier of criterion 2 ([ScoreModel.minimumTierOffset]): where the user's goals line puts `MinimumTimes`. */
         val minimumTierOffset: Int = 0,
         /**
@@ -401,7 +403,7 @@ internal object ScheduleFill {
         // from this fill's start, no past replayed, nothing scored. Only where the user's totals of time are new to that
         // script does the instant schedule below plan it as before: a set of rules the user customized may miss the pace.
         val repairable = input.adopted
-        if (input.instant && repairable != null && (quantities.isEmpty() || input.sameRules)) {
+        if (input.instant && repairable != null && (quantities.isEmpty() && input.windowGoals.isEmpty() || input.sameRules)) {
             org.example.project.perf.InstantTrace.mark("fill: repair")
             val model = modelOf(input, quantities, input.startMillis, to)
             val emitU = model.uAt(emitEnd)
@@ -447,7 +449,7 @@ internal object ScheduleFill {
 
         // The rules already repeat: unroll them, if nothing they did not see has changed.
         val cycle = input.cycle
-        if (cycle != null && adoptedSeed == null && input.quantities.none { it.toMillis > input.startMillis } && cycle.ruleStateHash == ruleStateHash && input.forcedFirst == null &&
+        if (cycle != null && adoptedSeed == null && input.windowGoals.isEmpty() && input.quantities.none { it.toMillis > input.startMillis } && cycle.ruleStateHash == ruleStateHash && input.forcedFirst == null &&
             input.refusedFirst == null && linePoints(input).isEmpty() && cycle.anchorMillis <= input.startMillis
         ) {
             val modelFrom = minOf(from, cycle.anchorMillis)
@@ -477,7 +479,8 @@ internal object ScheduleFill {
         val limit = input.repeatBeyondMillis
         // § *Quantities by a date*: the search reaches the end of every quantity — a repetition unrolled before it would
         // not keep it.
-        val approximate = limit != null && emitEnd >= limit && input.quantities.none { it.toMillis > limit }
+        // (and a goal over any window is kept where the search went: what is repeated was not asked)
+        val approximate = limit != null && emitEnd >= limit && input.windowGoals.isEmpty() && input.quantities.none { it.toMillis > limit }
         val searchUntil = if (approximate) model.uAt(limit!!) else model.uEnd
         val emitU = model.uAt(emitEnd)
         val engineSeed = ruleEngineSeed(input, among)
@@ -496,7 +499,7 @@ internal object ScheduleFill {
         // OR-Tools' native library (~1 s once), which a display fill on the UI thread must never pay.
         val optimizer = ScheduleOptimizer(model, solver = if (input.budget.granted()) platformScheduleSolver() else null)
         var plan = optimizer.plan(cursor, searchUntil, forcedFirst, refusedFirst, input.alternatives, seeds, input.budget, among, checked)
-        var settled = settle(model, plan.runs, ruleStateHash, approximate, emitU)
+        var settled = if (input.windowGoals.isEmpty()) settle(model, plan.runs, ruleStateHash, approximate, emitU) else plan.runs to null
         if (settled.second == null && searchUntil < model.uEnd - ScoreModel.EPS) {
             // Nothing repeats here (the environment ahead is not uniform): the search has to reach the horizon itself.
             plan = optimizer.plan(cursor, model.uEnd, forcedFirst, refusedFirst, input.alternatives, seeds + listOf(plan.runs), input.budget, among, checked)
@@ -513,6 +516,7 @@ internal object ScheduleFill {
         ScoreModel(
             input.ruleState, input.blocks, windowsFor(input.periods, input.ruleState, fromMillis, toMillis), fromMillis, toMillis,
             input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution, given = input.given,
+            windowGoals = input.windowGoals.map { WindowGoals.at(it, input.history, input.startMillis) },
         )
 
     /**
@@ -957,6 +961,7 @@ internal object ScheduleFill {
                 from?.lag?.copyOf() ?: DoubleArray(size), DoubleArray(size) { uNow }, uNow, real.run, real.runLen, 0.0, uNow,
                 real.qServed.copyOf(), DoubleArray(real.tiers.size), windowsU = uNow - age,
                 m1 = from?.m1?.copyOf() ?: DoubleArray(size), m2 = from?.m2?.copyOf() ?: DoubleArray(size),
+                gEnds = real.gEnds.copyOf(), gBegun = real.gBegun.copyOf(),
             )
         }
         if (!hasPast || fromScratch.n != model.n) return Join(placed(null, 0.0), emptyList())

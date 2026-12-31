@@ -74,8 +74,8 @@ internal class ScheduleImprover(
         var total = taskCost.fold(panels.shortfalls(asIs)) { acc, c -> Scores.plus(acc, c) }
         // § *Quantities by a date* comes before the score: a move that leaves a quantity shorter is never taken, and one
         // that brings it closer is, whatever it costs.
-        fun deficitOf(m: Move) = model.quantityDeficit(start, buildList { m.each(segs) { add(Triple(it.task, it.from, it.to)) } }, untilU)
-        var deficit = if (model.qCount > 0) deficitOf(asIs) else 0.0
+        fun deficitOf(m: Move) = model.deficit(start, buildList { m.each(segs) { add(Triple(it.task, it.from, it.to)) } }, untilU)
+        var deficit = if (model.constrained) deficitOf(asIs) else 0.0
 
         fun tryMove(m: Move, affected: IntArray): Boolean {
             if (scored >= budget) return false
@@ -91,7 +91,7 @@ internal class ScheduleImprover(
                 val c = if (a >= 0) taskCost(segs, m, i).also { fresh[a] = it } else taskCost[i]
                 for (t in next.indices) next[t] += c[t]
             }
-            val nextDeficit = if (model.qCount > 0) deficitOf(m) else 0.0
+            val nextDeficit = if (model.constrained) deficitOf(m) else 0.0
             if (nextDeficit > deficit + ScoreModel.EPS) return false
             if (nextDeficit >= deficit - DEFICIT_TIE_MILLIS && !Scores.better(next, total)) return false
             deficit = nextDeficit

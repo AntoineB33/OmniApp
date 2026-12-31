@@ -7818,6 +7818,11 @@ object SchedulerDomain {
                     minimumTierOffset = UserGoals.minimumTierOffset(state),
                     // User 2026-12-09: the totals of time of the user's rules, kept by the search itself.
                     quantities = TimeTotals.quantitiesOf(working, nowMillis).let { all -> if (lanes == null) all else all.filter { q -> q.members.any { it in orderedIds } } },
+                    windowGoals = WindowGoals.of(working).let { all ->
+                        // (what another lane's tasks ask of this one's is asked whoever is there: where they are is not known here)
+                        if (lanes == null) all
+                        else all.filter { g -> g.members.any { it in orderedIds } }.map { g -> if (g.from?.none { it in orderedIds } == true) g.copy(from = null) else g }
+                    },
                     instant = instant,
                     sameRules = sameRules,
                     leftEmpty = leftEmpty,

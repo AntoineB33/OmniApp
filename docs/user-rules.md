@@ -124,6 +124,25 @@ nor names an absolute instant (C23: where 0 is is not defined), so both are said
   pre-placed and emits a panel for each (`fillScheduleUninstrumented`'s `generated`). Before 2026-12-09 it counted them
   and drew none, so a formal rule placing a task (`"gym" → "Work" on [l, l + 1h]`) was planned around but never shown.
 
+## How often a task comes back (2026-12-31)
+
+    - in any 3h, 10min of "Walk"
+    - in any 2h from "Work", 2 times 5min of "Walk" or "Stretch"
+
+The form of the *"Eye breaks"* goals of the default constraints, about any task or category: *there must be as few i as possible where
+i = [s, s + 3h], s has another task (after `from`: one of those), and i isn't overlapped by a "Walk" stretch of 10 minutes; if they are, the distance
+to extend i must be as low as possible.* Several times: that many separate stretches (`WindowGoals`).
+
+- **Written by a form**: a task's actions › How long it takes › **At least this often**, and a category's own actions, same name.
+- **Three hours are three hours of the time the scheduler fills**: an hour or more with nothing on the line (a night) is no part of them. A
+  stretch goes on over a pause of 15 min at most (an eye break).
+- **A constraint of the search**, before the percentages and the user's goals, read by both schedulers (`docs/scheduler_score.md` § *Goals over any
+  window*). Where the task may not be, it comes as soon as it may; the lived line says how long it has waited.
+- **Refused** when it does not read, names no task nor category, or leaves no time for anything else (4 times 10 min in any 30 min). The eye break has
+  its own goals, under its "Optimization goals".
+- **Not read**: an "or" between two ways (*one of 10 min or two of 5*), which the eye breaks' goals have; a name in a `goals:` line.
+- With tasks that may be at the same time, each lane is planned alone: one of "Walk or Stretch" in each lane keeps it on its own.
+
 ## Goals
 
 User 2026-12-09: *"The user can customize as much as they want the optimization goals"*. One `goals:` line, in the

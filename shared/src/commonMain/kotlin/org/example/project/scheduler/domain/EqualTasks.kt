@@ -61,7 +61,7 @@ internal object EqualTasks {
         val (a, b) = input.ruleState.takeIf { it.size == 2 } ?: return null
         if (abs(a.priority - b.priority) > 1e-9 * a.priority || a.priority <= 0.0 || a.minimumMillis != b.minimumMillis || a.minimumMillis < LEAST_MINIMUM_MILLIS) return null
         if (listOf(a, b).any { it.credits.isNotEmpty() || it.goalTier != null }) return null
-        if (input.ruleStates != null || input.quantities.isNotEmpty() || input.given.isNotEmpty() || input.minimumTierOffset != 0) return null
+        if (input.ruleStates != null || input.quantities.isNotEmpty() || input.windowGoals.isNotEmpty() || input.given.isNotEmpty() || input.minimumTierOffset != 0) return null
         if (input.forcedFirst != null || input.refusedFirst != null || input.minimumWeight <= 0.0) return null
         val now = input.startMillis
         val unit = a.minimumMillis.toDouble()

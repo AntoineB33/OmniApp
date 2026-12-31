@@ -70,6 +70,8 @@ class ScoreModel(
      * same. Each task's error jumps there by what it has of the stretch less its share of it.
      */
     given: List<PlanBlock> = emptyList(),
+    /** § *Goals over any window* ([WindowGoals]): a constraint of the search like [quantities], kept wherever it can be. */
+    val windowGoals: List<PlanWindowGoal> = emptyList(),
 ) {
     /**
      * The priorities along the wall timeline: [at] is right-continuous and changes only at [edges] (a moving stretch is
@@ -153,7 +155,20 @@ class ScoreModel(
 
     /** [cursor]'s score, tier by tier ([Scores]). */
     fun scoreOf(cursor: ScoreCursor): DoubleArray =
-        if (tierCount == 1) doubleArrayOf(cursor.cost) else cursor.tiers.copyOf().also { it[presenceTier] = cursor.cost }
+        (if (tierCount == 1) doubleArrayOf(cursor.cost) else cursor.tiers.copyOf().also { it[presenceTier] = cursor.cost })
+            .also { if (gCount > 0) it[0] += LATE_COST * (cursor.late + overdue(cursor)) }
+
+    /** By how much the stretches asked for by now and not there yet are late. */
+    private fun overdue(cursor: ScoreCursor): Double {
+        if (cursor.gBegun.size < gCount) return 0.0
+        var late = 0.0
+        for (k in 0 until gCount) {
+            val due = dueOf(k, cursor.gEnds)
+            val began = cursor.gBegun[k]
+            if (due != NONE) late += ((if (began.isNaN() || whole(k, cursor)) cursor.u else began) - due).coerceAtLeast(0.0)
+        }
+        return late
+    }
 
     /** [scoreOf] with [presenceLowerBound] added to the presence's tier: a lower bound of every completion, tier by tier. */
     fun scoreWith(cursor: ScoreCursor, presenceLowerBound: Double): DoubleArray =
@@ -161,6 +176,38 @@ class ScoreModel(
     // --- § *Quantities by a date*: set by [initQuantities], once the pieces are cut.
     /** How many quantities the plan keeps. */
     val qCount: Int = quantities.size
+
+    // --- § *Goals over any window*: set by [initWindowGoals], once the pieces are cut.
+    private val gCount: Int = windowGoals.size
+    private val gMember: Array<BooleanArray> = Array(gCount) { k -> BooleanArray(n) { i -> tasks[i].id in windowGoals[k].members } }
+    private val gAsks: Array<BooleanArray> = Array(gCount) { k -> BooleanArray(n) { i -> windowGoals[k].from?.let { tasks[i].id in it } ?: true } }
+    private val gLength: DoubleArray = DoubleArray(gCount) { windowGoals[it].lengthMillis.toDouble() }
+
+    /** Stretches of goal `k` are laid no closer than half as far apart as they would be evenly. */
+    private val gApart: DoubleArray = DoubleArray(gCount) { k ->
+        windowGoals[k].let { WindowGoals.evenlyApart(it.withinMillis, it.times, it.lengthMillis) } / 2.0
+    }
+
+    /**
+     * Where goal `k` is counted from on the schedulable clock, and since when the line is in one of its stretches. From [gAt]`[k]` on, the end
+     * there of the oldest window that still asks for 1, 2… [PlanWindowGoal.times] of them ([NONE]: none does).
+     */
+    private val gFromU = DoubleArray(gCount)
+    private val gAt = IntArray(gCount + 1).also { for (k in 0 until gCount) it[k + 1] = it[k] + windowGoals[k].times }
+    private val gEnds = DoubleArray(gAt[gCount]) { NONE }
+    private val gBegun = DoubleArray(gCount) { Double.NaN }
+
+    /** Where a whole stretch of goal `k` may begin: [from, to] pairs in order; and the pieces its tasks may run in. */
+    private var gStarts: Array<DoubleArray> = emptyArray()
+    private var gAvail: Array<BooleanArray> = emptyArray()
+
+    /** Where a pause ends a stretch ([WindowGoals.SAME_STRETCH_MILLIS]), on the schedulable clock; the long gaps' ([WindowGoals.LONG_GAP_MILLIS]) wall start and length. */
+    private var cutU = DoubleArray(0)
+    private var gapStart = LongArray(0)
+    private var gapLength = LongArray(0)
+
+    /** Whether the search has a constraint to keep: a cursor is then asked, not the clock alone. */
+    val constrained: Boolean get() = qCount > 0 || gCount > 0
     /** Whether task `i` is one of quantity `k`'s. */
     private val qMember: Array<BooleanArray> =
         Array(qCount) { k -> BooleanArray(n) { i -> tasks[i].id in quantities[k].members } }
@@ -458,6 +505,7 @@ class ScoreModel(
         pieceShare = Array(pieceCount) { p -> localShares(pieceNeed[p], pPriority[p]) }
         saturateLongBlocks()
         initQuantities()
+        initWindowGoals()
 
         // --- compensation coefficients
         compA = Array(pieceCount) { DoubleArray(n) }
@@ -938,22 +986,273 @@ class ScoreModel(
     }
 
     /** [candidatesAt] where [cursor] stands, the quantities kept. */
-    fun candidatesAt(cursor: ScoreCursor): List<Int> = if (qCount == 0) candidatesAt(cursor.u) else restrict(candidatesAt(cursor.u), cursor)
+    fun candidatesAt(cursor: ScoreCursor): List<Int> = keepingGoals(if (qCount == 0) candidatesAt(cursor.u) else restrict(candidatesAt(cursor.u), cursor), cursor)
 
     /** [choicesAt] where [cursor] stands, the quantities kept: where one's slack is spent, its tasks alone. */
-    fun choicesAt(cursor: ScoreCursor): List<Int> = if (qCount == 0) choicesAt(cursor.u) else restrict(choicesAt(cursor.u), cursor)
+    fun choicesAt(cursor: ScoreCursor): List<Int> = keepingGoals(if (qCount == 0) choicesAt(cursor.u) else restrict(choicesAt(cursor.u), cursor), cursor)
 
     /**
      * [runLimit] from where [cursor] stands, the quantities kept: a run of a task that is not one of a quantity's ends
      * where it would have spent that quantity's slack.
      */
-    fun runLimit(i: Int, cursor: ScoreCursor): Double = keepingQuantities(i, cursor, runLimit(i, cursor.u))
+    fun runLimit(i: Int, cursor: ScoreCursor): Double = keepingGoals(i, cursor, keepingQuantities(i, cursor, runLimit(i, cursor.u)))
 
     /**
      * How far a stretch the user left empty in the script may go from where [cursor] stands
      * ([GeneratedScript.leftEmpty]): to the next pre-placed task, the quantities kept as by a run ([runLimit]).
      */
-    fun emptyLimit(cursor: ScoreCursor): Double = keepingQuantities(IDLE, cursor, nextFixedStart(cursor.u))
+    fun emptyLimit(cursor: ScoreCursor): Double = keepingGoals(IDLE, cursor, keepingQuantities(IDLE, cursor, nextFixedStart(cursor.u)))
+
+    // ----- § *Goals over any window*: the other constraint of the search ----------------------------------
+
+    /** Whether goal [k]'s tasks may run in piece [p]. */
+    private fun gAvailIn(k: Int, p: Int): Boolean = gAvail[k][p]
+
+    private fun mayBeIn(k: Int, p: Int): Boolean {
+        val fixed = pieceFixed[p]
+        if (fixed >= 0) return gMember[k][fixed]
+        for (i in 0 until n) if (gMember[k][i] && pieceMult[p][i] > 0.0) return true
+        return false
+    }
+
+    /** The long gaps, where each goal's stretches may begin, where it stands at first, and its target raised to what it takes at least. */
+    private fun initWindowGoals() {
+        if (gCount == 0) return
+        val us = ArrayList<Double>()
+        val starts = ArrayList<Long>()
+        val lengths = ArrayList<Long>()
+        var s = 0
+        while (s < wallStart.size) {
+            if (wallSchedulable[s]) { s++; continue }
+            val first = s
+            while (s < wallStart.size && !wallSchedulable[s]) s++
+            val length = wallEnd[s - 1] - wallStart[first]
+            if (length > WindowGoals.SAME_STRETCH_MILLIS) us += wallU0[first]
+            if (length >= WindowGoals.LONG_GAP_MILLIS) { starts += wallStart[first]; lengths += length }
+        }
+        cutU = us.toDoubleArray()
+        gapStart = starts.toLongArray()
+        gapLength = lengths.toLongArray()
+        gAvail = Array(gCount) { k -> BooleanArray(pieceCount) { p -> mayBeIn(k, p) } }
+        gStarts = Array(gCount) { k ->
+            val out = ArrayList<Double>()
+            fun put(from: Double, to: Double) {
+                // (what lies past the model goes on: the next plan has its end)
+                val last = if (to >= uEnd - EPS) to else to - gLength[k]
+                if (to > from + EPS && last >= from - EPS) { out += from; out += maxOf(from, last) }
+            }
+            var p = 0
+            while (p < pieceCount) {
+                if (!gAvailIn(k, p)) { p++; continue }
+                var from = pieceUStart[p]
+                while (p < pieceCount && gAvailIn(k, p)) p++
+                val to = pieceUStart[p - 1] + pieceULen[p - 1]
+                for (g in cutU) if (g > from + EPS && g < to - EPS) { put(from, g); from = g }
+                put(from, to)
+            }
+            out.toDoubleArray()
+        }
+        for (k in 0 until gCount) {
+            val goal = windowGoals[k]
+            gFromU[k] = uAt(goal.countFromMillis)
+            for ((r, waited) in goal.waitedMillis.withIndex()) if (waited != null) {
+                gEnds[gAt[k] + r] = uAt(after(maxOf(goal.countFromMillis, fromMillis), goal.withinMillis - waited)) - (waited - goal.withinMillis).coerceAtLeast(0L)
+            }
+            if (goal.stretchMillis > 0L) gBegun[k] = gFromU[k] - goal.stretchMillis
+            // What it takes at least is its target: no surplus after it. Where only some tasks ask for it, that is not known.
+            if (goal.from != null) continue
+            val g = gLength[k] / (gLength[k] + 2 * gApart[k])
+            for (p in 0 until pieceCount) if (pieceFixed[p] < 0 && gAvailIn(k, p)) raise(pieceShare[p], pieceMult[p], gMember[k], g)
+        }
+    }
+
+    /** By when goal [k]'s next stretch must begin for those after it to have their place, its windows ending at [ends]. */
+    private fun dueOf(k: Int, ends: DoubleArray): Double {
+        var due = NONE
+        for (r in 0 until windowGoals[k].times) {
+            val end = ends[gAt[k] + r]
+            if (end != NONE) due = minOf(due, end - r * (gLength[k] + gApart[k]))
+        }
+        return due
+    }
+
+    /** Where a window of goal [k] that begins at [u] ends. */
+    private fun windowEnd(k: Int, u: Double): Double = uAt(after(wallStartAt(u), windowGoals[k].withinMillis))
+
+    /** [wait] after the wall instant [from], the long gaps on the way left out; [from] where it is past. */
+    private fun after(from: Long, wait: Long): Long {
+        var to = from + wait.coerceAtLeast(0L)
+        for (g in gapStart.indices) if (gapStart[g] + gapLength[g] > from && gapStart[g] <= to) to += gapStart[g] + gapLength[g] - maxOf(gapStart[g], from)
+        return to
+    }
+
+    /**
+     * [task] served over `[from, to)`: where goal [k] stands after it, in [ends] and [begun]. What it answers is by how much a stretch that is
+     * whole now began too late.
+     */
+    private fun follow(k: Int, task: Int, from: Double, to: Double, ends: DoubleArray, begun: DoubleArray): Double {
+        if (to <= gFromU[k] + EPS) return 0.0
+        val a = maxOf(from, gFromU[k])
+        if (task < 0 || !gMember[k][task]) {
+            begun[k] = Double.NaN
+            val newest = gAt[k + 1] - 1
+            if (task >= 0 && gAsks[k][task] && ends[newest] == NONE) ends[newest] = windowEnd(k, a)
+            return 0.0
+        }
+        if (begun[k].isNaN()) begun[k] = a
+        var late = 0.0
+        // How far the stretch had come before this.
+        var had = a
+        fun upTo(end: Double) {
+            if (end - begun[k] < gLength[k] - EPS || had - begun[k] >= gLength[k] - EPS) return
+            val due = dueOf(k, ends)
+            if (due != NONE) late += (begun[k] - due).coerceAtLeast(0.0)
+            shift(k, ends)
+        }
+        for (g in cutU) if (g > begun[k] + EPS && g < to - EPS && g >= a - EPS) { upTo(g); begun[k] = g; had = g }
+        upTo(to)
+        return late
+    }
+
+    /** A stretch of goal [k] more: each window asks for one less. */
+    private fun shift(k: Int, ends: DoubleArray) {
+        for (r in gAt[k] until gAt[k + 1] - 1) ends[r] = ends[r + 1]
+        ends[gAt[k + 1] - 1] = NONE
+    }
+
+    /** Whether the stretch of goal [k] the line is in is one already. */
+    private fun whole(k: Int, cursor: ScoreCursor): Boolean = cursor.u - cursor.gBegun[k] >= gLength[k] - EPS
+
+    /**
+     * How far the stretch of goal [k] the line is in, or would begin here, may go for the next to have its place: several in a window are
+     * separate. [NONE]: as far as it likes.
+     */
+    private fun stretchEnd(k: Int, cursor: ScoreCursor): Double {
+        if (windowGoals[k].times < 2) return NONE
+        val began = cursor.gBegun[k]
+        val ends = if (!began.isNaN() && whole(k, cursor)) cursor.gEnds else cursor.gEnds.copyOf().also { shift(k, it) }
+        val due = dueOf(k, ends)
+        return if (due == NONE) NONE else maxOf(due - gApart[k], (if (began.isNaN()) cursor.u else began) + gLength[k])
+    }
+
+    /**
+     * Where goal [k]'s next stretch begins at the latest from where [cursor] stands, [due] then: the last place by when it is due, the first one after it where
+     * there is none left; here where the line is in one that no later one can replace. [NONE]: nothing asks for one.
+     */
+    private fun lastStart(k: Int, cursor: ScoreCursor, due: Double): Double {
+        if (due == NONE) return NONE
+        val u = cursor.u
+        val s = gStarts[k]
+        val lo = placeFrom(k, u)
+        placeBy(k, u, due).let { if (it != NONE) return it }
+        val begun = cursor.gBegun[k]
+        if (!begun.isNaN() && !whole(k, cursor)) {
+            var q = pieceAt(u)
+            var room = u
+            while (q in 0 until pieceCount && gAvailIn(k, q) && room - begun < gLength[k]) { room = pieceUStart[q] + pieceULen[q]; q++ }
+            val gap = cutU.firstOrNull { it >= u - EPS && it > begun + EPS } ?: uEnd
+            if (minOf(room, gap) - begun >= gLength[k] - EPS || minOf(room, gap) >= uEnd - EPS && room > u + EPS) return u
+        }
+        return if (lo < s.size / 2) maxOf(u, s[2 * lo]) else NONE
+    }
+
+    /** The first pair of [gStarts] that ends at [u] or after it. */
+    private fun placeFrom(k: Int, u: Double): Int {
+        val s = gStarts[k]
+        var lo = 0
+        var hi = s.size / 2
+        while (lo < hi) { val mid = (lo + hi) ushr 1; if (s[2 * mid + 1] < u - EPS) lo = mid + 1 else hi = mid }
+        return lo
+    }
+
+    /** The last place after [u] where a stretch of goal [k] may begin by [due]; [NONE]: there is none. */
+    private fun placeBy(k: Int, u: Double, due: Double): Double {
+        val s = gStarts[k]
+        var last = NONE
+        var j = placeFrom(k, u)
+        while (j < s.size / 2 && s[2 * j] <= due + EPS) { val x = minOf(s[2 * j + 1], due); if (x > u + EPS) last = x; j++ }
+        return last
+    }
+
+    /** Whether [i] here ends a stretch of a goal that could go on, with no place left for the next one in time: it goes on as far as it can. */
+    private fun leavesTooSoon(i: Int, cursor: ScoreCursor): Boolean = i >= 0 && (0 until gCount).any { k ->
+        !cursor.gBegun[k].isNaN() && !gMember[k][i] && gAsks[k][i] && windowGoals[k].times == 1 && whole(k, cursor) &&
+            placeBy(k, cursor.u, windowEnd(k, cursor.u)) == NONE
+    }
+
+    /** [lastStart] of every goal, each leaving the ones after it their place; [next]: what runs from here on, a window beginning with it. */
+    private fun lastStarts(cursor: ScoreCursor, next: Int = IDLE): DoubleArray {
+        val out = DoubleArray(gCount) { k ->
+            var due = dueOf(k, cursor.gEnds)
+            if (next >= 0 && !gMember[k][next] && gAsks[k][next] && cursor.gEnds[gAt[k + 1] - 1] == NONE) {
+                due = minOf(due, windowEnd(k, cursor.u) - (windowGoals[k].times - 1) * (gLength[k] + gApart[k]))
+            }
+            lastStart(k, cursor, due)
+        }
+        if (gCount < 2) return out
+        val order = (0 until gCount).filter { out[it] != NONE }.sortedByDescending { out[it] }
+        for (x in 1 until order.size) {
+            val k = order[x]
+            for (y in 0 until x) {
+                val next = order[y]
+                if ((0 until n).any { gMember[k][it] && gMember[next][it] }) continue
+                if (out[k] + gLength[k] > out[next]) out[k] = minOf(out[k], maxOf(cursor.u, out[next] - gLength[k]))
+            }
+        }
+        return out
+    }
+
+    private fun keepingGoals(base: List<Int>, cursor: ScoreCursor): List<Int> {
+        if (gCount == 0 || cursor.gBegun.size < gCount || pieceAt(cursor.u).let { it < 0 || pieceFixed[it] >= 0 }) return base
+        val at = lastStarts(cursor)
+        // (one the line is in already: the next is another, so something else comes first)
+        val now = (0 until gCount).filter { at[it] <= cursor.u + EPS && (cursor.gBegun[it].isNaN() || !whole(it, cursor)) }
+        if (now.isEmpty()) {
+            // (a stretch that is as long as the next one lets it)
+            val over = (0 until gCount).filter { !cursor.gBegun[it].isNaN() && stretchEnd(it, cursor) <= cursor.u + EPS }
+            val left = if (over.isEmpty()) base else base.filter { i -> i < 0 || over.none { gMember[it][i] } }.ifEmpty { base }
+            return if (cursor.gBegun.all { it.isNaN() }) left else left.filterNot { leavesTooSoon(it, cursor) }.ifEmpty { left }
+        }
+        // The stretch the line is in first, then those that satisfy the most of them.
+        val open = now.filter { !cursor.gBegun[it].isNaN() }.ifEmpty { now }
+        return base.filter { i -> i >= 0 && open.all { gMember[it][i] } }.ifEmpty { base.filter { i -> i >= 0 && open.any { gMember[it][i] } } }.ifEmpty { base }
+    }
+
+    private fun keepingGoals(i: Int, cursor: ScoreCursor, limit: Double): Double {
+        if (gCount == 0 || cursor.gBegun.size < gCount) return limit
+        val at = lastStarts(cursor, i)
+        var e = limit
+        var least = cursor.u
+        for (k in 0 until gCount) {
+            if (i >= 0 && gMember[k][i]) stretchEnd(k, cursor).let { if (it > cursor.u + EPS) e = minOf(e, it) }
+            if (at[k] == NONE) continue
+            if (i >= 0 && gMember[k][i]) {
+                // (one that has to be here now is not cut by the next)
+                if (at[k] <= cursor.u + EPS) least = maxOf(least, (if (cursor.gBegun[k].isNaN()) cursor.u else cursor.gBegun[k]) + gLength[k])
+            } else if (at[k] > cursor.u + EPS) {
+                e = minOf(e, at[k])
+            }
+        }
+        return maxOf(minOf(limit, maxOf(e, least)), cursor.u)
+    }
+
+    /** [quantityDeficit] of the goals over any window: by how much the stretches of [runs], in order, begin too late. */
+    fun windowLateness(start: ScoreCursor, runs: List<Triple<Int, Double, Double>>, untilU: Double): Double {
+        if (gCount == 0 || start.gBegun.size < gCount) return 0.0
+        val ends = start.gEnds.copyOf()
+        val begun = start.gBegun.copyOf()
+        var late = 0.0
+        for (k in 0 until gCount) {
+            for ((task, from, to) in runs) late += follow(k, task, maxOf(from, start.u), to, ends, begun)
+            val due = dueOf(k, ends)
+            if (due != NONE) late += ((if (begun[k].isNaN()) untilU else begun[k]) - due).coerceAtLeast(0.0)
+        }
+        return late
+    }
+
+    /** By how much [runs] miss what is asked before the score: the quantities by a date, and the goals over any window. */
+    fun deficit(start: ScoreCursor, runs: List<Triple<Int, Double, Double>>, untilU: Double): Double =
+        quantityDeficit(start, runs, untilU) + windowLateness(start, runs, untilU)
 
     private fun keepingQuantities(i: Int, cursor: ScoreCursor, limit: Double): Double {
         var e = limit
@@ -1080,7 +1379,7 @@ class ScoreModel(
         ScoreCursor(
             DoubleArray(n + goalSlots), DoubleArray(n + goalSlots) { u }, u, -1, 0.0, 0.0, originU,
             DoubleArray(qCount) { quantities[it].servedMillis.toDouble() }, DoubleArray(if (tierCount > 1) tierCount else 0),
-            windowsU, DoubleArray(n), DoubleArray(n),
+            windowsU, DoubleArray(n), DoubleArray(n), gEnds.copyOf(), gBegun.copyOf(),
         )
 
     /**
@@ -1110,6 +1409,7 @@ class ScoreModel(
             }
         }
         if (qCount > 0 && task >= 0) countQuantities(cursor, task, untilU)
+        if (cursor.gBegun.size == gCount) for (k in 0 until gCount) cursor.late += follow(k, task, cursor.u, untilU, cursor.gEnds, cursor.gBegun)
         cursor.runLen += untilU - cursor.u
         cursor.u = untilU
     }
@@ -1123,7 +1423,7 @@ class ScoreModel(
     fun rebase(cursor: ScoreCursor): ScoreCursor {
         val c = cursor.copy()
         settle(c)
-        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u, c.qServed, DoubleArray(c.tiers.size), c.windowsU, c.m1, c.m2)
+        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u, c.qServed, DoubleArray(c.tiers.size), c.windowsU, c.m1, c.m2, c.gEnds, c.gBegun)
     }
 
     /** Task [i]'s lag at [u] without integrating it — a quick estimate for the base policy (forgetting ignored). */
@@ -1546,6 +1846,10 @@ class ScoreModel(
         const val COMP_STEPS_PER_LENGTH: Double = 16.0
         const val EPS: Double = 1e-6
         const val HALF_MILLI: Double = 0.5
+        const val NONE: Double = Double.MAX_VALUE
+
+        /** What a millisecond a stretch is late costs: more than any of the score's own terms. */
+        const val LATE_COST: Double = 1e24
 
         private fun expNeg(x: Double): Double = if (x == Double.POSITIVE_INFINITY) 0.0 else exp(-x)
     }
@@ -1581,9 +1885,14 @@ class ScoreCursor(
     val m1: DoubleArray = DoubleArray(lag.size),
     /** Each task's `S₂ = ∫e²` since the windows began, up to its [lagU]. */
     val m2: DoubleArray = DoubleArray(lag.size),
+    /** § *Goals over any window*: where the windows still short of stretches end ([ScoreModel.NONE]: none), and where the stretch the line is in began. */
+    val gEnds: DoubleArray = DoubleArray(0),
+    val gBegun: DoubleArray = DoubleArray(0),
+    /** By how much the stretches served so far began too late. */
+    var late: Double = 0.0,
 ) {
     fun copy(): ScoreCursor =
-        ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU, qServed.copyOf(), tiers.copyOf(), windowsU, m1.copyOf(), m2.copyOf())
+        ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU, qServed.copyOf(), tiers.copyOf(), windowsU, m1.copyOf(), m2.copyOf(), gEnds.copyOf(), gBegun.copyOf(), late)
 }
 
 /**

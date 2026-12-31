@@ -7367,6 +7367,7 @@ object SearchDomain {
             AddedAction.TaskStartNow,
             // A form adding a rule of the user's over the elements' names: the rule is the value, not the element's.
             AddedAction.TaskTimeTotal, AddedAction.TaskGoal, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal,
+            AddedAction.TaskWindowGoal, AddedAction.CategoryWindowGoal,
             // What moves by itself: a quota's progress, read at other times (a run's phase is a value: [ownActionState]).
             AddedAction.QuotaProgress, AddedAction.QuotaLookTimes,
             // The element's place in the tree, its relations to its siblings: given to another, they would be taken from it.
@@ -7403,6 +7404,7 @@ object SearchDomain {
             AddedAction.WorkplaceApply, AddedAction.MdAskClaude, AddedAction.TaskDefaultSubtree, AddedAction.TaskAddUnder,
             AddedAction.ShortcutWindow, AddedAction.CategoryAddRule, AddedAction.TaskStartNow,
             AddedAction.TaskTimeTotal, AddedAction.TaskGoal, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal,
+            AddedAction.TaskWindowGoal, AddedAction.CategoryWindowGoal,
             AddedAction.ElementAddParent, AddedAction.ElementRemoveParent, AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory,
             AddedAction.TaskAddCategory, AddedAction.TaskRemoveCategory, AddedAction.TaskAddCategoryUnder, AddedAction.TaskRemoveCategoryUnder,
             AddedAction.TaskCopyIds, AddedAction.TaskCollapseSubtrees, AddedAction.TaskAddDefaultSubtree, AddedAction.TaskDeepCopy,
@@ -7936,6 +7938,8 @@ object SearchDomain {
          * added tasks must have between two instants — a line of the user's rules ([TimeTotals]), written by a form.
          */
         TaskTimeTotal(Kind.Task, "At least this much time between two dates"),
+        /** User 2026-12-31 (*"Extend them"*): a goal of the form of the eye breaks' on the added tasks ([WindowGoals]). Written by a form. */
+        TaskWindowGoal(Kind.Task, "At least this often"),
         /**
          * User 2026-12-09 (*"The user can customize as much as they want the optimization goals"*): a goal of the
          * user's rules on the added tasks ([UserGoals]) — less of them, or more, and how much it weighs against the
@@ -8083,6 +8087,8 @@ object SearchDomain {
         CategoryAddRule(Kind.Category, "Add a rule"),
         /** User 2026-12-09: a total of time the added categories' tasks must have between two instants ([TimeTotals]). */
         CategoryTimeTotal(Kind.Category, "At least this much time between two dates"),
+        /** User 2026-12-31: a goal of the form of the eye breaks' on the added categories' tasks ([WindowGoals]). */
+        CategoryWindowGoal(Kind.Category, "At least this often"),
         /** User 2026-12-09: a goal of the user's rules on the added categories' tasks ([UserGoals]). */
         CategoryGoal(Kind.Category, "Less of it, or more: a goal of the scheduler"),
         /**
@@ -9927,7 +9933,7 @@ object SearchDomain {
         Kind.Category to listOf(
             ActionCategory(
                 "category-scheduler", "What the scheduler does with its tasks",
-                listOf(AddedAction.CategoryRules, AddedAction.CategoryAddRule, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal),
+                listOf(AddedAction.CategoryRules, AddedAction.CategoryAddRule, AddedAction.CategoryTimeTotal, AddedAction.CategoryWindowGoal, AddedAction.CategoryGoal),
             ),
         ),
         // What the plan is made by, its settings and its text in one place (the window's own view stays at the top).
@@ -9985,7 +9991,7 @@ object SearchDomain {
         ),
         ActionCategory(
             "task-length", "How long it takes",
-            listOf(AddedAction.TaskMinimumTime, AddedAction.TaskMinimumFormula, AddedAction.TaskScheduleUnit, AddedAction.TaskTimeTotal, AddedAction.ElementTimers),
+            listOf(AddedAction.TaskMinimumTime, AddedAction.TaskMinimumFormula, AddedAction.TaskScheduleUnit, AddedAction.TaskTimeTotal, AddedAction.TaskWindowGoal, AddedAction.ElementTimers),
         ),
         ActionCategory(
             "task-priority", "Priority & inputs",

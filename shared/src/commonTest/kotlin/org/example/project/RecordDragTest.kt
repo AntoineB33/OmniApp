@@ -24,8 +24,13 @@ class RecordDragTest {
     private var now = t0 - 24 * hour
     private val pins = PanelPins(existence = true)
 
+    // (its own: a test before this one may have left "phone", which is the other device here)
+    private val previousDeviceId = SchedulerReducer.deviceId
+    init { SchedulerReducer.deviceId = { "here" } }
+
     @AfterTest
     fun reset() {
+        SchedulerReducer.deviceId = previousDeviceId
         SchedulerReducer.clock = org.example.project.time.SystemAppClock
     }
 

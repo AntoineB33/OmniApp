@@ -1,5 +1,6 @@
 package org.example.project.quota
 
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -16,6 +17,14 @@ import org.example.project.scheduler.state.SchedulerState
  * — what the user does on one device reaches the other with a reconcile, once, sealed, and is kept a week on the server.
  */
 class UserActionsSyncTest {
+    // (a device of the scenario points it at its own id: put back, or the tests after this one mint tagged ids)
+    private val previousDeviceId = org.example.project.scheduler.state.SchedulerReducer.deviceId
+
+    @AfterTest
+    fun restoreDeviceId() {
+        org.example.project.scheduler.state.SchedulerReducer.deviceId = previousDeviceId
+    }
+
     private val t0 = 1_788_343_200_000L
 
     @Test

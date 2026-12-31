@@ -317,6 +317,25 @@ of tasks (the user's rules' totals, `docs/user-rules.md`): its presence is the s
 * **Refused where it cannot be met** (the requirements: *a set of rules that is impossible to satisfy is refused*): a
   quantity added whose $S_k(x) + A_k(x)$ is below $Q_k$ (`ScoreModel.quantityMost`, read off the fill's own inputs and
   model with no search, `SchedulerDomain.quantityMost`: two weeks of environment built, wall time past that).
+## Goals over any window *(2026-12-31)*
+
+A goal $w$ asks for $n_w$ separate stretches of at least $L_w$ of its tasks in every $[s, s + W_w]$ where $s$ has one of the tasks it is asked from (any
+but its own by default). The windows are on the wall clock without the gaps of an hour or more where no task may run.
+
+* **What is owed**: for $r = 1 … n_w$, $D_r$, the end of the oldest window that still asks for $r$ stretches. A stretch made whole shifts them
+  ($D_r \leftarrow D_{r+1}$); a task it is asked from, after one, opens a new window ($D_{n_w}$).
+* **When the next must begin**: $d_w = \min_r D_r - (r - 1)(L_w + a_w)$, $a_w$ half the distance the stretches would have evenly. One stretch: $D_1$.
+* **Kept like a quantity's slack**: at the last place a whole stretch fits before $d_w$ (the first one after it where there is none), only its tasks may be
+  chosen, until the stretch is whole; another task's run ends there. Two goals leave each other their place. A stretch with no other place in time
+  goes on as far as it may.
+* **The lateness** $\sum (\text{begin} - d_w)^+$, what is owed now included, comes before $J$ in every comparison (`ScoreModel.LATE_COST`), and no move of
+  the improver raises it.
+* **Its target is raised** to $L_w / (L_w + 2 a_w)$ where it is asked from any task, so the time it takes is no surplus.
+* No repetition of the rules is searched for or laid with one in force: each decision reads what is owed.
+
+Measured: one goal, 0 of 460 random lines wrong; two that may clash, 0 of 80 for the big scheduler and 5 of 600 for the instant one; several
+stretches, 1 of 40 and 4 of 300, where the past left too much behind. 300 tasks over a week of breaks: the instant schedule 8 ms without, 19 ms with.
+
 ## The user's goals *(2026-12-09)*
 
 User: *"The user can customize as much as they want the optimization goals and the constraints of the scheduler."* A

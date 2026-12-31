@@ -63,8 +63,9 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 
 - **Any change of the default rules and goals** (`default constraints and optimization goals.md`, its opening, 2026-12-31): sleep, the modes,
   the task order (`goals:`), rules of the user's own and the *"Eye breaks"* goals (their figures, more of them, fewer; the squeeze-blinks' times and
-  distance: `EyeGoalsTest`, `EyeBreaksTest` over random goals) can change. What cannot: the 15 blinks and their 90 s, a goal of that form about
-  another element than the eye break, and one in a `goals:` line. Several goals of ONE kind that crowd each other: 7 random lines of 1,000 lack a
+  distance: `EyeGoalsTest`, `EyeBreaksTest` over random goals) can change. A goal of that form about any task or category is a line of the rules
+  (`docs/user-rules.md` § *How often a task comes back*, `WindowGoalsInTheSearchTest`). What cannot: the 15 blinks and their 90 s, an "or" in such a line
+  about a task, and one in a `goals:` line. Several goals of ONE kind that crowd each other: 7 random lines of 1,000 lack a
   break one of them could have had, and a break may be placed that a later one makes needless.
 - **Tasks planned at the same time** (`DAG.md`, 2026-12-28), what is not done: one that needs the eyes is not laid over one that does not;
   tasks in no sub-list that share a category never overlap; no "do this now" cue tells of a change of what is laid over the plan; a
