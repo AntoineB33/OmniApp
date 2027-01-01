@@ -299,8 +299,8 @@ object SchedulerDomain {
     ): List<VisibleRow> {
         val result = mutableListOf<VisibleRow>()
         fun walk(listId: CellListId, via: CellId?, parent: VisibleOccurrence?, parentPath: List<CellId>) {
-            val list = state.lists[listId] ?: return
-            for (cellId in list.cellIds) {
+            // (the directed graph's rows: [ElementGraph])
+            for (cellId in ElementGraph.drawnCells(state, listId, parentPath)) {
                 val occurrence = VisibleOccurrence(cellId, via)
                 val path = parentPath + cellId
                 result += VisibleRow(occurrence, parent, parentPath.size, path)
@@ -475,7 +475,7 @@ object SchedulerDomain {
 
     /** True when [cellId] lies in the mirrored subtree expanded under [via]. */
     fun isInVisualSubtree(state: SchedulerState, cellId: CellId, via: CellId): Boolean {
-        if (cellId == via) return true
+        if (cellId == via || ElementGraph.isBorrowed(state, cellId, via)) return true
         val childListId =
             state.cells[via]?.taskId?.let { state.tasks[it]?.childListId } ?: return false
         var current: CellId? = cellId

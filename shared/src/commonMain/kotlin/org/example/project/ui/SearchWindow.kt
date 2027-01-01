@@ -1023,18 +1023,21 @@ fun SearchWindow(
     // User 2026-12-22, "Tree by categories": laid out by the categories of the elements listed, in place of their children.
     val layable = !arranging && treeList == null && options == null && actionRows == null && addedList == null && picker == null && menuList == null
     val categoriesCarried =
-        if (!config.categoryTree || !layable) null
+        if (!config.categoryTree || !layable || config.treeRoot?.startsWith(SearchDomain.CATEGORY_NODE) == false) null
         else remember(listed, state.tasks, state.panels, state.mdElements, state.elementLinks, state.categories, state.elementCategories, state.categorySubLists, state.graphRules, state.cells, state.lists, state.categoryPriorities) {
             val of = ElementTree.ascendants(state)
             val carried = listed.map { of(resultKey(it)) }
             // (the titles of the other elements that are categories too: a task renamed is a category renamed)
             listOf(state.categories.map { it.id to it.title }, carried, SearchDomain.categoryTitlesOf(state, carried.flatten().toSet()), state.categorySubLists, state.graphRules, org.example.project.scheduler.domain.TaskDag.hostKeys(state, org.example.project.scheduler.domain.ElementCategories.inCategoryTree(state)), ElementTree.directParents(state))
         }
+    val underElement = config.treeRoot?.startsWith(SearchDomain.CATEGORY_NODE) == false
     val navigation: SearchDomain.NavigationTree? =
-        remember(listed, config.navigationTree, config.categoryTree, config.categoryOrder, state.planResources, query, config.extraQueries, arranging, categoriesCarried) {
+        remember(listed, underElement, config.navigationTree, config.categoryTree, config.categoryOrder, state.planResources, query, config.extraQueries, arranging, categoriesCarried) {
             val typed = query.isNotBlank() || config.extraQueries.any { it.isNotBlank() }
             when {
                 !layable -> null
+                // Under one element, its rows are the graph's, read where it stands ([ElementGraph]).
+                underElement -> null
                 config.categoryTree -> SearchDomain.categoryTreeOf(state, listed, flat = typed, order = config.categoryOrder)
                 config.navigationTree && !typed -> SearchDomain.navigationTreeOf(state, listed)
                 else -> null
@@ -1047,8 +1050,15 @@ fun SearchWindow(
     val results: List<SearchDomain.Result> =
         config.treeRoot?.let { root ->
             val typed = query.isNotBlank() || config.extraQueries.any { it.isNotBlank() }
-            remember(navigation, listed, root, typed) { SearchDomain.underTreeRoot(state, navigation, listed, root, typed) }
-        } ?: navigation?.roots ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
+            remember(navigation, listed, root, typed, state.elementCategories, state.elementLinks, state.categorySubLists, state.graphRules, state.cells, state.mdElements) {
+                SearchDomain.underTreeRoot(state, navigation, listed, root, typed)
+            }
+        } ?: navigation?.roots?.map { row ->
+            // (a task that holds others there opens on them as any row does, not on its own sub-list)
+            if (byCategory && row is SearchDomain.TaskResult && typeRows[SearchDomain.nodeKeyOf(row)]?.isNotEmpty() == true) {
+                org.example.project.scheduler.domain.ElementGraph.at(SearchDomain.elementRowOf(row), row.node)
+            } else row
+        } ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
     val count = results.size
     // PRD §5: a frame's selected row lives in the state, by its result key, so `Alt+←` can put it back. A key not among the
     // results (another question, a thing deleted) selects none of them: the keys start at the first row.
@@ -1807,6 +1817,7 @@ fun SearchWindow(
       // User rule 2026-10-13: a row's right-click menu opens at the pointer in this window ([LocalRowMenusAtPointer]).
       // User rule 2026-10-18: the right-click this window came from, for every time field of its actions ([RightClickTimeButton]).
       androidx.compose.runtime.CompositionLocalProvider(
+          LocalElementRowsHost provides remember(openers, onIntent) { ElementRowsHost(openers, onIntent) },
           LocalRowMenusAtPointer provides true,
           LocalCalendarClickMillis provides config.calendarClickMillis,
       ) {
@@ -5149,7 +5160,7 @@ private fun SearchSubtree(
     val projected =
         remember(
             state.cells, state.lists, state.tasks, state.searchExpanded, state.searchSelections[sectionKey], state.searchEditSession, listId, window,
-            sectionKey,
+            sectionKey, state.elementCategories, state.categorySubLists, state.graphRules, state.elementLinks, state.categoryPriorities,
         ) { state.projectSearchSubtree(listId, window, sectionKey) }
     val treeFocus = remember { FocusRequester() }
     if (enter != null) {
@@ -5209,6 +5220,7 @@ private fun SearchSubtree(
             colorSource = state,
             namingSource = state,
             baseDepth = if (underRow) 1 else 0,
+            rowsOfTask = remember(state.lists, state.cells, listId) { SchedulerDomain.parentTaskIdOfList(state, listId) },
             onWalkPastEdge = onWalkPastEdge,
             onWalkToHolder = onWalkToHolder,
         )
@@ -5832,8 +5844,13 @@ private fun ElementChildren(
     selection: ElementChildSelection,
     /** What each type node of a tree to navigate holds ([SearchDomain.NavigationTree.rowsOf]). */
     typeRows: Map<String, List<SearchDomain.Result>> = emptyMap(),
+    /** Under a task's own rows: what is no task, and no blank row (its tasks end on one). */
+    noTasks: Boolean = false,
 ) {
-    val children = elementChildRows(state, parent, surface, path, windows, schedulerRuns, claudeLogs, typeRows)
+    val children = elementChildRows(state, parent, surface, path, windows, schedulerRuns, claudeLogs, typeRows).filter { !noTasks || it.row?.kind != SearchDomain.Kind.Task }
+    // (at one of its places in the graph, [parent] is that place: its element is the last above)
+    val parentKey = path.last()
+    val linked = ElementTree.childrenOf(state, parentKey, claudeLogs).toHashSet()
     val categories = remember(state.elementLinks, state.categories) { ElementTree.categoryTitles(state) }
     // Anomaly 2026-11-19: the guide-lines under the arrows of the rows these hang from, as under a tree cell's
     // ([nestingGuideLines]); a row's own indent after them, so they span the row.
@@ -5888,8 +5905,10 @@ private fun ElementChildren(
                     depth = depth,
                     // A child's ✕ takes it out of this parent, never off the account.
                     // A type node's rows are its by their type: no cross takes one out.
-                    trailing = if (parent !in typeRows && ElementTree.canUnlink(state, parent, key, claudeLogs)) {
-                        { CrossButton { ElementTree.parentIntents(state, listOf(key), parent, on = false).forEach(onIntent) } }
+                    trailing = if (parent !in typeRows &&
+                        (if (key in linked) ElementTree.canUnlink(state, parentKey, key, claudeLogs) else state.elementCategories.any { it.parent == parentKey && it.child == key })
+                    ) {
+                        { CrossButton { org.example.project.scheduler.domain.ElementGraph.takenOut(state, parentKey, key, claudeLogs)?.forEach(onIntent) } }
                     } else null,
                     trailingFills = false,
                 )
@@ -5912,11 +5931,11 @@ private fun ElementChildren(
     // clicked."*): a click, a double-click or Enter shows it — never a hover — and the row wears no arrow.
     val blankKey = blankChildRowKey(surface, parent)
     // A type node's rows are said by their type, never linked under it: no blank field to link one (user rule 2026-12-01).
-    if (parent !in typeRows) run {
+    if (parent !in typeRows && !noTasks) run {
     androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true) {
         var menuOpen by remember(blankKey) { mutableStateOf(false) }
         val isMain = blankKey == selection.main
-        HoverPopupRow(popup = { ChildSearchPopup(parent, state, onIntent) }, ask = selection.popupAsks[blankKey] ?: 0, opensOnHover = false) {
+        HoverPopupRow(popup = { ChildSearchPopup(parentKey, state, onIntent) }, ask = selection.popupAsks[blankKey] ?: 0, opensOnHover = false) {
         Box {
             Box(
                 // docs/general/window_row.md § caller: a row of its parent's children, at their level.
@@ -5940,7 +5959,7 @@ private fun ElementChildren(
                 open = menuOpen,
                 onDismiss = { menuOpen = false },
                 actions = org.example.project.scheduler.ui.taskCellMenuActions(
-                    RowMenuCommon(null, selection.menuOf(parent, blankKey, path.toList()).onCopyPath, null, self = { SubRowSpec(blankKey, "") })
+                    RowMenuCommon(null, selection.menuOf(parentKey, blankKey, path.toList()).onCopyPath, null, self = { SubRowSpec(blankKey, "") })
                         .menu(onAdd = null, onAddReplacing = null, extra = emptyList()),
                 ),
                 atPointer = LocalRowMenusAtPointer.current,
@@ -5949,6 +5968,31 @@ private fun ElementChildren(
         }
     }
     }
+}
+
+/** What the rows that are no task, drawn under a task's own, open and change the account through. */
+internal class ElementRowsHost(val openers: SearchRowOpeners, val onIntent: (SchedulerIntent) -> Unit)
+
+/** The window's [ElementRowsHost]; null (a drawing in a test): they open nothing. */
+internal val LocalElementRowsHost = androidx.compose.runtime.staticCompositionLocalOf<ElementRowsHost?> { null }
+
+/**
+ * `docs/general/directed graph.md`: **what the graph has under [task] that is no task**, drawn after its tasks wherever they are drawn (the
+ * task tree, a Search row's sub-tree): each a row as under any element, with its own arrow.
+ */
+@Composable
+internal fun GraphElementRows(state: SchedulerState, task: TaskId, depth: Int) {
+    val key = SearchDomain.taskKey(task)
+    val rows = remember(key, state.elementLinks, state.elementCategories, state.categories, state.mdElements) { org.example.project.scheduler.domain.ElementGraph.othersUnder(state, key) }
+    if (rows.isEmpty()) return
+    val host = LocalElementRowsHost.current ?: return
+    var open by remember(key) { mutableStateOf(emptySet<String>()) }
+    val selection = remember(key) { ElementChildSelection() }
+    ElementChildren(
+        key, "graph/", depth, setOf(key), state, emptyList(), emptyList(), org.example.project.claudelogs.ClaudeLogCatalog.EMPTY, open,
+        { row -> open = if (row in open) open - row else open + row }, host.openers, host.onIntent,
+        rememberKindSectionWidth(SearchDomain.resolve(state, rows, { emptyMap() })), selection, noTasks = true,
+    )
 }
 
 /**
@@ -5961,7 +6005,7 @@ private fun expandedPopup(
     windows: List<SearchDomain.WindowEntry>, claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog, onIntent: (SchedulerIntent) -> Unit,
 ): (@Composable () -> Unit)? {
     if (!config.expandInPopup || !config.showExpandedChildren) return null
-    val inTree = node in treeRows
+    val inTree = treeRows[node]?.isNotEmpty() == true
     return {
         LocalEmbeddedSearch.current?.let { search ->
             val opened = remember(config, key, node, inTree) { SearchDomain.expandedPopupConfig(state, config, key, node, inTree, claudeLogs) }
@@ -6074,8 +6118,8 @@ internal fun blankChildRowKey(surface: String, parent: String): String = surface
 private fun childSurface(rowKey: String): String = "$rowKey>"
 
 /**
- * **The children drawn under [parent]** ([ElementTree.childrenOf], [path] — the elements above — cut out, a loop two
- * devices made), the one reading of them: what [ElementChildren] draws and what the arrows walk ([shownRowOrder]).
+ * **The children drawn under [parent]** ([org.example.project.scheduler.domain.ElementGraph.rows], [path] — the elements above, [parent]'s own the
+ * last — cut out, a loop two devices made), the one reading of them: what [ElementChildren] draws and what the arrows walk ([shownRowOrder]).
  */
 internal fun elementChildRows(
     state: SchedulerState,
@@ -6093,11 +6137,9 @@ internal fun elementChildRows(
             SearchDomain.nodeKeyOf(row).let { node -> ElementChildRow(surface + path.joinToString(">") + ">" + node, resultKey(row), row, node) }
         }
     }
-    val keys = ElementTree.childrenOf(state, parent, claudeLogs).filterNot { it in path }
-    if (keys.isEmpty()) return emptyList()
-    return SearchDomain.resolve(state, keys, { emptyMap() }, windows, schedulerRuns, claudeLogs).map { row ->
+    return org.example.project.scheduler.domain.ElementGraph.rows(state, parent, path, windows, schedulerRuns, claudeLogs).map { row ->
         val key = resultKey(row)
-        ElementChildRow(surface + path.joinToString(">") + ">" + key, key, row)
+        ElementChildRow(surface + path.joinToString(">") + ">" + key, key, row, SearchDomain.nodeKeyOf(row))
     }
 }
 
@@ -6127,7 +6169,7 @@ internal fun shownRowOrder(
         elementChildRows(state, parent, surface, path, windows, schedulerRuns, claudeLogs, typeRows).flatMap { child ->
             listOf(ShownRow(index, child, parentChild)) +
                 if (child.rowKey in expanded) under(child.node, childSurface(child.rowKey), path + child.key, index, child) else emptyList()
-        } + if (parent in typeRows) emptyList() else listOf(ShownRow(index, ElementChildRow(blankChildRowKey(surface, parent), parent, null), parentChild))
+        } + if (parent in typeRows) emptyList() else listOf(ShownRow(index, ElementChildRow(blankChildRowKey(surface, parent), path.last(), null), parentChild))
     return results.flatMapIndexed { index, result ->
         val key = resultKey(result)
         val open = result is SearchDomain.ItemResult && RESULT_SURFACE + key in expanded

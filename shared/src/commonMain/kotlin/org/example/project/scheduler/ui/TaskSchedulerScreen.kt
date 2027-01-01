@@ -553,9 +553,13 @@ internal fun CellListSection(
     pinnedCellId: CellId? = null,
     /** The path of the row this list is drawn under (empty for the drawing's first list). */
     rowPath: List<CellId> = emptyList(),
+    /** The task whose row this drawing's first list hangs under, in another list (a Search row's sub-tree). */
+    rowsOfTask: TaskId? = null,
 ) {
-    val list = state.lists[listId] ?: return
+    if (listId !in state.lists) return
     val pinned = pinnedCellId != null
+    // docs/general/directed graph.md: what stands under this row in the graph, at this place ([org.example.project.scheduler.domain.ElementGraph]).
+    val cellIds = org.example.project.scheduler.domain.ElementGraph.drawnCells(state, listId, rowPath)
 
     // PRD §2 Priority Display: align this sublist's percentages at one horizontal position — the
     // widest cell text in the list, clamped to [MIN, MAX].
@@ -569,10 +573,10 @@ internal fun CellListSection(
     // per state change on the release account). The width is a function of the titles and the text style,
     // so it is cached on exactly those.
     val cellTitles: List<String> =
-        list.cellIds.map { id -> state.cells[id]?.taskId?.let { state.tasks[it]?.title }.orEmpty() }
+        cellIds.map { id -> state.cells[id]?.taskId?.let { state.tasks[it]?.title }.orEmpty() }
     val cellTextPx: Map<CellId, Int> =
-        remember(list.cellIds, cellTitles, bodyStyle, textMeasurer) {
-            list.cellIds.mapIndexed { index, id ->
+        remember(cellIds, cellTitles, bodyStyle, textMeasurer) {
+            cellIds.mapIndexed { index, id ->
                 val title = cellTitles.getOrElse(index) { "" }
                 id to if (title.isEmpty()) 0 else textMeasurer.measure(title, bodyStyle).size.width
             }.toMap()
@@ -601,7 +605,7 @@ internal fun CellListSection(
             SchedulerDomain.selectionHighlightVias(state)
         }
 
-    list.cellIds.forEach { cellId ->
+    cellIds.forEach { cellId ->
         if (pinned && cellId != pinnedCellId) return@forEach
         val cell = state.cells[cellId] ?: return@forEach
         // Captured by the row's callbacks in place of [cell]: a `Cell` carries its weight column, so a
@@ -722,7 +726,7 @@ internal fun CellListSection(
                         // Delete's own intent where the row is one of the selected ones, else this row alone: its right-click selected nothing.
                         onDelete = if (isRootRow) null else ({
                             val inSelection = SchedulerDomain.isInActiveSelection(currentState.selection, cellId)
-                            onIntent(if (inSelection) SchedulerIntent.EmptySelectedCells else SchedulerIntent.EmptyCells(setOf(cellId)))
+                            onIntent(if (inSelection) SchedulerIntent.EmptySelectedCells else SchedulerIntent.EmptyCells(setOf(cellId), renderVia))
                         }),
                     )
                 }
@@ -908,6 +912,9 @@ internal fun CellListSection(
             )
         }
     }
+    // What stands under this row's task and is no task (an md element, a timer…), after its tasks.
+    val holder = rowPath.lastOrNull()?.let { state.cells[it]?.taskId } ?: rowsOfTask
+    if (!pinned && holder != null) org.example.project.ui.GraphElementRows(namingSource, holder, depth)
 }
 
 /**

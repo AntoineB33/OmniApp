@@ -484,7 +484,7 @@ object SchedulerReducer {
             is SchedulerIntent.DragSelectCells -> reduceDragSelect(state, intent)
             is SchedulerIntent.MoveSelectedCells -> reduceMoveSelected(state, intent)
             SchedulerIntent.EmptySelectedCells -> reduceEmptySelected(state)
-            is SchedulerIntent.EmptyCells -> reduceEmptySelected(state, cells = intent.cells)
+            is SchedulerIntent.EmptyCells -> reduceEmptySelected(state, cells = intent.cells, via = intent.renderVia)
             is SchedulerIntent.WipeTasks -> reduceWipeTasks(state, intent.taskIds)
             is SchedulerIntent.ExitEdit -> reduceExitEdit(state, intent.navigation)
             is SchedulerIntent.ToggleExpand -> reduceToggleExpand(state, intent.cellId)
@@ -2391,12 +2391,11 @@ object SchedulerReducer {
         val after = folded.captureTree()
         // A gesture that only moved the window's own caret, selection or expansion changes no tree and records
         // no unit — the tree's own rule for a selection-only change.
-        if (before == after) return folded
-        return commitDelta(
-            folded,
-            TreeMutationDelta(before = before, after = after, label = "Search"),
-            HistoryCategory.Main,
-        )
+        // A row the graph alone puts there is taken out by its category ([reduceEmptySelected]), which is no part of the tree.
+        val categories = SettingsDelta.of(state, state.copy(elementCategories = reduced.elementCategories), "Categories").takeIf { !it.isEmpty() }
+        if (before == after) return if (categories == null) folded else commitDelta(folded, categories, HistoryCategory.Main)
+        val tree = TreeMutationDelta(before = before, after = after, label = "Search")
+        return commitDelta(folded, if (categories == null) tree else CompositeDelta(listOf(tree, categories), tree.label), HistoryCategory.Main)
     }
 
     /** PRD §7 *Search*: [SchedulerIntent.RenameTask], one diff-sized [TreeMutationDelta]. */
@@ -2913,12 +2912,31 @@ object SchedulerReducer {
     }
 
     /** The selected cells — or [cells], whatever is selected ([SchedulerIntent.EmptyCells]) — taken out of their lists. */
-    private fun reduceEmptySelected(state: SchedulerState, label: String = "Clear cells", cells: Set<CellId>? = null): SchedulerState {
+    private fun reduceEmptySelected(state: SchedulerState, label: String = "Clear cells", cells: Set<CellId>? = null, via: CellId? = null): SchedulerState {
         if (state.editSession != null) return state
         val targets =
             (cells ?: SchedulerDomain.activeSelectionCells(state.selection))
                 .filter { SchedulerDomain.isSelectableCell(state, it) }
         if (targets.isEmpty()) return state
+        // A row that is there by the graph alone (ElementGraph): its own row, in another list, is not the one taken out. What put it here is:
+        // the category it has of the row above; a sub-list, or what that row takes in, is not one row's to undo.
+        val otherVias = if (cells == null) SchedulerDomain.selectionHighlightVias(state) else emptyMap()
+        val above = targets.associateWith { if (it in otherVias) otherVias[it] else if (cells == null) state.selection.renderVia else via }
+        val borrowed = targets.filter { org.example.project.scheduler.domain.ElementGraph.isBorrowed(state, it, above[it]) }
+        if (borrowed.isNotEmpty()) {
+            fun keyOf(cell: CellId?) = org.example.project.scheduler.domain.SearchDomain.taskKey(state.cells[cell]?.taskId ?: org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)
+            val links = borrowed.map { keyOf(above[it]) to keyOf(it) }
+            borrowed.zip(links).firstOrNull { (_, link) -> state.elementCategories.none { it.parent == link.first && it.child == link.second } }?.let { (cell, _) ->
+                val (row, over) = listOf(cell, above[cell]).map { org.example.project.scheduler.domain.EditRefusal.quoted(state, state.cells[it]?.taskId) }
+                return org.example.project.scheduler.domain.EditRefusal.refused(
+                    state, null, "Row not removed",
+                    "$row is under $over because of its sub-list, or of what $over takes in, and not by a category of its own: change those in the actions of $row or $over",
+                )
+            }
+            val without = elementsUnit(state, "Categories") { s -> links.fold(s) { acc, (parent, child) -> org.example.project.scheduler.domain.ElementCategories.with(acc, child, parent, on = false) } }
+            val own = targets - borrowed.toSet()
+            return if (own.isEmpty()) without else reduceEmptySelected(without, label, own.toSet(), via)
+        }
         val before = state.captureTree()
         var next = state
         // User rule 2026-12-01: Delete takes the selected ROWS out of their lists; their tasks stay in the account, in

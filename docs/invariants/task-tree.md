@@ -58,6 +58,14 @@ second copy of it on a kind of element.
   category routes to `SetTasksCategory` — never an `ElementLink` beside it. A task cell category labels no interval.
   Giving or taking one is an EDIT of the interval, which makes it the user's (`madeTheUsers`, the next rule's blue).
   `PanelCategoryTest`.
+- **What a row's arrow opens on is `ElementGraph`, whatever the row and the window** (user 2027-01-01: *"Use the graph everywhere"*;
+  `docs/general/directed graph.md`: *"The children and parents of an element are given by this graph"*; `ElementGraphTest`, whose random accounts hold the
+  tree, the rows opened in place and the pop-ups to one answer). `drawnCells` gives the cells of a list of the tree, and replaces `list.cellIds` in anything that
+  DRAWS or walks the drawing (`visibleRows`, `CellListSection`); `rows` gives those of any other row (`elementChildRows`) and of a pop-up
+  (`SearchDomain.underTreeRoot`). `ElementTree.childrenOf` is what is LINKED, for what edits the links: never read it to draw. Both take the path
+  above, an element having different children at different places. What edits still edits the lists: a **borrowed** row (`isBorrowed`: there by the graph alone, its
+  cell in another list) is taken out by its category (`EmptyCells.renderVia`), refused where a sub-list put it there, and takes no drop beside it.
+  **Agent readings**: a category object is a label of a task's row, no row under it; what needs several elements nowhere together is under each.
 - **`ElementTree.canLink` is the one rule of what may be a child of what.** Nothing is its own parent, nor the parent of what
   stands above it. A task has task children alone (the tree's `canAddUnder`), and may itself be a child of another kind of
   element. Nothing is a child of a task cell category. A "creation" row is a command, no element. A new refusal goes there.

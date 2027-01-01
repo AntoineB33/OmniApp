@@ -11547,14 +11547,18 @@ object SearchDomain {
      * the window is laid out as, where [inTree] ([node] is the row's there), else the children of [key]. Its own rows open so too.
      */
     fun expandedPopupConfig(state: SchedulerState, config: Config, key: String, node: String, inTree: Boolean, claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY): Config {
-        if (inTree) return config.copy(query = "", treeRoot = node)
+        if (inTree || node.startsWith(CATEGORY_NODE)) return config.copy(query = "", treeRoot = node)
         val plain = config.copy(query = "", extraQueries = emptyList(), navigationTree = false, pinned = emptyList(), added = emptyList())
         // docs/general/window_row.md § Caller: "the caller uses the current DAG to know what row to show" — in a window laid out
         // as no DAG too. An element that is nobody's category has no place in it: its own children.
         val categories = ElementTree.ascendants(state)
         val below = (ElementCategories.directIndex(state).keys + ElementTree.directParents(state).keys).filter { it != key && key in categories(it) } + TaskDag.takenIn(state, key)
-        return if (below.isNotEmpty()) plain.copy(
-            treeRoot = key, categoryTree = true, kinds = below.mapNotNullTo(LinkedHashSet()) { ElementTree.kindOf(it) }, filters = Filters(),
+        // What the graph has right under it at this place ([ElementGraph]): the pop-up says the elements above it, each once.
+        val path = config.treeRoot?.takeUnless { it.startsWith(CATEGORY_NODE) }?.split(ROOT_PATH).orEmpty().filter { it != key } + key
+        val right = ElementGraph.rows(state, key, path, claudeLogs = claudeLogs).map(::keyOf)
+        return if (below.isNotEmpty() || right.toSet() != (ElementTree.childrenOf(state, key, claudeLogs) - path.toSet()).toSet()) plain.copy(
+            treeRoot = path.joinToString(ROOT_PATH), categoryTree = true,
+            kinds = (below + right).mapNotNullTo(LinkedHashSet()) { k -> ElementTree.kindOf(k)?.takeIf { it != Kind.Type } }, filters = Filters(),
         )
         else plain.copy(
             treeRoot = null, categoryTree = false,
@@ -11565,18 +11569,28 @@ object SearchDomain {
 
     /**
      * What a pop-up window lists of [listed] under [root] ([Config.treeRoot]): the rows of that node of [tree], or, [root] an element's
-     * key, those under it wherever the category DAG has it — those it is a direct category of, where the DAG gives it no row
-     * of its own. [typed]: a name typed finds any row below it, at any depth.
+     * key after those of the elements above it ([ROOT_PATH] between them), what its arrow opens on in any window ([ElementGraph.rows]).
+     * [typed]: a name typed finds any row below it, at any depth.
      */
     fun underTreeRoot(state: SchedulerState, tree: NavigationTree?, listed: List<Result>, root: String, typed: Boolean): List<Result> {
-        if (tree == null) return emptyList()
+        val path = if (root.startsWith(CATEGORY_NODE)) emptyList() else root.split(ROOT_PATH)
         if (typed) {
-            val of = if (root.startsWith(CATEGORY_NODE)) root.removePrefix(CATEGORY_NODE).substringBefore('|').split(',').filter { it.isNotEmpty() } else listOf(root)
+            val of = if (path.isEmpty()) root.removePrefix(CATEGORY_NODE).substringBefore('|').split(',').filter { it.isNotEmpty() } else listOf(path.last())
             val above = ElementTree.ascendants(state)
             return listed.filter { row -> above(keyOf(row)).containsAll(of) }
         }
+        if (path.isEmpty()) tree?.rowsOf?.get(root)?.takeIf { it.isNotEmpty() }?.let { return it }
+        // (a category is a row of the graph, whatever kinds are listed)
+        val kept = listed.mapTo(HashSet(), ::keyOf)
+        return ElementGraph.rows(state, path.lastOrNull() ?: root, path).filter { keyOf(it) in kept || (it as? ItemResult)?.node != null || (it as? TaskResult)?.node != null }
+    }
+
+    /** Between the keys of [Config.treeRoot]: an element and those above it, the highest first. */
+    const val ROOT_PATH: String = "\u001f"
+
+    /** The rows of [tree], laid out of [listed], that are right under the element [root], wherever it is there; else those it is a direct category or parent of. */
+    internal fun underElement(state: SchedulerState, tree: NavigationTree, listed: List<Result>, root: String): List<Result> {
         tree.rowsOf[root]?.takeIf { it.isNotEmpty() }?.let { return it }
-        if (root.startsWith(CATEGORY_NODE)) return emptyList()
         val nodes = (tree.roots + tree.rowsOf.values.flatten()).filter { keyOf(it) == root }.map(::nodeKeyOf).filter { it != root }.distinct()
         val under = nodes.flatMap { tree.rowsOf[it].orEmpty() }.distinctBy(::nodeKeyOf)
         if (under.isNotEmpty()) return under

@@ -8,6 +8,19 @@ Newest first within each section.
 
 ---
 
+### Every row's arrow opens on the directed graph — 2027-01-01
+
+User, on `docs/general/directed graph.md` (*"The children and parents of an element are given by this graph"*): *"Use the graph everywhere"*.
+- **Before**: four readings. Only the windows laid out by category had the graph; a task's row opened on its own sub-list, any other row on its links alone
+  (never on what has it as a category), and the pop-up on a part of the graph: on the document's own example, B and C opened on nothing.
+- **Now**: one, `scheduler/domain/ElementGraph.kt`, read by the task tree, a task's row in any window, any other row opened in place and the pop-ups. An element that
+  needs several others above it is drawn only where they all are (F under D in A, not under D in B).
+- A task drawn where the graph puts it, and not the user's own row, is its one cell drawn once more. Removing it there takes the category off, its own row staying;
+  where a sub-list put it there, the removal is refused and says why. Nothing is dropped beside such a row.
+- What is no task stands under a task after its tasks. A category object stays a label of a task's row, and no row under it.
+- An account with no category among its elements, sub-list or rule of the graph is drawn exactly as it was.
+- `ElementGraphTest`. No persisted field. Client rebuild; no Supabase deploy.
+
 ### A new file of the md folder names its direct parents — 2027-01-01
 
 User, on bringing their notes in as md elements under their direct parents: *"Build and test it"*.

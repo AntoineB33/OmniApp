@@ -63,7 +63,7 @@ sealed interface SchedulerIntent {
      * [EmptySelectedCells] on [cells] alone, whatever is selected: "remove from this list" in the menu of a row that is not
      * among the selected ones (docs/general/window_row.md § *Row selection*: a right-click selects nothing).
      */
-    data class EmptyCells(val cells: Set<CellId>) : SchedulerIntent
+    data class EmptyCells(val cells: Set<CellId>, /** The row they are drawn under. */ val renderVia: CellId? = null) : SchedulerIntent
 
     /**
      * User rule 2026-12-01 (*"deleted would mean the user removed the id of the task from anywhere in the db … completely

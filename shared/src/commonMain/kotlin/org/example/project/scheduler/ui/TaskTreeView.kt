@@ -227,6 +227,8 @@ internal fun TaskTreeView(
      * does, the line under the row's arrow. 0 for a tree of its own.
      */
     baseDepth: Int = 0,
+    /** The task whose row this drawing hangs under (a Search row's sub-tree); null: the tree, drawn from its root row. */
+    rowsOfTask: TaskId? = null,
     /**
      * ↑ on this drawing's FIRST row, ↓ (or →) on its LAST, without Shift: the row the list holding it walks to next
      * (-1: up, +1: down), the tree's own walk carried past its edges (anomaly 2026-11-19: ↑ on the first child of a
@@ -278,7 +280,9 @@ internal fun TaskTreeView(
     // Every drawn row, in order, with the row it hangs under and its PATH — the one key naming a single row
     // (a mirrored sub-list repeats its rows' occurrences; see [SchedulerDomain.VisibleRow.path]).
     val visibleRows =
-        remember(state.lists, state.cells, state.tasks, state.expanded) { SchedulerDomain.visibleRows(state) }
+        remember(
+            state.lists, state.cells, state.tasks, state.expanded, state.elementCategories, state.categorySubLists, state.graphRules, state.elementLinks, state.categoryPriorities,
+        ) { SchedulerDomain.visibleRows(state) }
     // Each task's own colour (see [org.example.project.scheduler.domain.TaskColorSpace]). Derived here
     // rather than passed in, so BOTH trees this composable draws are coloured by the one rule over the very
     // state they are showing — the account's tree over the live state, the PRD §4 template over the
@@ -358,6 +362,8 @@ internal fun TaskTreeView(
         for (row in currentVisibleRows) {
             val occurrence = row.occurrence
             if (!SchedulerDomain.isSelectableCell(currentState, occurrence.cellId)) continue
+            // (nothing is dropped beside a row whose own place is in another list)
+            if (moveDragActive && org.example.project.scheduler.domain.ElementGraph.isBorrowed(currentState, occurrence.cellId, occurrence.renderVia)) continue
             val bounds = rowBounds[row.path] ?: continue
             if (windowY < bounds.start) return@resolve last ?: (occurrence to true)
             val mid = (bounds.start + bounds.endInclusive) / 2f
@@ -971,6 +977,7 @@ internal fun TaskTreeView(
                 namingSource = namingSource,
                 onAddTasks = onAddTasks,
                 onIntent = rowIntent,
+                rowsOfTask = rowsOfTask,
             )
         }
     }
