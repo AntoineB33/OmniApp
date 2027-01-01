@@ -8,6 +8,18 @@ Newest first within each section.
 
 ---
 
+### The script of a dragged block lasts as the chip goes on — 2027-01-01
+
+User, on the example of § *Anticipating changes* (*"doesn't call the schedulers as long as the user just keeps dragging the block"*), told that only two equal tasks had it: *"Fix it"*.
+- **Before**: with anything more (another minimum, a third task, the sleep, the breaks) the script was thrown away every seven seconds, the chip having moved on, and the
+  schedulers called again for all of it.
+- **Now**: what is left of a best schedule whose beginning was lived is the best one still. A schedule that starts with what the chip has been in since goes on being the script's
+  (`HeldScript.keptAt`); the others are found again within five minutes of the hand. What is before the chip is drawn as it was lived.
+- The plans of the script are no longer seeded with the press's: the search went on from that seed alone and missed better schedules (a run 3 min short, with breaks and nights).
+- At the default `q`, the script may take more as the press goes on: twice `q` of the time the hand has held, 4 s in all (`HELD_SCRIPT_GROWTH_MILLIS`).
+- `HeldScriptLastsTest`: two unequal tasks, the same with the nights and breaks, four tasks: two minutes of drag where the hand has been call no scheduler.
+- No persisted field. Client rebuild; no Supabase deploy.
+
 ### A task's row has no categories field — 2027-01-01
 
 User: *"In the task row, remove the category field."*

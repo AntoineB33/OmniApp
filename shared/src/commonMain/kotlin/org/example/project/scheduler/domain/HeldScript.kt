@@ -4,6 +4,7 @@ import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import org.example.project.scheduler.model.RulePlacement
+import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.state.SchedulerState
@@ -32,33 +33,30 @@ class HeldPlace(
  * scheduler. [HeldScriptMaker] makes it, out of plans both schedulers find.
  */
 class HeldScript(
-    /** Where the chip was: its schedules start there. */
+    /** Where the chip was when it was begun: its schedules start there, or before, for those kept of an older one ([keptAt]). */
     val nowMillis: Long,
     val cases: List<Case>,
 ) {
     /**
      * The plan of [held], the state the hand makes at [place], the chip being at [chipMillis]; null where no case answers. A case
-     * is the best schedule of a chip that went on from [nowMillis] as it says: past [LASTS_MILLIS], only one whose first task is
-     * the one the chip has been in since.
+     * is the best schedule of a chip that went on as it says from where it was made: past [LASTS_MILLIS], only one that says what
+     * the chip has gone through since.
      */
-    fun at(held: SchedulerState, place: HeldPlace, chipMillis: Long = nowMillis): SchedulerState? {
-        val said = caseAt(place)?.planAt(held, place.position, place.rangesAt(place.position)) ?: return null
-        return said.takeIf { lastsTo(chipMillis) || livedAsSaid(held, said, chipMillis) }
-    }
+    fun at(held: SchedulerState, place: HeldPlace, chipMillis: Long = nowMillis): SchedulerState? =
+        caseAt(held, place, chipMillis)?.planAt(held, place.position, place.rangesAt(place.position), chipMillis)
 
     /** Whether [at] answers. */
-    fun answers(held: SchedulerState, place: HeldPlace, chipMillis: Long): Boolean =
-        if (lastsTo(chipMillis)) caseAt(place) != null else at(held, place, chipMillis) != null
+    fun answers(held: SchedulerState, place: HeldPlace, chipMillis: Long): Boolean = caseAt(held, place, chipMillis) != null
 
-    private fun caseAt(place: HeldPlace): Case? = cases.firstOrNull { it.answers(place, place.position) }
+    private fun caseAt(held: SchedulerState, place: HeldPlace, chipMillis: Long): Case? =
+        cases.firstOrNull { it.answers(place, place.position) && it.holdsAt(held, place.position, place.rangesAt(place.position), chipMillis) }
 
-    private fun lastsTo(chipMillis: Long): Boolean = chipMillis - nowMillis in 0..LASTS_MILLIS
-
-    private fun livedAsSaid(held: SchedulerState, said: SchedulerState, chipMillis: Long): Boolean {
-        fun covering(state: SchedulerState) =
-            state.panels.singleOrNull { SchedulerDomain.isPlanRun(it) && it.startEpochMillis <= nowMillis && it.endEpochMillis >= chipMillis }?.taskId
-        return chipMillis >= nowMillis && covering(held).let { it != null && it == covering(said) }
-    }
+    /**
+     * The cases that go on being the best schedules with the chip at [chipMillis]: what is left of the best schedule once its
+     * beginning is lived is the best one from there. A script begun then has only the others to find.
+     */
+    fun keptAt(held: SchedulerState, chipMillis: Long): List<Case> =
+        cases.filter { c -> listOf(c.from, c.to).distinct().all { c.livedAsSaid(held, it, chipMillis) } }
 
     /**
      * The schedule of the hand's positions [from] to [to]: between the plans at two of them, [a] and [b], every bound is in a
@@ -91,15 +89,69 @@ class HeldScript(
 
         private fun part(position: Long): Double = if (a.position == b.position) 0.0 else (position - a.position).toDouble() / (b.position - a.position)
 
+        /** Whether it is the best schedule still, the hand at [position] and the chip at [chipMillis]. */
+        internal fun holdsAt(held: SchedulerState, position: Long, ranges: List<TaskTimeRange>, chipMillis: Long): Boolean =
+            chipMillis - a.clock.from in 0..LASTS_MILLIS || livedAsSaid(held, position, chipMillis, ranges)
+
+        /** Whether the chip, from where it was when this was made, went through what it says, and the run it is in is that one. */
+        internal fun livedAsSaid(held: SchedulerState, position: Long, chipMillis: Long, ranges: List<TaskTimeRange> = place.rangesAt(position)): Boolean {
+            val now = a.clock.from
+            if (chipMillis < now) return false
+            // (what is held is where the hand has it, not where it was lived)
+            fun free(from: Long, to: Long) = SchedulerDomain.subtractRegions(listOf(TaskTimeRange(from, to)), ranges)
+            val said = ArrayList<Pair<TaskId, TaskTimeRange>>()
+            val clock = clockAt(position)
+            for (i in 0 until runs) {
+                val (from, to) = boundsAt(i, position, ranges, clock)
+                if (now + from > chipMillis) break
+                for (s in clock.spans(from, to)) for (f in free(s.startEpochMillis, s.endEpochMillis)) said += a.runs[i].panel.taskId!! to f
+            }
+            val lived = held.panels.filter { it.taskId != null && !it.chore && !SchedulerDomain.isBreakFiller(it) && it.startEpochMillis <= chipMillis && it.endEpochMillis > now }
+                .flatMap { p -> free(p.startEpochMillis, p.endEpochMillis).map { p.taskId!! to it } }
+            fun through(of: List<Pair<TaskId, TaskTimeRange>>): List<Pair<TaskId, TaskTimeRange>> {
+                val out = ArrayList<Pair<TaskId, TaskTimeRange>>()
+                for ((task, r) in of.sortedBy { it.second.startEpochMillis }) {
+                    val cut = TaskTimeRange(maxOf(r.startEpochMillis, now), minOf(r.endEpochMillis, chipMillis))
+                    if (cut.endEpochMillis - cut.startEpochMillis < LEAST_MILLIS) continue
+                    val last = out.lastOrNull()
+                    if (last != null && last.first == task && cut.startEpochMillis - last.second.endEpochMillis < LEAST_MILLIS) out[out.size - 1] = task to TaskTimeRange(last.second.startEpochMillis, cut.endEpochMillis)
+                    else out += task to cut
+                }
+                return out
+            }
+            val x = through(said)
+            val y = through(lived)
+            return x.isNotEmpty() && x.size == y.size && x.indices.all {
+                x[it].first == y[it].first && abs(x[it].second.startEpochMillis - y[it].second.startEpochMillis) <= 2 * LEAST_MILLIS &&
+                    abs(x[it].second.endEpochMillis - y[it].second.endEpochMillis) <= 2 * LEAST_MILLIS
+            }
+        }
+
+        /** Where run [i] is on [clock], the hand at [position] with what it holds at [ranges]. */
+        private fun boundsAt(i: Int, position: Long, ranges: List<TaskTimeRange>, clock: PlanClock): Pair<Double, Double> {
+            val g = if (abs(handB - handA) < 1.0) 0.0 else (hand(ranges, clock) - handA) / (handB - handA)
+            // Between two forms a schedule holds over a few seconds: the runs beside what is held follow its bounds.
+            fun moved(from: Double, to: Double): Double {
+                if (a === b) for ((was, isNow) in a.ranges.zip(ranges)) {
+                    if (abs(clock.at(was.startEpochMillis) - from) < LEAST_MILLIS) return clock.at(isNow.startEpochMillis)
+                    if (abs(clock.at(was.endEpochMillis) - from) < LEAST_MILLIS) return clock.at(isNow.endEpochMillis)
+                }
+                return from + g * (to - from)
+            }
+            return moved(a.runs[i].from, b.runs[i].from) to moved(a.runs[i].to, b.runs[i].to)
+        }
+
+        /** Where the chip was when it was made. */
+        internal val madeAt: Long get() = a.clock.from
+
         internal fun with(from: Long, to: Long, place: HeldPlace): Case = Case(a, b, from, to, place, runs)
 
         internal fun end(dir: Int): Long = if (dir > 0) to else from
 
-        internal fun planAt(held: SchedulerState, position: Long, ranges: List<TaskTimeRange>): SchedulerState {
-            val now = a.clock.from
+        /** What is before the chip, at [now], is as it was lived. */
+        internal fun planAt(held: SchedulerState, position: Long, ranges: List<TaskTimeRange>, now: Long = a.clock.from): SchedulerState {
             val f = part(position)
             val clock = clockAt(position)
-            val g = if (abs(handB - handA) < 1.0) 0.0 else (hand(ranges, clock) - handA) / (handB - handA)
             val out = ArrayList<TaskPanel>()
             var head: TaskPanel? = null
             for (p in held.panels) {
@@ -110,15 +162,12 @@ class HeldScript(
             val taken = out.mapTo(HashSet()) { it.id }
             var counter = 0
             fun nextId(): String { while ("auto/$counter" in taken) counter++; return "auto/${counter++}" }
-            // Between two forms a schedule holds over a few seconds: the runs beside what is held follow its bounds.
-            val touched = if (a !== b) emptyList() else a.ranges.zip(ranges).flatMap { (was, isNow) ->
-                listOf(clock.at(was.startEpochMillis) to clock.at(isNow.startEpochMillis), clock.at(was.endEpochMillis) to clock.at(isNow.endEpochMillis))
-            }
-            fun moved(from: Double, to: Double): Double = touched.firstOrNull { abs(it.first - from) < LEAST_MILLIS }?.second ?: (from + g * (to - from))
             for (i in 0 until runs) {
                 val x = a.runs[i]
-                val y = b.runs[i]
-                for (span in clock.spans(moved(x.from, y.from), moved(x.to, y.to))) {
+                val (from, to) = boundsAt(i, position, ranges, clock)
+                for (whole in clock.spans(from, to)) {
+                    if (whole.endEpochMillis <= now) continue
+                    val span = if (whole.startEpochMillis < now) whole.copy(startEpochMillis = now) else whole
                     val joined = head?.takeIf { it.taskId == x.panel.taskId && span.startEpochMillis - it.endEpochMillis < LEAST_MILLIS }
                     if (joined != null) head = null
                     out += x.panel.copy(id = nextId(), startEpochMillis = joined?.startEpochMillis ?: span.startEpochMillis, endEpochMillis = span.endEpochMillis)
@@ -127,6 +176,7 @@ class HeldScript(
             head?.let { out += if (it.id in taken) it.copy(id = nextId()) else it }
             for (i in a.others.indices) {
                 val at = between(TaskTimeRange(a.others[i].startEpochMillis, a.others[i].endEpochMillis), TaskTimeRange(b.others[i].startEpochMillis, b.others[i].endEpochMillis), f)
+                if (at.endEpochMillis <= now) continue
                 // (who is in a break is not laid over what is held either)
                 val laid = if (SchedulerDomain.isBreakFiller(a.others[i])) SchedulerDomain.subtractRegions(listOf(at), ranges).firstOrNull() ?: continue else at
                 out += a.others[i].copy(startEpochMillis = laid.startEpochMillis, endEpochMillis = laid.endEpochMillis)
@@ -263,13 +313,19 @@ class HeldScriptMaker(
     val shownUntilMillis: Long,
     /** How far each plan goes: past what is shown, whose last run is then a whole one. */
     private val plannedUntilMillis: Long,
+    /** What an older script said that is so still ([HeldScript.keptAt]). */
+    kept: List<HeldScript.Case> = emptyList(),
+    /** What it said that is not: the best schedule there changes as the chip goes on, so it is found again only near the hand. */
+    val lost: List<HeldScript.Case> = emptyList(),
+    /** How far from the hand the script is made. */
+    private val reachMillis: Long = REACH_MILLIS,
     /** The plan of a state the hand makes, with what it holds at [ranges], and what the schedule given with it costs over it; null once nobody wants it any more. */
     private val plan: suspend (held: SchedulerState, ranges: List<TaskTimeRange>, checked: List<RulePlacement>?) -> Planned?,
 ) {
     class Planned(val state: SchedulerState, val over: Double?)
 
     @Volatile
-    var script: HeldScript = HeldScript(nowMillis, emptyList())
+    var script: HeldScript = HeldScript(nowMillis, kept)
         private set
 
     /** How many plans it has asked for. */
@@ -302,14 +358,16 @@ class HeldScriptMaker(
      * is left to do.
      */
     suspend fun extend(place: HeldPlace, towards: Int, moving: Boolean = false): Boolean {
-        val (dir, reached) = listOf(1, -1).map { it to reach(place, it) }.filter { (dir, r) -> abs(r.first - place.position) < REACH_MILLIS && !(moving && dir == -towards) }
+        val (dir, reached) = listOf(1, -1).map { it to reach(place, it) }.filter { (dir, r) -> abs(r.first - place.position) < reachFrom(place, r.first + dir) && !(moving && dir == -towards) }
             .minByOrNull { (dir, r) -> abs(r.first - place.position).let { if (dir == -towards) 1 + 2 * it else it } } ?: return false
         val (x, case) = reached
         fun key(at: Long) = at to dir
         val front = fronts[key(x)] ?: run {
-            val last = script.cases.firstNotNullOfOrNull { c -> listOf(c.a, c.b).firstOrNull { it.position == x && it.ranges == place.rangesAt(x) } }
+            // (from a case of an older script nothing is carried on: its plans start where the chip was)
+            val last = script.cases.filter { it.madeAt == nowMillis }.firstNotNullOfOrNull { c -> listOf(c.a, c.b).firstOrNull { it.position == x && it.ranges == place.rangesAt(x) } }
                 ?: planned(place, x, null)?.first ?: return false
-            Front(last, case?.takeIf { it.a !== it.b }, case?.let { 2 * abs(it.b.position - it.a.position) } ?: 0L).also { fronts[key(x)] = it }
+            val own = case?.takeIf { it.madeAt == nowMillis }
+            Front(last, own?.takeIf { it.a !== it.b }, own?.let { 2 * abs(it.b.position - it.a.position) } ?: 0L).also { fronts[key(x)] = it }
         }
         fun moveOn(to: Long) { if (to != x) { fronts.remove(key(x)); fronts[key(to)] = front } }
         val last = front.last
@@ -375,6 +433,9 @@ class HeldScriptMaker(
         }
         return true
     }
+
+    private fun reachFrom(place: HeldPlace, x: Long): Long =
+        if (lost.any { it.answers(place, x) }) minOf(reachMillis, REACH_AGAIN_MILLIS) else reachMillis
 
     /** From [x] to [q] at most: where the script answers again comes first. */
     private fun stepFrom(place: HeldPlace, x: Long, dir: Int, q: Long): Long {
@@ -461,7 +522,8 @@ class HeldScriptMaker(
         /** How near the position is known where another schedule becomes the best one: under a pixel of the calendar. */
         const val FINEST_STEP_MILLIS: Long = 10_000L
 
-        /** How far from the hand the script is made. */
+        /** How far from the hand the script is made, and made again where the chip, going on, left it untrue ([lost]). */
         const val REACH_MILLIS: Long = 3 * 60 * 60_000L
+        const val REACH_AGAIN_MILLIS: Long = 5 * 60_000L
     }
 }

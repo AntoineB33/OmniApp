@@ -151,6 +151,12 @@ internal fun anticipatesHeldMoves(q: Double, resourcesHigh: Boolean, relayMillis
  */
 internal const val HELD_SCRIPT_ADVANCE_MILLIS: Long = 5 * ANTICIPATION_EASY_RELAY_MILLIS
 
+/**
+ * … and what it may take besides as the press goes on, the script lasting as long as it does: twice `q` of the time the hand has
+ * held, half of one processor at the most, up to this much.
+ */
+internal const val HELD_SCRIPT_GROWTH_MILLIS: Long = 4_000L
+
 /** … and one plan of it, which a move may be waiting for: where it takes longer the script is not easy to get, and none is made. */
 private const val HELD_SCRIPT_PLAN_MILLIS: Long = 2 * ANTICIPATION_EASY_RELAY_MILLIS
 
@@ -3001,7 +3007,7 @@ class SchedulerEngine(
      * *"It must not be an excuse to increase the cpu usage for little gain. This is only an option when q is high and the
      * resources are high too, or when the parameterized schedule is actually easy to get"* — [anticipatesHeldMoves], asked
      * at the press and again after every fill; and what makes the script takes no longer than the re-lays of the moves it
-     * answers would have, but for the first [HELD_SCRIPT_ADVANCE_MILLIS] ([easy]): where a plan takes long
+     * answers would have, but for the first [HELD_SCRIPT_ADVANCE_MILLIS] and [HELD_SCRIPT_GROWTH_MILLIS] ([easy]): where a plan takes long
      * ([HELD_SCRIPT_PLAN_MILLIS]), or another schedule is the best one every few seconds of the hand's way, the moves are
      * re-laid. Where a move is not anticipated at all, it abandons the run and starts one from scratch, as before.
      */
@@ -3157,8 +3163,13 @@ class SchedulerEngine(
 
         /** Whether the script may go on being made, one plan of it having taken [more] so far. */
         private fun easy(more: Duration = Duration.ZERO): Boolean =
-            (more <= HELD_SCRIPT_PLAN_MILLIS.milliseconds && spent + more <= heldScriptAdvanceMillis.milliseconds + saved) ||
+            (more <= HELD_SCRIPT_PLAN_MILLIS.milliseconds && spent + more <= heldScriptAdvanceMillis.milliseconds + saved + growth()) ||
                 anticipates(vm.state.value.planQ(), heldResourcesHigh(), Long.MAX_VALUE)
+
+        private val pressed = TimeSource.Monotonic.markNow()
+
+        private fun growth(): Duration =
+            minOf(pressed.elapsedNow() * (2 * vm.state.value.planQ()).coerceIn(0.0, 0.5), heldScriptGrowthMillis.milliseconds)
 
         /** What makes the script: a new one where the last is of another moment, of other rules or too short; null where none is made. */
         private fun makerNow(): HeldScriptMaker? {
@@ -3168,14 +3179,18 @@ class SchedulerEngine(
             val last = maker?.takeIf { it.shownUntilMillis >= shown && sameRules() }
             if (last != null && now - last.script.nowMillis in 0..HELD_SCRIPT_RENEWED_MILLIS) return last
             madeOf = vm.state.value.let { it to SchedulerDomain.schedulingSignature(it) }
-            // (it answers while the new one is made, and after that wherever the chip is still in the task its schedule starts with)
+            // (it answers while the new one is made)
             makerBefore = last
+            // What the chip has lived as they said, the schedules go on from: only the others are to be found again.
+            val kept = if (last == null) emptyList() else last.script.keptAt(hand.held, now)
+            val lost = last?.let { l -> (l.script.cases - kept.toSet()).let { new -> new + l.lost.filter { old -> new.none { old.from >= it.from && old.to <= it.to } } } }.orEmpty()
             val until = shown + HELD_SCRIPT_PAST_SHOWN_MILLIS
             var repeats = true
-            return HeldScriptMaker(now, shown, until) { state, ranges, checked ->
+            return HeldScriptMaker(now, shown, until, kept, lost, heldScriptReachMillis) { state, ranges, checked ->
                 val mark = TimeSource.Monotonic.markNow()
                 val from = if (repeats) ranges.maxOfOrNull { it.endEpochMillis }?.let { maxOf(it, now) + HELD_SCRIPT_SEARCH_MILLIS } else null
-                SchedulerReducer.planOfHeld(state, now, until, rulesKnown(), checked, generation, from, giveUp = { !easy(mark.elapsedNow()) }).also {
+                // (no seed: the search goes on from the best one it is given, and from the press's plan it missed better ones elsewhere)
+                SchedulerReducer.planOfHeld(state, now, until, emptyList(), checked, generation, from, giveUp = { !easy(mark.elapsedNow()) }).also {
                     // (one cut short by what they have all taken may be made later)
                     if (it == null && mark.elapsedNow() > HELD_SCRIPT_PLAN_MILLIS.milliseconds) scripts = false
                     if (it != null && it.state.scheduleCycle == null) repeats = false
@@ -3184,15 +3199,6 @@ class SchedulerEngine(
                 }
             }.also { maker = it }
         }
-
-        /** The rules a plan of the script has to do better than: the press's once its run has planned all the calendar shows, till then those in force. */
-        private fun rulesKnown(): List<List<RulePlacement>> {
-            val press = found?.takeIf { reached >= shownUntil() }?.planned ?: source
-            val known = known?.takeIf { it.first === press } ?: (press to SchedulerDomain.planInForce(press, clock.nowMillis())).also { known = it }
-            return listOf(known.second).filter { it.isNotEmpty() }
-        }
-
-        private var known: Pair<SchedulerState, List<RulePlacement>>? = null
 
         /**
          * Latest-wins: the answer at the state the hand made last ([wake] is conflated) — the script's, one plan of it where it does
@@ -3299,6 +3305,12 @@ class SchedulerEngine(
 
     /** [HELD_SCRIPT_ADVANCE_MILLIS]; a test lets a script be made whole, or not at all. */
     internal var heldScriptAdvanceMillis: Long = HELD_SCRIPT_ADVANCE_MILLIS
+
+    /** [HELD_SCRIPT_GROWTH_MILLIS]; a test gives the script what it takes, or nothing. */
+    internal var heldScriptGrowthMillis: Long = HELD_SCRIPT_GROWTH_MILLIS
+
+    /** [HeldScriptMaker.REACH_MILLIS]; a test that stays near the press makes no more than it needs. */
+    internal var heldScriptReachMillis: Long = HeldScriptMaker.REACH_MILLIS
 
     /**
      * What the generated script of the press says is the best schedule of [held], the state the hand makes with what it holds at

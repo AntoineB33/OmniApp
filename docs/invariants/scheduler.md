@@ -860,18 +860,27 @@ mode switched on last holds. A plan is made as if the mode lasted.
       rests or the user's rules read the line, that is not the plan the search found, and a plan given back as it is cost
       thousands over itself (`a_plan_given_back_costs_nothing_over_itself`).
     - **Where the hand went does not count** (2026-12-31): "no A" is left where the block was before the drag alone, so a position
-      has one state, and a hand that turns back finds its cases. A schedule is the best one from where the chip was: a script
-      answers for ten seconds, and the next one is begun after seven.
+      has one state, and a hand that turns back finds its cases. A schedule is the best one from where the chip was: it
+      answers for ten seconds, and the next script is begun after seven.
+    - **The next script keeps what was lived as it said** (2027-01-01, `HeldScript.keptAt`, `HeldScriptLastsTest`): what is left of a best
+      schedule whose beginning was lived is the best one still, as for any plan (*time passing never re-plans*). Each case has the
+      chip it was made at; no line goes between plans made at two. What is not kept (`HeldScriptMaker.lost`: the best schedule there
+      changes task at the chip) is found again only within `REACH_AGAIN_MILLIS` of the hand. To judge a kept schedule,
+      score it from where it was made: a plan made later joins the past elsewhere, and is scored on other targets.
+    - **Its plans get no seed**: the search goes on from the best seed it is given, and from the press's plan it missed schedules
+      that cost a run 3 min less.
     - **Where it does not answer**, the move is planned (`HeldScriptMaker.meet`) and the script made four steps ahead of there; a
       hand that rests meanwhile is answered first.
     - **It is only an option** (*"it must not be an excuse to increase the cpu usage for little gain"*; `easy`): made whatever it takes
       with `q ≥ ANTICIPATION_MIN_Q` (0.5, above every automatic `q`) on a device whose automatic `q` would be the highest;
       otherwise only while one plan takes 200 ms at most, and all of them no more than 500 ms past what the re-lays of the moves it
-      answered would have taken. On the user's account (141 tasks, a day shown) a plan takes 0.2 to 0.3 s: no script there.
+      answered would have taken, and twice `q` of the time the hand has held (half a processor at most, 4 s in all:
+      `HELD_SCRIPT_GROWTH_MILLIS`, 2027-01-01, the script lasting as long as the press; with 500 ms alone it stayed a part at the default
+      `q`, and the same positions were planned at each pass). On the user's account (141 tasks, a day shown) a plan takes 0.2 to 0.3 s: no script there.
   - **Two equal tasks and nothing else: the schedule is CALCULATED, and no scheduler is called for as long as the hand holds**
     (2026-12-31, the same example; `EqualTasks`, `SchedulerReducer.calculatedPlanOf`, `EqualTasksTest`,
     `HeldScriptTest.a_block_dragged_for_minutes_calls_no_scheduler`).
-    - **Why**: the script above is renewed every seven seconds: ten minutes of drag called
+    - **Why**: the script above was renewed whole every seven seconds (until 2027-01-01): ten minutes of drag called
       the schedulers thousands of times.
     - **What it depends on**: where the blocks are, the "no A" (where the held block was, and any other), the chip, and what the
       past leads to (`ScheduleFill.joinedAtLine`). It is tried at every move, whatever `q` and the device's means; the press's run ends
