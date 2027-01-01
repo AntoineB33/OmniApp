@@ -2085,6 +2085,41 @@ private fun AddedActionBlocks(
                 )
             }
         }
+        // User 2027-01-01: the quotas that stand still while a task of the added categories is on the line.
+        SearchDomain.AddedAction.CategoryStopsQuotas -> {
+            val categories = SearchDomain.addedIds(added, SearchDomain.Kind.Category).mapNotNull { state.categoryById(CategoryId(it)) }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (quota in state.quotas) {
+                    val stopping = categories.count { quota.id in it.stopsQuotas }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.callerRow(0, SearchDomain.AddedAction.CategoryStopsQuotas.name + "/" + quota.id),
+                    ) {
+                        androidx.compose.material3.Switch(
+                            checked = categories.isNotEmpty() && stopping == categories.size,
+                            enabled = categories.isNotEmpty(),
+                            onCheckedChange = { on ->
+                                // Each category keeps what it says of the other quotas.
+                                for (category in categories) {
+                                    val next = if (on) category.stopsQuotas + quota.id else category.stopsQuotas - quota.id
+                                    run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetCategoryStopsQuotas(listOf(category.id), next)))
+                                }
+                            },
+                        )
+                        Text(
+                            quota.title.ifBlank { quota.id } + (if (stopping in 1 until categories.size) " (mixed)" else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                Text(
+                    if (state.quotas.isEmpty()) "There is no quota." else "A quota that is on stands still while a task of this category is on the line.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         SearchDomain.AddedAction.TaskAddCategory, SearchDomain.AddedAction.TaskAddCategoryUnder -> {
             val underToo = action == SearchDomain.AddedAction.TaskAddCategoryUnder
             CategoryChooser(

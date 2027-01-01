@@ -8104,6 +8104,11 @@ object SearchDomain {
          * ([org.example.project.scheduler.model.Category.quotasProgressOn]).
          */
         CategoryQuotasProgressOn(Kind.Category, "Its quotas progress only on tasks of"),
+        /**
+         * User 2027-01-01 (*"a day where the user can't use Gemini"*): the quotas that stand still while a task carrying the
+         * added categories is on the line ([org.example.project.scheduler.model.Category.stopsQuotas]).
+         */
+        CategoryStopsQuotas(Kind.Category, "Quotas its tasks stop"),
         AlarmOnOff(Kind.Alarm, "State"),
         // An alarm's settings, each ONE field over every added alarm (user rule 2026-10-02: no editor per alarm).
         /**
@@ -8463,6 +8468,7 @@ object SearchDomain {
             AddedAction.TaskFulfilledBy -> task?.let { t -> fulfilledByOf(state, t.id) }
             AddedAction.TaskInputs -> task?.inputValues
             AddedAction.CategoryQuotasProgressOn -> category()?.quotasProgressOn
+            AddedAction.CategoryStopsQuotas -> category()?.stopsQuotas
             AddedAction.PeriodNotices -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.notices(it) }
             AddedAction.PeriodTellsTimeline -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.tellsTimeline(it) }
             AddedAction.PeriodGuidesBlinks -> id?.takeIf { isEyeBreak(row) }?.let { state.periodKindConfig.guidesBlinks(it) }
@@ -8599,6 +8605,8 @@ object SearchDomain {
             }
             AddedAction.CategoryQuotasProgressOn -> state.categoryById(CategoryId(id ?: ""))?.quotasProgressOn
                 ?.let { ids -> if (ids.isEmpty()) "whatever is done" else ids.joinToString(", ") { state.categoryById(it)?.title ?: it.value } }
+            AddedAction.CategoryStopsQuotas -> state.categoryById(CategoryId(id ?: ""))?.stopsQuotas
+                ?.let { ids -> ids.mapNotNull { q -> state.quotas.firstOrNull { it.id == q }?.title }.joinToString(", ").ifEmpty { "none" } }
             AddedAction.PeriodNotices -> id?.takeIf { row.kind == Kind.RestrictivePeriod }
                 ?.let { k -> state.periodKindConfig.notices(k).let { if (it.isEmpty()) "none" else it.joinToString(", ") { lead -> durationText(lead) + " before" } } }
             AddedAction.WorkplaceWindows -> state.workplaceSetups.firstOrNull { it.id == id }?.windows
@@ -8830,6 +8838,9 @@ object SearchDomain {
                 ids().map { target ->
                     StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetCategoryQuotasProgressOn(listOf(CategoryId(target)), c.quotasProgressOn.filter { it.value != target })))
                 }
+            }
+            AddedAction.CategoryStopsQuotas -> category?.let { c ->
+                ids().map { target -> StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetCategoryStopsQuotas(listOf(CategoryId(target)), c.stopsQuotas))) }
             }
             AddedAction.PeriodNotices -> id?.takeIf { from.kind == Kind.RestrictivePeriod }?.let { kind ->
                 val notices = state.periodKindConfig.notices(kind)
@@ -10400,6 +10411,8 @@ object SearchDomain {
             AddedAction.TaskNewName -> "default naming system new task name default of its default level template number {n} back to its default"
             AddedAction.TaskNewCategories -> "default categories of a new task can use token"
             AddedAction.CategoryQuotasProgressOn -> "quota quotas token limits progress progression only on tasks gate can use token claude gemini"
+            AddedAction.CategoryStopsQuotas -> "quota quotas token limits stop stops stand still pause can't cannot use claude gemini"
+            AddedAction.TaskAddCategory -> "can't cannot use gemini can use token label"
             AddedAction.AlarmOnOff, AddedAction.AlarmRepeat, AddedAction.TimerBelowZero -> "on off"
             AddedAction.AlarmTimeNow, AddedAction.ReminderTimeNow -> "now"
             AddedAction.AlarmTime -> "time date day once one-off right-click"
@@ -10429,7 +10442,7 @@ object SearchDomain {
             AddedAction.TaskFulfilment -> "tasks add a task fulfils"
             AddedAction.TaskFulfilledBy -> "set holds"
             AddedAction.QuotaProgress -> "due by now loop renewal"
-            AddedAction.QuotaLookTimes -> "on the date days from today day at the time it is now due by then loop renewal add a time"
+            AddedAction.QuotaLookTimes -> "in 5h hours from now later on the date days from today day at the time it is now due by then loop renewal add a time"
             AddedAction.QuotaAmount -> "amount unit apply"
             AddedAction.QuotaLoop -> "week day starts at ends after the start ends on repeats times without end mon tue wed thu fri sat sun"
             AddedAction.QuotaRestarts -> "runs from 0 to 100 % in a period"

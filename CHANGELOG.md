@@ -8,6 +8,18 @@ Newest first within each section.
 
 ---
 
+### A day without Gemini, and the ideal quota in 5 h — 2027-01-01
+
+User: *"A new user wants to add a large element on a day where the user can't use Gemini. By default, all tasks allow the user to use Gemini. The Gemini
+quota element … must be adjusted automatically. The user can see the ideal quota in 5h as well."* (`docs/new-user-walks.md` § *A day without Gemini*)
+- **A category "can't use Gemini"**, put in once, carried by no task: while a task of it is on the line the Gemini quota stands still, whatever is beside it, and
+  Claude goes on. What a category stops is a setting of it, "Quotas its tasks stop".
+- **The days past the end of the plan count** for every quota gated by a category (Claude and Gemini), but for the blocks the user laid there of tasks that cannot move it. Before, they
+  counted as days without tokens: a block laid there changed nothing, and the percentage moved with the plan's reach. **Both percentages read lower at the update.**
+- **"In 5h"**: a quota is looked at so long from now too, and its row says it: "Gemini: 38.5 % · in 5h: 41.7 %". Gemini has it by default; "+ In some hours" adds one to any quota.
+- Persisted: a category's `stopsQuotas`, a look time's `minutesFromNow`, the mark `no-gemini`; each absent from an older payload. `NoGeminiDayWalkTest`.
+- Client rebuild; no Supabase deploy.
+
 ### The script of a dragged block lasts as the chip goes on — 2027-01-01
 
 User, on the example of § *Anticipating changes* (*"doesn't call the schedulers as long as the user just keeps dragging the block"*), told that only two equal tasks had it: *"Fix it"*.

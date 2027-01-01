@@ -9,8 +9,10 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 import org.example.project.scheduler.model.Category
 import org.example.project.scheduler.model.CategoryId
-import org.example.project.scheduler.state.SchedulerState
+import org.example.project.scheduler.model.QuotaLookTime
+import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.WellKnownIds
+import org.example.project.scheduler.state.SchedulerState
 
 /**
  * User 2026-12-01: *"By default there must be a button in the left-side menu of the task scheduler that opens a window
@@ -27,15 +29,24 @@ import org.example.project.scheduler.model.WellKnownIds
  *  - two quotas, Claude and Gemini, children of [TOKEN_LIMITS_ID] in the element tree;
  *  - a task carries [CAN_USE_TOKEN_ID] by default: every new one through its default configuration
  *    ([NewTaskDefaults.categoryIds]), every task the account held when this was put in, once ([withTokenLimits]).
+ *
+ * User 2027-01-01 (*"A new user wants to add a large element on a day where the user can't use Gemini. By default, all tasks
+ * allow the user to use Gemini. The Gemini quota element … must be adjusted automatically. The user can see the ideal quota
+ * in 5h as well."*): a third category, [NO_GEMINI_ID] "can't use Gemini", which no task carries until the user says so, and
+ * which stops the Gemini quota alone ([Category.stopsQuotas]); and Gemini is looked at in 5 h ([withNoGemini]).
  */
 object TokenLimits {
     const val TOKEN_LIMITS_ID: String = "category/app/token-limits"
     const val CAN_USE_TOKEN_ID: String = "category/app/can-use-token"
     const val CLAUDE_QUOTA_ID: String = "quota/app/claude"
     const val GEMINI_QUOTA_ID: String = "quota/app/gemini"
+    const val NO_GEMINI_ID: String = "category/app/no-gemini"
 
     /** The [SchedulerState.appSeeded] mark: put in once, so what the user deletes or takes off stays so. */
     const val SEEDED: String = "token-limits"
+
+    /** The mark of [withNoGemini]: its own, so an account that has the token limits already is given it too. */
+    const val NO_GEMINI_SEEDED: String = "no-gemini"
 
     /** The element key of the category "token limits": what the left-side menu's window lists the children of. */
     val TOKEN_LIMITS_KEY: String get() = ElementTree.categoryKey(CategoryId(TOKEN_LIMITS_ID))
@@ -46,7 +57,31 @@ object TokenLimits {
      * the app's other categories ([ContextDomain.withAppCategories]). The quotas run over the week they are put in,
      * from its Monday, every week.
      */
-    fun withTokenLimits(state: SchedulerState, nowMillis: Long, timeZone: TimeZone): SchedulerState {
+    fun withTokenLimits(state: SchedulerState, nowMillis: Long, timeZone: TimeZone): SchedulerState =
+        withNoGemini(withTwoLimits(state, nowMillis, timeZone))
+
+    /**
+     * [state] with the category "can't use Gemini" put in and Gemini looked at in 5 h, once ([NO_GEMINI_SEEDED]). An account
+     * whose Gemini quota was deleted is given neither.
+     */
+    private fun withNoGemini(state: SchedulerState): SchedulerState {
+        if (NO_GEMINI_SEEDED in state.appSeeded) return state
+        val marked = state.copy(appSeeded = state.appSeeded + NO_GEMINI_SEEDED)
+        if (state.quotas.none { it.id == GEMINI_QUOTA_ID }) return marked
+        val id = CategoryId(NO_GEMINI_ID)
+        return marked.copy(
+            categories =
+                if (state.categories.any { it.id == id }) state.categories
+                else state.categories + Category(id = id, title = "can't use Gemini", stopsQuotas = listOf(GEMINI_QUOTA_ID)),
+            quotas =
+                state.quotas.map { quota ->
+                    if (quota.id != GEMINI_QUOTA_ID || quota.lookTimes.any { it.minutesFromNow != null }) quota
+                    else QuotaDomain.healed(quota.copy(lookTimes = listOf(QuotaLookTime(minutesFromNow = QuotaDomain.DEFAULT_LOOK_MINUTES)) + quota.lookTimes))
+                },
+        )
+    }
+
+    private fun withTwoLimits(state: SchedulerState, nowMillis: Long, timeZone: TimeZone): SchedulerState {
         if (SEEDED in state.appSeeded) return state
         val canUse = CategoryId(CAN_USE_TOKEN_ID)
         val limits = CategoryId(TOKEN_LIMITS_ID)
@@ -97,32 +132,73 @@ object TokenLimits {
         return state.categories.filter { ElementTree.categoryKey(it.id) in parents }.flatMapTo(LinkedHashSet()) { it.quotasProgressOn }
     }
 
+    /** The categories whose tasks stop [quotaId] ([Category.stopsQuotas]). */
+    fun stoppedBy(state: SchedulerState, quotaId: String): Set<CategoryId> =
+        state.categories.filter { quotaId in it.stopsQuotas }.mapTo(LinkedHashSet()) { it.id }
+
     /**
-     * **When a quota may progress over `[fromMillis, toMillis)`**: null where it is not gated ([progressesOn] empty);
-     * else the stretches a task carrying one of those categories is on the line — what was done (its record) and what is
-     * planned (its blocks, repeats expanded) — merged, in order. A scan, asked when the state or the loop changes
-     * ([QuotaDomain.profile]'s callers remember it), never per tick.
+     * **When a quota may progress over `[fromMillis, toMillis)`**: null where nothing gates it ([progressesOn] and
+     * [stoppedBy] empty); else, merged, in order:
+     *  - the stretches a task carrying one of [progressesOn] is on the line — what was done (its record) and what is planned
+     *    (its blocks, repeats expanded);
+     *  - **past the end of the plan**, every stretch but those where the user placed only tasks that carry none of them. The
+     *    plan is known as far as it was searched (a day, some weeks), and a loop does not end there: read as "nothing",
+     *    the rest of the week made the percentage follow the plan's reach, and a block the user laid on a later day
+     *    changed nothing (user 2027-01-01: *"must be adjusted automatically"*);
+     *  - minus every stretch a task of [stoppedBy] is on the line, whatever else is on it.
+     * A scan, asked when the state or the loop changes ([QuotaDomain.profile]'s callers remember it), never per tick.
+     * [nowMillis] is read only where there is no plan: what is behind it was lived, and only its record counts.
      */
-    fun progressSpans(state: SchedulerState, quotaId: String, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<Pair<Long, Long>>? {
+    fun progressSpans(state: SchedulerState, quotaId: String, fromMillis: Long, toMillis: Long, nowMillis: Long, timeZone: TimeZone): List<Pair<Long, Long>>? {
         val on = progressesOn(state, quotaId)
-        if (on.isEmpty()) return null
+        val stops = stoppedBy(state, quotaId)
+        if (on.isEmpty() && stops.isEmpty()) return null
         if (toMillis <= fromMillis) return emptyList()
-        val tasks = state.tasks.values.filter { task -> task.categoryIds.any { it in on } }
-        val ids = tasks.mapTo(HashSet()) { it.id }
-        val raw = ArrayList<Pair<Long, Long>>()
-        for (task in tasks) for (r in task.record) {
-            if (r.startEpochMillis < toMillis && r.endEpochMillis > fromMillis) raw += maxOf(r.startEpochMillis, fromMillis) to minOf(r.endEpochMillis, toMillis)
+        val panels = PanelRepeats.expand(state, fromMillis, toMillis, timeZone).filter { it.taskId != null && !it.isRestrictivePeriod }
+        fun onLine(ids: Set<TaskId>): List<Pair<Long, Long>> {
+            if (ids.isEmpty()) return emptyList()
+            val raw = ArrayList<Pair<Long, Long>>()
+            fun add(start: Long, end: Long) {
+                if (start < toMillis && end > fromMillis) raw += maxOf(start, fromMillis) to minOf(end, toMillis)
+            }
+            for (id in ids) state.tasks[id]?.record?.forEach { add(it.startEpochMillis, it.endEpochMillis) }
+            for (panel in panels) if (panel.taskId in ids) add(panel.startEpochMillis, panel.endEpochMillis)
+            return merged(raw)
         }
-        if (ids.isNotEmpty()) {
-            for (panel in PanelRepeats.expand(state, fromMillis, toMillis, timeZone)) {
-                val task = panel.taskId ?: continue
-                if (task !in ids || panel.isRestrictivePeriod) continue
-                if (panel.startEpochMillis < toMillis && panel.endEpochMillis > fromMillis) {
-                    raw += maxOf(panel.startEpochMillis, fromMillis) to minOf(panel.endEpochMillis, toMillis)
+        fun carrying(categories: Set<CategoryId>): Set<TaskId> =
+            if (categories.isEmpty()) emptySet()
+            else state.tasks.values.filter { task -> task.categoryIds.any { it in categories } }.mapTo(HashSet()) { it.id }
+        val open =
+            if (on.isEmpty()) listOf(fromMillis to toMillis)
+            else {
+                val allowed = carrying(on)
+                val known = onLine(allowed)
+                val planEnd = maxOf(nowMillis, state.panels.filter(SchedulerDomain::isPlanRun).maxOfOrNull { it.endEpochMillis } ?: nowMillis)
+                // No task of the account may move it: nothing the plan could still lay there would.
+                if (allowed.isEmpty() || planEnd >= toMillis) known
+                else {
+                    val others = merged(panels.filter { it.taskId !in allowed }.map { it.startEpochMillis to it.endEpochMillis })
+                    merged(known + minus(listOf(maxOf(planEnd, fromMillis) to toMillis), others))
                 }
             }
+        return minus(open, onLine(carrying(stops)))
+    }
+
+    /** [spans] without [holes], both sorted and disjoint ([merged]). */
+    fun minus(spans: List<Pair<Long, Long>>, holes: List<Pair<Long, Long>>): List<Pair<Long, Long>> {
+        if (holes.isEmpty()) return spans
+        val out = ArrayList<Pair<Long, Long>>()
+        for ((start, end) in spans) {
+            var at = start
+            for ((from, to) in holes) {
+                if (to <= at) continue
+                if (from >= end) break
+                if (from > at) out += at to from
+                at = maxOf(at, to)
+            }
+            if (at < end) out += at to end
         }
-        return merged(raw)
+        return out
     }
 
     /** [spans] sorted and joined where they touch or overlap. */

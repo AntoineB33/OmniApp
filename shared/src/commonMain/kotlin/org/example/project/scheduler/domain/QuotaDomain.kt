@@ -91,6 +91,7 @@ object QuotaDomain {
                         dateEpochDay = look.dateEpochDay?.takeIf { it in -MAX_LOOK_DAYS..MAX_LOOK_DAYS },
                         daysFromToday = look.daysFromToday.coerceIn(-MAX_LOOK_DAYS.toInt(), MAX_LOOK_DAYS.toInt()),
                         minuteOfDay = look.minuteOfDay?.takeIf { it in 0 until 24 * 60 },
+                        minutesFromNow = look.minutesFromNow?.takeIf { it in 1..MAX_LOOK_MINUTES },
                     )
                 if (fixed == look) look else fixed
             }
@@ -276,12 +277,20 @@ object QuotaDomain {
     /** How far from 1970 a look's date may be, and from today its relative day: a little over three centuries. */
     const val MAX_LOOK_DAYS: Long = 120_000L
 
+    /** The furthest "in N hours" a quota is looked at: a year, in minutes. */
+    const val MAX_LOOK_MINUTES: Int = 365 * 24 * 60
+
+    /** The "in N hours" the app looks at by default, and a new one starts from: 5 h (user 2027-01-01). */
+    const val DEFAULT_LOOK_MINUTES: Int = 5 * 60
+
     /**
      * **The instant [look] stands for**, the present being [nowMillis] on [tz]'s clock: its day — a date of its own,
      * else today moved by its days — at its time — a time of day of its own, else the time it is now (to the minute).
-     * A time the clock skips that day (a change of hour) is the first instant after it.
+     * A time the clock skips that day (a change of hour) is the first instant after it. "In 5h" is that long after the
+     * present, on no clock.
      */
     fun lookInstant(look: QuotaLookTime, nowMillis: Long, tz: TimeZone): Long {
+        look.minutesFromNow?.let { return nowMillis + it * 60_000L }
         val now = kotlin.time.Instant.fromEpochMilliseconds(nowMillis).toLocalDateTime(tz)
         val date = LocalDate.fromEpochDays(look.dateEpochDay ?: (now.date.toEpochDays() + look.daysFromToday))
         val minutes = look.minuteOfDay ?: (now.hour * 60 + now.minute)
@@ -308,9 +317,10 @@ object QuotaDomain {
         }
     }
 
-    /** How [look]'s day reads: its date, or "today", "tomorrow", "yesterday", "in 3 days", "3 days ago". */
+    /** How [look]'s day reads: its date, or "today", "tomorrow", "yesterday", "in 3 days", "3 days ago" — or "in 5h". */
     fun lookDayText(look: QuotaLookTime): String =
-        look.dateEpochDay?.let { LocalDate.fromEpochDays(it).toString() }
+        look.minutesFromNow?.let { "in " + formatLength(it * 60_000L) }
+            ?: look.dateEpochDay?.let { LocalDate.fromEpochDays(it).toString() }
             ?: when (val days = look.daysFromToday) {
                 0 -> "today"
                 1 -> "tomorrow"

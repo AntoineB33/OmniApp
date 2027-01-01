@@ -375,6 +375,13 @@ actions being its editor.
   time of day, a day out of reach, more than `MAX_LOOK_TIMES`); a payload written before them has none. The list is
   the user's, in their order: never sorted, never de-duplicated. A relative time moves with the present: re-read
   each minute, a display resample, never a request.
+- **Or so long from now** (user 2027-01-01, *"The user can see the ideal quota in 5h as well"*): `QuotaLookTime.minutesFromNow`
+  says the whole instant, and the quota's ROW shows those ("43 % · in 5h: 51 %", `QuotaPercentText`) — the other look times
+  stay in the action. Gemini has one of 5 h by default.
+- **What gates a quota is one list of stretches** (`TokenLimits.progressSpans`, `NoGeminiDayWalkTest`): a task of
+  `Category.quotasProgressOn` is on the line (record, blocks); **past the end of the plan, everything but the blocks the user
+  laid of other tasks** — the percentage must not follow how far the plan was searched; minus every stretch a task of a category
+  that stops it (`Category.stopsQuotas`, "can't use Gemini") is on the line, whatever is beside it.
 - **A list like the chronos'**: `SetQuotas` writes the whole list as one History Unit (`QuotasDelta`), ids are minted
   `quota-{n}`, `QuotaDomain.healed` is applied on decode, on merge and in the reducer, the sync splits it one row per
   quota (`EntityRows`) and merges a quota whole.

@@ -865,6 +865,7 @@ object SchedulerStateCodec {
                                 },
                         kind = category.kind.takeIf { it != CategoryKind.TaskId }?.name,
                         quotasOn = category.quotasProgressOn.map { it.value },
+                        stopsQuotas = category.stopsQuotas,
                     )
                 },
             nextCategoryCounter = nextCategoryCounter,
@@ -2639,6 +2640,8 @@ private data class PersistedQuotaLookTime(
     val dateEpochDay: Long? = null,
     val daysFromToday: Int = 0,
     val minuteOfDay: Int? = null,
+    // New 2027-01-01 ("in 5h"): absent = the day and the time say it.
+    val minutesFromNow: Int? = null,
 )
 
 /** What is particular to one loop of a quota, as stored. */
@@ -2682,7 +2685,7 @@ private fun QuotaEntry.toPersisted(): PersistedQuota =
         endByDelta = endByDelta,
         repeatCount = repeatCount,
         renewals = renewals,
-        lookTimes = lookTimes.map { PersistedQuotaLookTime(it.dateEpochDay, it.daysFromToday, it.minuteOfDay) },
+        lookTimes = lookTimes.map { PersistedQuotaLookTime(it.dateEpochDay, it.daysFromToday, it.minuteOfDay, it.minutesFromNow) },
     )
 
 /** The inverse of [QuotaEntry.toPersisted]. The caller heals it ([QuotaDomain.healed]). */
@@ -2696,7 +2699,7 @@ private fun PersistedQuota.toQuotaEntry(): QuotaEntry =
         endByDelta = endByDelta,
         repeatCount = repeatCount,
         renewals = renewals,
-        lookTimes = lookTimes.map { org.example.project.scheduler.model.QuotaLookTime(it.dateEpochDay, it.daysFromToday, it.minuteOfDay) },
+        lookTimes = lookTimes.map { org.example.project.scheduler.model.QuotaLookTime(it.dateEpochDay, it.daysFromToday, it.minuteOfDay, it.minutesFromNow) },
     )
 
 /** User rule 2026-11-02: one link between two elements. */
@@ -3342,6 +3345,7 @@ private fun Category.toPersistedCategory(): PersistedCategory =
         rules = rules.map { PersistedCategoryRule(scopeCellId = it.relativeToCellId?.value, share = it.share, distance = it.distance) },
         kind = kind.takeIf { it != CategoryKind.TaskId }?.name,
         quotasOn = quotasProgressOn.map { it.value },
+        stopsQuotas = stopsQuotas,
     )
 
 private fun PersistedCategory.toCategoryAsWritten(): Category =
@@ -3351,6 +3355,7 @@ private fun PersistedCategory.toCategoryAsWritten(): Category =
         rules = rules.map { r -> CategoryRule(r.scopeCellId?.let(::CellId), r.distance, r.share) },
         kind = categoryKindNamed(kind),
         quotasProgressOn = quotasOn.map(::CategoryId),
+        stopsQuotas = stopsQuotas,
     )
 
 @Serializable
@@ -3634,6 +3639,7 @@ private fun List<PersistedCategory>.toCategories(scopeSource: SchedulerState): L
         out += Category(
             id = CategoryId(p.id), title = p.title, rules = rules, kind = categoryKindNamed(p.kind),
             quotasProgressOn = p.quotasOn.filter { it.isNotBlank() && it != p.id }.distinct().map(::CategoryId),
+            stopsQuotas = p.stopsQuotas.filter { it.isNotBlank() }.distinct(),
         )
     }
     return out
@@ -3856,6 +3862,8 @@ private data class PersistedCategory(
     val kind: String? = null,
     /** New 2026-12-01 ([Category.quotasProgressOn]): absent = it gates no quota. */
     val quotasOn: List<String> = emptyList(),
+    /** New 2027-01-01 ([Category.stopsQuotas]): absent = it stops no quota. */
+    val stopsQuotas: List<String> = emptyList(),
 )
 
 /** User 2026-12-01: [org.example.project.scheduler.domain.NewTaskDefaults] as stored. */

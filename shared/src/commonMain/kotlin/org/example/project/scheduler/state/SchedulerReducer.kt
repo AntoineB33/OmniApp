@@ -1242,6 +1242,13 @@ object SchedulerReducer {
                     val next = s.categories.map { c -> if (c.id in ids && c.quotasProgressOn != on - c.id) c.copy(quotasProgressOn = on - c.id) else c }
                     if (next == s.categories) s else s.copy(categories = next)
                 }
+            is SchedulerIntent.SetCategoryStopsQuotas ->
+                settingsUnit(state, "Category quotas") { s ->
+                    val stops = intent.quotaIds.distinct().filter { id -> s.quotas.any { it.id == id } }
+                    val ids = intent.categoryIds.toSet()
+                    val next = s.categories.map { c -> if (c.id in ids && c.stopsQuotas != stops) c.copy(stopsQuotas = stops) else c }
+                    if (next == s.categories) s else s.copy(categories = next)
+                }
             is SchedulerIntent.SetNewReminderTimes ->
                 intent.times.healed().let { times ->
                     settingsUnit(state, "Default reminder times", coalesceKey = "setting/reminder-times") {

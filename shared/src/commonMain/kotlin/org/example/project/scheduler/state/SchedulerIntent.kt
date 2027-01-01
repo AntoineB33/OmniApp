@@ -1713,6 +1713,15 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
+     * User 2027-01-01: the quotas the tasks carrying [categoryIds] stop
+     * ([org.example.project.scheduler.model.Category.stopsQuotas]); empty: none. A settings unit.
+     */
+    data class SetCategoryStopsQuotas(
+        val categoryIds: List<org.example.project.scheduler.model.CategoryId>,
+        val quotaIds: List<String>,
+    ) : SchedulerIntent
+
+    /**
      * PRD §13 deep copy: the account's three **what does a copy carry** switches (see
      * [org.example.project.scheduler.domain.SchedulerDomain.CopyOptions]), set from the deep-copy window
      * when it copies. Like the depth, one answer for the whole account and one History Unit.

@@ -101,12 +101,13 @@ private fun percent(fraction: Double): String = SearchDomain.formatQuotaNumber(k
  * ([org.example.project.scheduler.domain.TokenLimits.progressSpans]) — both asked when the state or the loop changes.
  */
 @Composable
-internal fun rememberQuotaProfile(state: SchedulerState, quota: QuotaEntry, loop: QuotaDomain.Loop, tz: TimeZone): QuotaDomain.Profile {
+internal fun rememberQuotaProfile(state: SchedulerState, quota: QuotaEntry, loop: QuotaDomain.Loop, now: Long, tz: TimeZone): QuotaDomain.Profile {
     val periods = remember(state.panels, state.hiddenPanels, state.sleep, loop.startMillis, loop.endMillis) {
         SchedulerDomain.quotaPeriods(state, loop.startMillis, loop.endMillis, tz)
     }
     val spans = remember(state.tasks, state.panels, state.hiddenPanels, state.categories, state.elementLinks, quota.id, loop.startMillis, loop.endMillis) {
-        org.example.project.scheduler.domain.TokenLimits.progressSpans(state, quota.id, loop.startMillis, loop.endMillis, tz)
+        // `now` is no key: it is read only where there is no plan, and what is lived is banked, which changes the state.
+        org.example.project.scheduler.domain.TokenLimits.progressSpans(state, quota.id, loop.startMillis, loop.endMillis, now, tz)
     }
     return remember(quota, loop, periods, spans) { QuotaDomain.profile(quota, loop, periods, spans) }
 }
@@ -127,8 +128,16 @@ internal fun QuotaPercentText(state: SchedulerState, quota: QuotaEntry, nowMilli
         }
     }
     val loop = QuotaDomain.loopAt(quota, now)
-    val profile = rememberQuotaProfile(state, quota, loop, tz)
-    Text(percent(QuotaDomain.progress(quota, profile, now).fraction), style = style)
+    val profile = rememberQuotaProfile(state, quota, loop, now, tz)
+    // User 2027-01-01 (*"The user can see the ideal quota in 5h as well"*): then each "in N hours" it is looked at.
+    val later =
+        quota.lookTimes.filter { it.minutesFromNow != null }.map { look ->
+            val instant = QuotaDomain.lookInstant(look, now, tz)
+            val then = QuotaDomain.loopAt(quota, instant)
+            val thenProfile = if (then == loop) profile else rememberQuotaProfile(state, quota, then, now, tz)
+            " · " + QuotaDomain.lookDayText(look) + ": " + percent(QuotaDomain.progress(quota, thenProfile, instant).fraction)
+        }
+    Text(percent(QuotaDomain.progress(quota, profile, now).fraction) + later.joinToString(""), style = style)
 }
 
 @Composable
@@ -155,7 +164,7 @@ internal fun QuotaProgressEditor(state: SchedulerState, quotas: List<QuotaEntry>
                 continue
             }
             val loop = QuotaDomain.loopAt(quota, now)
-            val profile = rememberQuotaProfile(state, quota, loop, tz)
+            val profile = rememberQuotaProfile(state, quota, loop, now, tz)
             val progress = QuotaDomain.progress(quota, profile, now)
             Column {
                 Text(
@@ -176,6 +185,14 @@ internal fun QuotaProgressEditor(state: SchedulerState, quotas: List<QuotaEntry>
                 // User 2026-12-01: a quota gated by its category says so where its progression is read - a new user
                 // asking "why does it not move?" is looking at the quota, not at its category.
                 val on = org.example.project.scheduler.domain.TokenLimits.progressesOn(state, quota.id)
+                val stops = org.example.project.scheduler.domain.TokenLimits.stoppedBy(state, quota.id)
+                if (stops.isNotEmpty()) {
+                    Text(
+                        "stands still while a task of " + state.categories.filter { it.id in stops }.joinToString(", ") { "“" + it.title + "”" } + " is on the line",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (on.isNotEmpty()) {
                     Text(
                         "moves only while a task of " + state.categories.filter { it.id in on }.joinToString(", ") { "“" + it.title + "”" } +
@@ -238,6 +255,11 @@ internal fun QuotaLookTimesEditor(state: SchedulerState, quotas: List<QuotaEntry
                 val next = (quota.lookTimes.filter { it.dateEpochDay == null }.maxOfOrNull { it.daysFromToday } ?: 0) + 1
                 write(state, listOf(quota), run) { q -> QuotaDomain.healed(q.copy(lookTimes = q.lookTimes + QuotaLookTime(daysFromToday = next))) }
             }
+            FrameButton("+ In some hours", enabled = quota.lookTimes.size < QuotaDomain.MAX_LOOK_TIMES) {
+                write(state, listOf(quota), run) { q ->
+                    QuotaDomain.healed(q.copy(lookTimes = q.lookTimes + QuotaLookTime(minutesFromNow = QuotaDomain.DEFAULT_LOOK_MINUTES)))
+                }
+            }
         }
     }
 }
@@ -257,10 +279,17 @@ private fun LookTimeRow(
 ) {
     val instant = QuotaDomain.lookInstant(look, now, tz)
     val loop = QuotaDomain.loopAt(quota, instant)
-    val profile = rememberQuotaProfile(state, quota, loop, tz)
+    val profile = rememberQuotaProfile(state, quota, loop, now, tz)
     val progress = QuotaDomain.progress(quota, profile, instant)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (look.minutesFromNow != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("in", style = MaterialTheme.typography.bodyMedium)
+            LengthField(look.minutesFromNow * 60_000L, mixed = false, blank = "5", defaultUnit = QuotaDomain.LengthUnit.Hours) { length ->
+                (length / 60_000L).takeIf { it <= QuotaDomain.MAX_LOOK_MINUTES }?.let { onChange(look.copy(minutesFromNow = it.toInt())) }
+            }
+            Text("from now", style = MaterialTheme.typography.bodyMedium)
+            CrossButton(onClick = onRemove)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             // The day: a date of its own, or so many days from today. The button says which, and turns it into the other.
             val dated = look.dateEpochDay != null
             FrameButton(if (dated) "on the date" else "days from today") { onChange(QuotaDomain.withDayRelative(look, dated, now, tz)) }

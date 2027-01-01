@@ -739,6 +739,33 @@ every new task is given it by its default configuration.
 | count a limit only on my coding tasks | "What the category does to its quotas." | the category's actions › **Its quotas progress only on tasks of** › coding |
 | the percentage on any quota row | "How a row looks." | ▾ › Display › Row layout › **target progression (quota rows)** |
 
+## A day without Gemini
+
+User 2027-01-01: *"A new user wants to add a large element on a day where the user can't use Gemini. By default, all tasks
+allow the user to use Gemini. The Gemini quota element that counts the current ideal state of the quota must be adjusted
+automatically. The user can see the ideal quota in 5h as well."* `NoGeminiDayWalkTest`.
+
+1. *"It goes on Saturday."* Right-click the calendar on Saturday at 8:00 › hover **add…** › **Tasks** › **New task**.
+   "Add to the calendar" opens by itself: *ends* **12 hours** after the start › **Add**. It allows Gemini, as every task does.
+2. *"No Gemini on it. That's about this block."* Right-click it › hover **edit…** › the task › **Categories** › **Add a
+   category** › **can't use Gemini** (or type "gemini" in the actions' bar).
+3. *"And my quota?"* Left-side menu › **Token limits**: "Gemini: 38.5 % · in 5h: 41.7 %" (it read 35.7 % before, in a week lived whole
+   until Wednesday noon). Nothing was typed there: the same quota has twelve hours less to be used in, so more of it is due
+   by now. Claude has not moved.
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| no Gemini during this task | "A label of the task." | its actions › Categories › **Add a category** › can't use Gemini |
+| no Gemini and no Claude | "No tokens at all." | its actions › Categories › **Remove a category** › can use token |
+| where should Gemini be in 5 h? | "Beside where it is now." | left-side menu › **Token limits**: "in 5h: …" |
+| the same for Claude | "Another time to look at it." | Claude › Progression at other times › **+ In some hours** |
+| in 3 h, not 5 | "Same place." | Gemini › Progression at other times › in **3** hours from now |
+| no Claude during this task | "As for Gemini." | Add a category › type "can't use Claude" (made); that category's actions › **Quotas its tasks stop** › Claude |
+
+*Fixed 2027-01-01:* "can use token" was the only gate, Claude's and Gemini's together. A block laid past the end of the plan changed
+nothing, and the percentage followed how far the plan reached: the days not planned yet counted as days without tokens. And a
+quota was looked at in days or at a time of day, never in hours.
+
 ## Add anything to the timeline: the calendar's "add…"
 
 User 2026-12-01: *"Add anything in the timeline. What do you think should appear in the 'add' window? The global root,

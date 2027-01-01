@@ -592,11 +592,15 @@ data class QuotaEntry(
  *  - the time is [minuteOfDay] (a time of day) when it has one, else the time it is now.
  * So a date and a time is an absolute instant; neither is "N days from now"; a relative day with a time is "tomorrow at
  * 10:00". Read by [org.example.project.scheduler.domain.QuotaDomain.lookInstant].
+ *
+ * User 2027-01-01 (*"The user can see the ideal quota in 5h as well"*): or [minutesFromNow] after the present (`300` is
+ * "in 5h"), which then says the whole instant — the day and the time are not read.
  */
 data class QuotaLookTime(
     val dateEpochDay: Long? = null,
     val daysFromToday: Int = 0,
     val minuteOfDay: Int? = null,
+    val minutesFromNow: Int? = null,
 )
 
 /**
@@ -1305,6 +1309,13 @@ data class Category(
      * before): this category gates no quota.
      */
     val quotasProgressOn: List<CategoryId> = emptyList(),
+    /**
+     * User 2027-01-01 (*"a day where the user can't use Gemini. By default, all tasks allow the user to use Gemini"*): **the
+     * quotas (ids) a task carrying this category stops** — while one is on the line their target progression stands still,
+     * whatever else is on it ([org.example.project.scheduler.domain.TokenLimits.progressSpans]). Empty (the default, and
+     * every category written before): it stops none.
+     */
+    val stopsQuotas: List<String> = emptyList(),
 ) {
     /** This category's rule of that shape — relative to [relativeToCellId] when [distance] is null — or null. */
     fun ruleAt(relativeToCellId: CellId?, distance: Int?): CategoryRule? =
