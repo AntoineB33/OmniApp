@@ -583,6 +583,14 @@ data class QuotaEntry(
      * setting of the quota like its loop: authoritative and synced. What each one reads is derived, never stored.
      */
     val lookTimes: List<QuotaLookTime> = emptyList(),
+    /**
+     * User 2027-01-01 (*"quota elements that looks for other things than having specific categories (anything must be possible
+     * in the app)"*): **what it moves on** — a Search window's configuration, encoded: its progression moves only while
+     * something that search finds is on the line ([org.example.project.scheduler.domain.QuotaGate]). Blank: nothing is asked.
+     */
+    val movesOn: String = "",
+    /** The other way round: while something this search finds is on the line, it stands still. Blank: nothing does. */
+    val standsStillOn: String = "",
 )
 
 /**
@@ -1305,14 +1313,14 @@ data class Category(
      * User 2026-12-01 (*"A quota associated with this category progresses only on tasks associated with the category
      * 'can use token'"*): **the categories of tasks a quota carrying this category progresses on** — its target
      * progression moves only while a task carrying one of them is on the line
-     * ([org.example.project.scheduler.domain.TokenLimits.progressSpans]). Empty (the default, and every category written
+     * ([org.example.project.scheduler.domain.QuotaGate]). Empty (the default, and every category written
      * before): this category gates no quota.
      */
     val quotasProgressOn: List<CategoryId> = emptyList(),
     /**
      * User 2027-01-01 (*"a day where the user can't use Gemini. By default, all tasks allow the user to use Gemini"*): **the
      * quotas (ids) a task carrying this category stops** — while one is on the line their target progression stands still,
-     * whatever else is on it ([org.example.project.scheduler.domain.TokenLimits.progressSpans]). Empty (the default, and
+     * whatever else is on it ([org.example.project.scheduler.domain.QuotaGate]). Empty (the default, and
      * every category written before): it stops none.
      */
     val stopsQuotas: List<String> = emptyList(),

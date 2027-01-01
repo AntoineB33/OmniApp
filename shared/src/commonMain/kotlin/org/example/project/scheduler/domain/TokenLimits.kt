@@ -10,7 +10,6 @@ import kotlin.time.Instant
 import org.example.project.scheduler.model.Category
 import org.example.project.scheduler.model.CategoryId
 import org.example.project.scheduler.model.QuotaLookTime
-import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.WellKnownIds
 import org.example.project.scheduler.state.SchedulerState
 
@@ -135,79 +134,4 @@ object TokenLimits {
     /** The categories whose tasks stop [quotaId] ([Category.stopsQuotas]). */
     fun stoppedBy(state: SchedulerState, quotaId: String): Set<CategoryId> =
         state.categories.filter { quotaId in it.stopsQuotas }.mapTo(LinkedHashSet()) { it.id }
-
-    /**
-     * **When a quota may progress over `[fromMillis, toMillis)`**: null where nothing gates it ([progressesOn] and
-     * [stoppedBy] empty); else, merged, in order:
-     *  - the stretches a task carrying one of [progressesOn] is on the line — what was done (its record) and what is planned
-     *    (its blocks, repeats expanded);
-     *  - **past the end of the plan**, every stretch but those where the user placed only tasks that carry none of them. The
-     *    plan is known as far as it was searched (a day, some weeks), and a loop does not end there: read as "nothing",
-     *    the rest of the week made the percentage follow the plan's reach, and a block the user laid on a later day
-     *    changed nothing (user 2027-01-01: *"must be adjusted automatically"*);
-     *  - minus every stretch a task of [stoppedBy] is on the line, whatever else is on it.
-     * A scan, asked when the state or the loop changes ([QuotaDomain.profile]'s callers remember it), never per tick.
-     * [nowMillis] is read only where there is no plan: what is behind it was lived, and only its record counts.
-     */
-    fun progressSpans(state: SchedulerState, quotaId: String, fromMillis: Long, toMillis: Long, nowMillis: Long, timeZone: TimeZone): List<Pair<Long, Long>>? {
-        val on = progressesOn(state, quotaId)
-        val stops = stoppedBy(state, quotaId)
-        if (on.isEmpty() && stops.isEmpty()) return null
-        if (toMillis <= fromMillis) return emptyList()
-        val panels = PanelRepeats.expand(state, fromMillis, toMillis, timeZone).filter { it.taskId != null && !it.isRestrictivePeriod }
-        fun onLine(ids: Set<TaskId>): List<Pair<Long, Long>> {
-            if (ids.isEmpty()) return emptyList()
-            val raw = ArrayList<Pair<Long, Long>>()
-            fun add(start: Long, end: Long) {
-                if (start < toMillis && end > fromMillis) raw += maxOf(start, fromMillis) to minOf(end, toMillis)
-            }
-            for (id in ids) state.tasks[id]?.record?.forEach { add(it.startEpochMillis, it.endEpochMillis) }
-            for (panel in panels) if (panel.taskId in ids) add(panel.startEpochMillis, panel.endEpochMillis)
-            return merged(raw)
-        }
-        fun carrying(categories: Set<CategoryId>): Set<TaskId> =
-            if (categories.isEmpty()) emptySet()
-            else state.tasks.values.filter { task -> task.categoryIds.any { it in categories } }.mapTo(HashSet()) { it.id }
-        val open =
-            if (on.isEmpty()) listOf(fromMillis to toMillis)
-            else {
-                val allowed = carrying(on)
-                val known = onLine(allowed)
-                val planEnd = maxOf(nowMillis, state.panels.filter(SchedulerDomain::isPlanRun).maxOfOrNull { it.endEpochMillis } ?: nowMillis)
-                // No task of the account may move it: nothing the plan could still lay there would.
-                if (allowed.isEmpty() || planEnd >= toMillis) known
-                else {
-                    val others = merged(panels.filter { it.taskId !in allowed }.map { it.startEpochMillis to it.endEpochMillis })
-                    merged(known + minus(listOf(maxOf(planEnd, fromMillis) to toMillis), others))
-                }
-            }
-        return minus(open, onLine(carrying(stops)))
-    }
-
-    /** [spans] without [holes], both sorted and disjoint ([merged]). */
-    fun minus(spans: List<Pair<Long, Long>>, holes: List<Pair<Long, Long>>): List<Pair<Long, Long>> {
-        if (holes.isEmpty()) return spans
-        val out = ArrayList<Pair<Long, Long>>()
-        for ((start, end) in spans) {
-            var at = start
-            for ((from, to) in holes) {
-                if (to <= at) continue
-                if (from >= end) break
-                if (from > at) out += at to from
-                at = maxOf(at, to)
-            }
-            if (at < end) out += at to end
-        }
-        return out
-    }
-
-    /** [spans] sorted and joined where they touch or overlap. */
-    fun merged(spans: List<Pair<Long, Long>>): List<Pair<Long, Long>> {
-        val out = ArrayList<Pair<Long, Long>>()
-        for ((s, e) in spans.filter { it.second > it.first }.sortedBy { it.first }) {
-            val last = out.lastOrNull()
-            if (last != null && s <= last.second) out[out.size - 1] = last.first to maxOf(last.second, e) else out += s to e
-        }
-        return out
-    }
 }

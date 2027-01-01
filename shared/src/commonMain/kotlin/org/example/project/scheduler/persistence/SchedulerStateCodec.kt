@@ -2632,6 +2632,9 @@ private data class PersistedQuota(
     val renewals: Int = 1,
     // New 2026-10-08: absent = it is looked at now and at no other time.
     val lookTimes: List<PersistedQuotaLookTime> = emptyList(),
+    // New 2027-01-01: absent = it looks for nothing on the line.
+    val movesOn: String = "",
+    val standsStillOn: String = "",
 )
 
 /** [org.example.project.scheduler.model.QuotaLookTime], as stored. */
@@ -2686,6 +2689,8 @@ private fun QuotaEntry.toPersisted(): PersistedQuota =
         repeatCount = repeatCount,
         renewals = renewals,
         lookTimes = lookTimes.map { PersistedQuotaLookTime(it.dateEpochDay, it.daysFromToday, it.minuteOfDay, it.minutesFromNow) },
+        movesOn = movesOn,
+        standsStillOn = standsStillOn,
     )
 
 /** The inverse of [QuotaEntry.toPersisted]. The caller heals it ([QuotaDomain.healed]). */
@@ -2700,6 +2705,8 @@ private fun PersistedQuota.toQuotaEntry(): QuotaEntry =
         repeatCount = repeatCount,
         renewals = renewals,
         lookTimes = lookTimes.map { org.example.project.scheduler.model.QuotaLookTime(it.dateEpochDay, it.daysFromToday, it.minuteOfDay, it.minutesFromNow) },
+        movesOn = movesOn,
+        standsStillOn = standsStillOn,
     )
 
 /** User rule 2026-11-02: one link between two elements. */

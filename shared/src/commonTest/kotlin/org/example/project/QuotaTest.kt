@@ -577,6 +577,7 @@ class QuotaTest {
             setOf(
                 SearchDomain.AddedAction.QuotaNew, SearchDomain.AddedAction.QuotaTitle, SearchDomain.AddedAction.QuotaAmount,
                 SearchDomain.AddedAction.QuotaLoop, SearchDomain.AddedAction.QuotaRestarts, SearchDomain.AddedAction.QuotaResilience,
+                SearchDomain.AddedAction.QuotaMovesOn, SearchDomain.AddedAction.QuotaStillOn,
             ),
             quotaActions(listOf(creation)).toSet(),
             "the default's settings and the button that creates one from them — no Duplicate / Delete / progression / particular loops",

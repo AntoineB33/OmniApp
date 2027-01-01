@@ -391,16 +391,20 @@ object QuotaDomain {
      * [loop]'s profile under [periods] — the restrictive periods on the calendar ([SchedulerDomain.restrictivePeriods]).
      * A stretch no period covers moves at full pace, which is also what a future the calendar has not planned yet is.
      */
-    fun profile(quota: QuotaEntry, loop: Loop, periods: List<TaskPanel>, onlyDuring: List<Pair<Long, Long>>? = null): Profile {
+    fun profile(quota: QuotaEntry, loop: Loop, periods: List<TaskPanel>, gate: QuotaGate? = null): Profile {
         val inside = periods.filter { it.startEpochMillis < loop.endMillis && it.endEpochMillis > loop.startMillis }
         val cuts = hashSetOf(loop.startMillis, loop.endMillis)
         for (period in inside) {
             if (period.startEpochMillis > loop.startMillis) cuts += period.startEpochMillis
             if (period.endEpochMillis < loop.endMillis) cuts += period.endEpochMillis
         }
-        // User 2026-12-01: a quota gated by its category ([TokenLimits.progressSpans]) moves only inside these stretches.
-        val spans = onlyDuring?.filter { it.first < loop.endMillis && it.second > loop.startMillis }
-        spans?.forEach { (s, e) ->
+        // User 2026-12-01: a gated quota ([QuotaGate]) moves only inside these stretches, and at a share of its pace in those
+        // past the plan.
+        val spans =
+            gate?.let { g -> g.spans.map { it to 1.0 } + g.estimated.map { it to g.rate } }
+                ?.filter { (span, _) -> span.first < loop.endMillis && span.second > loop.startMillis }?.sortedBy { it.first.first }
+        spans?.forEach { (span, _) ->
+            val (s, e) = span
             if (s > loop.startMillis) cuts += s
             if (e < loop.endMillis) cuts += e
         }
@@ -409,15 +413,16 @@ object QuotaDomain {
         val rates = DoubleArray((edges.size - 1).coerceAtLeast(0)) { i ->
             val middle = edges[i] + (edges[i + 1] - edges[i]) / 2
             // The spans are sorted and disjoint, and so are the segments: one forward walk.
-            val gated =
-                if (spans == null) true
+            val share =
+                if (spans == null) 1.0
                 else {
-                    while (at < spans.size && spans[at].second <= middle) at++
-                    at < spans.size && spans[at].first <= middle
+                    while (at < spans.size && spans[at].first.second <= middle) at++
+                    if (at < spans.size && spans[at].first.first <= middle) spans[at].second else 0.0
                 }
-            if (!gated) return@DoubleArray 0.0
+            if (share <= 0.0) return@DoubleArray 0.0
             val kinds = inside.filter { it.startEpochMillis <= middle && middle < it.endEpochMillis }.mapTo(HashSet()) { it.restrictiveKind }
-            multiplier(quota, kinds)
+            // A period it looks for by name is where it moves, whatever its resilience to it.
+            share * multiplier(quota, if (gate == null) kinds else kinds - gate.kinds)
         }
         return Profile(loop, edges, rates)
     }

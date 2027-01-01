@@ -2504,6 +2504,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.QuotaLoop -> QuotaLoopEditor(state, addedQuotas(state, added), run.asIntentSink())
         SearchDomain.AddedAction.QuotaRestarts -> QuotaRestartsEditor(state, addedQuotas(state, added), run.asIntentSink())
         SearchDomain.AddedAction.QuotaResilience -> QuotaResilienceEditor(state, addedQuotas(state, added), run.asIntentSink())
+        SearchDomain.AddedAction.QuotaMovesOn -> QuotaLooksForEditor(state, addedQuotas(state, added), stops = false, run.asIntentSink(), nowMillis)
+        SearchDomain.AddedAction.QuotaStillOn -> QuotaLooksForEditor(state, addedQuotas(state, added), stops = true, run.asIntentSink(), nowMillis)
         SearchDomain.AddedAction.QuotaLoops -> QuotaLoopsEditor(state, addedQuotas(state, added), run.asIntentSink(), nowMillis)
         SearchDomain.AddedAction.TaskCellCategories -> TaskCellCategoriesEditor(state, taskIds, run)
         SearchDomain.AddedAction.TaskChildren -> {
@@ -3883,7 +3885,7 @@ private const val CHOOSER_CREATE_PREFIX = "create:"
  * state is kept by the composition ([LocalArrowOwner] none), not the window's.
  */
 @Composable
-private fun ConfigurationTreeOf(state: SchedulerState, config: SearchDomain.Config, onChange: (SearchDomain.Config) -> Unit, nowMillis: () -> Long) {
+internal fun ConfigurationTreeOf(state: SchedulerState, config: SearchDomain.Config, onChange: (SearchDomain.Config) -> Unit, nowMillis: () -> Long) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val on = SearchDomain.activeSettings(config)
         NoteText(if (on.isEmpty()) "nothing set" else on.joinToString(", ") { it.label })

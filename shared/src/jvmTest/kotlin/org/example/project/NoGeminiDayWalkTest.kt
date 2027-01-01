@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.example.project.scheduler.domain.QuotaDomain
+import org.example.project.scheduler.domain.QuotaGate
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SearchDomain.AddedAction
@@ -65,8 +66,9 @@ class NoGeminiDayWalkTest {
     private fun ideal(state: SchedulerState, quotaId: String, at: Long): Double {
         val quota = state.quotas.single { it.id == quotaId }
         val loop = QuotaDomain.loopAt(quota, at)
-        val spans = TokenLimits.progressSpans(state, quotaId, loop.startMillis, loop.endMillis, NOW, zone)
-        return QuotaDomain.progress(quota, QuotaDomain.profile(quota, loop, emptyList(), spans), at).fraction
+        val gate = QuotaGate.of(state, quota, loop.startMillis, loop.endMillis, NOW, zone)
+        val periods = SchedulerDomain.quotaPeriods(state, loop.startMillis, loop.endMillis, zone)
+        return QuotaDomain.progress(quota, QuotaDomain.profile(quota, loop, periods, gate), at).fraction
     }
 
     private fun gemini(state: SchedulerState, at: Long = NOW) = ideal(state, TokenLimits.GEMINI_QUOTA_ID, at)
@@ -127,6 +129,91 @@ class NoGeminiDayWalkTest {
         // Inside the plan, a stretch it gives no such task stays one where the quota stands still.
         val idle = start.copy(panels = listOf(run.copy(startEpochMillis = NOW + 12 * HOUR)))
         assertEquals(60.0 / 156, claude(idle), 1e-9)
+    }
+
+    /** *"As long as it can be done both ways it is correct"*: a category every task has, which the quota looks for and the block lacks. */
+    @Test
+    fun the_other_way_round_the_quota_looks_for_a_category_the_block_does_not_have() {
+        val (start, work) = account()
+        val made = reduce(start, SchedulerIntent.AddTaskCategory(work, "can use Gemini"))
+        val can = made.categories.single { it.title == "can use Gemini" }.id
+        val search = SearchDomain.Config(filters = SearchDomain.Filters(taskCategory = can))
+        val (laid, hike) = lay(moves(made, search), 128, 140)
+        assertFalse(can in laid.tasks.getValue(hike).categoryIds)
+        assertEquals(60.0 / 156, gemini(laid), 1e-9)
+        assertEquals(60.0 / 168, claude(laid), 1e-9)
+        assertEquals(60.0 / 168, gemini(reduce(laid, SchedulerIntent.SetTasksCategory(listOf(hike), can, true))), 1e-9)
+    }
+
+    /** *"quota elements that looks for other things than having specific categories"*: a name, a period, a block. */
+    @Test
+    fun a_quota_looks_for_whatever_a_search_finds() {
+        val (start, work) = account()
+        val (laid, hike) = lay(start, 128, 140)
+        // Everything but what is called "hike": the block stops it, by its name.
+        val named = reduce(laid, SchedulerIntent.RenameTask(hike, "Long hike"))
+        assertEquals(60.0 / 156, gemini(still(named, SearchDomain.Config(query = "hike"))), 1e-9)
+        // Only the block: twelve hours of the week, none behind. What the plan will hold is not it.
+        val only = moves(named, SearchDomain.Config(query = "hike"))
+        assertEquals(0.0, gemini(only), 1e-9)
+        assertEquals(0.5, gemini(only, MONDAY + 134 * HOUR), 1e-9)
+        // A period of the user's, every hour of it, though a task's resilience to it is none.
+        val sleep = org.example.project.scheduler.domain.PeriodKinds.SLEEP
+        val night = reduce(start.copy(elementLinks = emptyList()), SchedulerIntent.AddRestrictivePeriod(sleep, MONDAY + 48 * HOUR, MONDAY + 72 * HOUR))
+        val asleep = moves(night, SearchDomain.Config(kinds = setOf(Kind.RestrictivePeriod), query = sleep))
+        assertEquals(0.5, gemini(asleep), 1e-9)
+        assertEquals(1.0, gemini(asleep, MONDAY + 72 * HOUR), 1e-9)
+        // One block of the calendar, by its id.
+        val block = SearchDomain.calendarBlocks(laid, zone).first { it.startMillis == MONDAY + 128 * HOUR }
+        assertTrue(block.id in assertNotNull(QuotaGate.lookedFor(laid, SearchDomain.Config(kinds = setOf(Kind.CalendarBlock)).encode(), NOW, zone)).blocks)
+        // What never lies on the calendar is found by nothing: it stands still.
+        assertEquals(0.0, gemini(moves(start, SearchDomain.Config(kinds = setOf(Kind.Category)))), 1e-9)
+        assertTrue(work in start.tasks)
+    }
+
+    /** Past the plan, a quota that looks for some of the tasks moves at the share the plan gives them, not at full pace. */
+    @Test
+    fun past_the_plan_it_moves_at_the_share_the_plan_gives_to_what_it_looks_for() {
+        val (start, work) = account()
+        val (withOther, other) = lay(start, 128, 140)
+        val run = withOther.panels.single { !it.auto && it.taskId != null }.copy(auto = true, pinned = false)
+        val planned = withOther.copy(
+            panels = listOf(
+                run.copy(id = "auto/0", taskId = work, startEpochMillis = NOW, endEpochMillis = NOW + 6 * HOUR),
+                run.copy(id = "auto/1", taskId = other, startEpochMillis = NOW + 6 * HOUR, endEpochMillis = NOW + 24 * HOUR),
+            ),
+        )
+        // 60 h behind, 6 h planned, and a quarter of the 84 h after the plan: 21 h.
+        assertEquals(60.0 / 87, gemini(moves(planned, SearchDomain.Config(query = "Work"))), 1e-9)
+        assertEquals(60.0 / 87, gemini(still(planned, SearchDomain.Config(query = planned.tasks.getValue(other).title))), 1e-9)
+    }
+
+    private fun moves(state: SchedulerState, config: SearchDomain.Config) = withGemini(state) { it.copy(movesOn = config.encode()) }
+
+    private fun still(state: SchedulerState, config: SearchDomain.Config) = withGemini(state) { it.copy(standsStillOn = config.encode()) }
+
+    private fun withGemini(state: SchedulerState, change: (org.example.project.scheduler.model.QuotaEntry) -> org.example.project.scheduler.model.QuotaEntry) =
+        reduce(state, SchedulerIntent.SetQuotas(state.quotas.map { if (it.id == TokenLimits.GEMINI_QUOTA_ID) change(it) else it }))
+
+    @Test
+    fun what_a_quota_looks_for_is_chosen_from_its_actions_stored_and_read_back() {
+        val (start, _) = account()
+        for (action in listOf(AddedAction.QuotaMovesOn, AddedAction.QuotaStillOn)) {
+            assertTrue(action in SearchDomain.addedActions("", setOf(Kind.Quota)).single { it.first == Kind.Quota }.second)
+            assertNotNull(SearchDomain.actionSearchRank(action, "looks for"))
+        }
+        val search = SearchDomain.Config(query = "hike")
+        val state = still(moves(start, search), search)
+        for (read in listOf(SchedulerStateCodec.decode(SchedulerStateCodec.encode(state)), SchedulerStateCodec.decodeSnapshot(SchedulerStateCodec.encodeSnapshot(state)))) {
+            assertEquals(state.quotas, assertNotNull(read).quotas)
+        }
+        assertFalse("movesOn" in SchedulerStateCodec.encode(start), "a quota that looks for nothing writes nothing new")
+        // Its editor, drawn: nothing chosen, then the search and what it finds.
+        val gemini = { s: SchedulerState -> s.quotas.filter { it.title == "Gemini" } }
+        assertTrue(draw { org.example.project.ui.QuotaLooksForEditor(start, gemini(start), false, {}, { NOW }) }.any { "whatever is on the calendar" in it })
+        val work = moves(start, SearchDomain.Config(query = "Work"))
+        val texts = draw { org.example.project.ui.QuotaLooksForEditor(work, gemini(work), false, {}, { NOW }) }
+        assertTrue(texts.any { it == "It finds 1: Work" }, "$texts")
     }
 
     @Test
@@ -203,7 +290,7 @@ class NoGeminiDayWalkTest {
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
     private fun draw(content: @androidx.compose.runtime.Composable () -> Unit): List<String> {
-        val scene = onEdt { ImageComposeScene(600, 100) { content() } }
+        val scene = onEdt { ImageComposeScene(600, 300) { content() } }
         try {
             onEdt { repeat(3) { scene.render(it * 16_000_000L) } }
             return onEdt { scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) } }

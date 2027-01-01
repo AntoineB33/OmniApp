@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.example.project.scheduler.domain.NewTaskDefaults
 import org.example.project.scheduler.domain.QuotaDomain
+import org.example.project.scheduler.domain.QuotaGate
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SearchDomain.AddedAction
 import org.example.project.scheduler.domain.SearchDomain.Kind
@@ -184,14 +185,14 @@ class NewTaskNamingWalkTest {
                 (token to state.tasks.getValue(token).copy(record = listOf(TaskTimeRange(loop.startMillis + day, loop.startMillis + 2 * day)))) +
                 (other to state.tasks.getValue(other).copy(record = listOf(TaskTimeRange(loop.startMillis + 3 * day, loop.startMillis + 4 * day)))),
         )
-        val spans = assertNotNull(TokenLimits.progressSpans(state, claude.id, loop.startMillis, loop.endMillis, loop.endMillis, zone))
-        assertEquals(listOf(loop.startMillis + day to loop.startMillis + 2 * day), spans)
+        val spans = assertNotNull(QuotaGate.of(state, claude, loop.startMillis, loop.endMillis, loop.endMillis, zone))
+        assertEquals(listOf(loop.startMillis + day to loop.startMillis + 2 * day), spans.spans)
         val profile = QuotaDomain.profile(claude, loop, emptyList(), spans)
         assertEquals(0.0, QuotaDomain.progress(claude, profile, loop.startMillis + day / 2).fraction, 1e-9, "no token task yet")
         assertEquals(0.5, QuotaDomain.progress(claude, profile, loop.startMillis + 3 * day / 2).fraction, 1e-9, "half the token time")
         assertEquals(1.0, QuotaDomain.progress(claude, profile, loop.startMillis + 7 * day / 2).elapsed, 1e-9, "every token hour of the loop is behind")
         // A quota carrying no gating category is not gated: it moves with time, as before.
-        assertEquals(null, TokenLimits.progressSpans(state.copy(elementLinks = emptyList()), claude.id, loop.startMillis, loop.endMillis, loop.endMillis, zone))
+        assertEquals(null, QuotaGate.of(state.copy(elementLinks = emptyList()), claude, loop.startMillis, loop.endMillis, loop.endMillis, zone))
     }
 
     @Test

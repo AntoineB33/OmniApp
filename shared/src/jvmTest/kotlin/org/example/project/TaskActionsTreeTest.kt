@@ -140,6 +140,7 @@ class TaskActionsTreeTest {
         KindWalk("put the period on the calendar", Kind.RestrictivePeriod, listOf("Calendar"), AddedAction.PlaceOnCalendar),
         KindWalk("rename the category", Kind.Category, emptyList(), AddedAction.CategoryName),
         KindWalk("file the chrono under a category", Kind.Chrono, listOf("Categories, parents & notes"), AddedAction.ElementAddCategory),
+        KindWalk("a quota that counts only what is called read", Kind.Quota, listOf("When it moves"), AddedAction.QuotaMovesOn),
         KindWalk("a note on the shortcut", Kind.Shortcut, listOf("Categories, parents & notes"), AddedAction.ElementMd),
     )
 

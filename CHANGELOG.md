@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### A quota looks for anything a search finds — 2027-01-01
+
+User: *"As long as it can be done both ways it is correct. The new user can also create quota elements that looks for other things than having specific categories
+(anything must be possible in the app)."*
+- **Before**: a quota could only look for the categories of tasks, through a category of its own.
+- **Now**: a quota's actions hold "When it moves", with its resilience: "Moves only while on the calendar" and "Stands still while on the calendar", each a Search configuration the quota keeps (a name, a
+  category, a tree, a period, a block…). Both can be edited in the default configuration of a new quota.
+- **Past the end of the plan**, a quota moves at the share the plan gives to what it looks for. The entry below counted all of it, which was right only where every task is looked for.
+- One gate, `QuotaGate`, in place of `TokenLimits.progressSpans`. Persisted: a quota's `movesOn` and `standsStillOn`, absent from an older payload. `NoGeminiDayWalkTest`.
+- Client rebuild; no Supabase deploy.
+
 ### A day without Gemini, and the ideal quota in 5 h — 2027-01-01
 
 User: *"A new user wants to add a large element on a day where the user can't use Gemini. By default, all tasks allow the user to use Gemini. The Gemini

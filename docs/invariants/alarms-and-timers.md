@@ -378,10 +378,15 @@ actions being its editor.
 - **Or so long from now** (user 2027-01-01, *"The user can see the ideal quota in 5h as well"*): `QuotaLookTime.minutesFromNow`
   says the whole instant, and the quota's ROW shows those ("43 % · in 5h: 51 %", `QuotaPercentText`) — the other look times
   stay in the action. Gemini has one of 5 h by default.
-- **What gates a quota is one list of stretches** (`TokenLimits.progressSpans`, `NoGeminiDayWalkTest`): a task of
-  `Category.quotasProgressOn` is on the line (record, blocks); **past the end of the plan, everything but the blocks the user
-  laid of other tasks** — the percentage must not follow how far the plan was searched; minus every stretch a task of a category
-  that stops it (`Category.stopsQuotas`, "can't use Gemini") is on the line, whatever is beside it.
+- **What gates a quota is ONE thing, `QuotaGate.of`** (`NoGeminiDayWalkTest`): it moves where everything it asks is on the line — a task
+  of `Category.quotasProgressOn`, something `QuotaEntry.movesOn` finds — and nothing that stops it is, whatever is beside it
+  (`Category.stopsQuotas`, "can't use Gemini"; `QuotaEntry.standsStillOn`).
+  - **What it looks for is a Search configuration** (user 2027-01-01, *"anything must be possible in the app"*), run through the one
+    `SearchDomain.results`: a new thing to look for is a new filter of the search, never a field of the quota. Tasks, periods and
+    calendar blocks are on the line; nothing else is. A period looked for by name moves it whatever its resilience to it.
+  - **Past the end of the plan** the blocks the user laid are read as they are, and the rest moves at the share the plan gives to
+    what is looked for (`QuotaGate.rate`): the percentage must follow neither how far the plan was searched, nor count
+    a whole week for a quota of one task.
 - **A list like the chronos'**: `SetQuotas` writes the whole list as one History Unit (`QuotasDelta`), ids are minted
   `quota-{n}`, `QuotaDomain.healed` is applied on decode, on merge and in the reducer, the sync splits it one row per
   quota (`EntityRows`) and merges a quota whole.

@@ -98,18 +98,20 @@ private fun percent(fraction: Double): String = SearchDomain.formatQuotaNumber(k
 /**
  * **The one funnel a quota's progression is drawn through**: the periods of the WHOLE loop, the nights already slept
  * included ([SchedulerDomain.quotaPeriods]), and (user 2026-12-01) the stretches its categories let it move in
- * ([org.example.project.scheduler.domain.TokenLimits.progressSpans]) — both asked when the state or the loop changes.
+ * ([org.example.project.scheduler.domain.QuotaGate]) — both asked when the state or the loop changes.
  */
 @Composable
 internal fun rememberQuotaProfile(state: SchedulerState, quota: QuotaEntry, loop: QuotaDomain.Loop, now: Long, tz: TimeZone): QuotaDomain.Profile {
     val periods = remember(state.panels, state.hiddenPanels, state.sleep, loop.startMillis, loop.endMillis) {
         SchedulerDomain.quotaPeriods(state, loop.startMillis, loop.endMillis, tz)
     }
-    val spans = remember(state.tasks, state.panels, state.hiddenPanels, state.categories, state.elementLinks, quota.id, loop.startMillis, loop.endMillis) {
+    // A search may read anything of the account: a quota that holds one is asked again when any of it changes.
+    val searched = if (quota.movesOn.isBlank() && quota.standsStillOn.isBlank()) null else state
+    val gate = remember(state.tasks, state.panels, state.hiddenPanels, state.categories, state.elementLinks, searched, quota, loop.startMillis, loop.endMillis) {
         // `now` is no key: it is read only where there is no plan, and what is lived is banked, which changes the state.
-        org.example.project.scheduler.domain.TokenLimits.progressSpans(state, quota.id, loop.startMillis, loop.endMillis, now, tz)
+        org.example.project.scheduler.domain.QuotaGate.of(state, quota, loop.startMillis, loop.endMillis, now, tz)
     }
-    return remember(quota, loop, periods, spans) { QuotaDomain.profile(quota, loop, periods, spans) }
+    return remember(quota, loop, periods, gate) { QuotaDomain.profile(quota, loop, periods, gate) }
 }
 
 /**
@@ -185,6 +187,11 @@ internal fun QuotaProgressEditor(state: SchedulerState, quotas: List<QuotaEntry>
                 // User 2026-12-01: a quota gated by its category says so where its progression is read - a new user
                 // asking "why does it not move?" is looking at the quota, not at its category.
                 val on = org.example.project.scheduler.domain.TokenLimits.progressesOn(state, quota.id)
+                for ((says, looks) in listOf("moves only while on the calendar: " to quota.movesOn, "stands still while on the calendar: " to quota.standsStillOn)) {
+                    SearchDomain.quotaLooksText(looks)?.let {
+                        Text(says + it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 val stops = org.example.project.scheduler.domain.TokenLimits.stoppedBy(state, quota.id)
                 if (stops.isNotEmpty()) {
                     Text(
@@ -1069,3 +1076,47 @@ private fun ParticularLoopRow(
 private const val DAY_ROW_WEEKDAY = "weekday"
 private const val DAY_ROW_DATE = "date"
 private val DAY_MENU_WIDTH = 360.dp
+
+/**
+ * User 2027-01-01 (*"The new user can also create quota elements that looks for other things than having specific categories
+ * (anything must be possible in the app)"*): **what the added quotas look for on the line** — a Search window's own bar and ▾
+ * over the configuration the quota holds ([QuotaEntry.movesOn]; [stops]: [QuotaEntry.standsStillOn]), and what it finds now.
+ */
+@Composable
+internal fun QuotaLooksForEditor(state: SchedulerState, quotas: List<QuotaEntry>, stops: Boolean, run: (SchedulerIntent) -> Unit, nowMillis: () -> Long) {
+    if (quotas.isEmpty()) {
+        Text("No quota is added.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    fun of(quota: QuotaEntry) = if (stops) quota.standsStillOn else quota.movesOn
+    fun set(stored: String) = write(state, quotas, run) { if (stops) it.copy(standsStillOn = stored) else it.copy(movesOn = stored) }
+    val small = MaterialTheme.typography.labelSmall
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (quotas.map(::of).distinct().size > 1) Text("They differ: what is chosen here is given to them all.", style = small, color = soft)
+        val stored = of(quotas.first())
+        val config = SearchDomain.Config.decode(stored.ifBlank { null })
+        if (config == null) {
+            Text(if (stops) "Nothing stops it." else "It moves whatever is on the calendar.", style = small, color = soft)
+            FrameButton("Choose what it looks for") { set(SearchDomain.Config().encode()) }
+            return@Column
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            SearchBar(config.query, { set(config.copy(query = it).encode()) }, "Any name", modifier = Modifier.weight(1f).leaveFocusOnOutsidePress())
+            CrossButton { set("") }
+        }
+        ConfigurationTreeOf(state, config, { set(it.encode()) }, nowMillis)
+        val found = remember(state, stored) {
+            org.example.project.scheduler.domain.QuotaGate.lookedFor(state, stored, nowMillis(), TimeZone.currentSystemDefault())
+        }
+        if (found != null) {
+            val names = found.tasks.mapNotNull { state.tasks[it]?.title?.ifBlank { null } }.sorted() + found.kinds.sorted()
+            val count = found.tasks.size + found.kinds.size + found.blocks.size
+            Text(
+                if (count == 0) "It finds nothing that can be on the calendar: tasks, restrictive periods or calendar blocks (▾ › Which elements › Types)."
+                else "It finds " + count + ": " + names.take(5).let { shown -> shown + listOfNotNull("and ${count - shown.size} more".takeIf { count > shown.size }) }.joinToString(", "),
+                style = small, color = soft,
+            )
+        }
+    }
+}

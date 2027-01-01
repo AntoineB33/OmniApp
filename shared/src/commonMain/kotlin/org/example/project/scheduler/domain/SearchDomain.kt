@@ -1059,6 +1059,15 @@ object SearchDomain {
     fun elementSearchConfig(kind: Kind, id: String): Config =
         contextDefault(ELEMENT_CONTEXT).copy(kinds = setOf(kind), added = listOf(kind.name + "/" + id))
 
+    /** What a quota's search ([QuotaEntry.movesOn]) looks for, in a few words; null: nothing. */
+    fun quotaLooksText(stored: String): String? {
+        val config = stored.takeIf { it.isNotBlank() }?.let(Config::decode) ?: return null
+        val types = Kind.entries.filter { it in config.kinds }.joinToString(", ") { it.label }
+        val typed = (listOf(config.query) + config.extraQueries).filter { it.isNotBlank() }.joinToString(", ") { "\"" + it + "\"" }
+        val set = activeSettings(config).joinToString(", ") { it.label }
+        return listOf(types, typed, set).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
     /**
      * **Every element of a kind** (user rule 2026-10-04): the Search window listing [kind] alone, nothing filtered and
      * nothing added — what a creation row's "Search every element of the kind" opens ([AddedAction.CreationSearchAll]).
@@ -8142,6 +8151,10 @@ object SearchDomain {
         QuotaRestarts(Kind.Quota, "Restarts"),
         /** The quota's resilience to each kind of restrictive period, a task's own. */
         QuotaResilience(Kind.Quota, "Resilience"),
+        /** User 2027-01-01: what each added quota looks for on the line, as a search ([QuotaEntry.movesOn]). */
+        QuotaMovesOn(Kind.Quota, "Moves only while on the calendar"),
+        /** The other way round ([QuotaEntry.standsStillOn]). */
+        QuotaStillOn(Kind.Quota, "Stands still while on the calendar"),
         /** The list of the periods with something particular — its restarts, its own end, its amount factor — and "add". */
         QuotaLoops(Kind.Quota, "Particular loops"),
         ReminderEvery(Kind.Reminder, "Every"),
@@ -8450,6 +8463,8 @@ object SearchDomain {
             AddedAction.QuotaLoop -> quota()?.let { listOf(it.startMillis, it.endMillis, it.repeats, it.endByDelta, it.repeatCount) }
             AddedAction.QuotaRestarts -> quota()?.renewals
             AddedAction.QuotaResilience -> quota()?.resilience
+            AddedAction.QuotaMovesOn -> quota()?.movesOn
+            AddedAction.QuotaStillOn -> quota()?.standsStillOn
             AddedAction.QuotaLoops -> quota()?.loops
             AddedAction.ReminderTitle -> chore()?.title
             AddedAction.ReminderEvery -> chore()?.let { listOf(it.spanDays, it.recurrenceUnit, it.daysFormula) }
@@ -8605,6 +8620,8 @@ object SearchDomain {
             }
             AddedAction.CategoryQuotasProgressOn -> state.categoryById(CategoryId(id ?: ""))?.quotasProgressOn
                 ?.let { ids -> if (ids.isEmpty()) "whatever is done" else ids.joinToString(", ") { state.categoryById(it)?.title ?: it.value } }
+            AddedAction.QuotaMovesOn -> state.quotas.firstOrNull { it.id == id }?.let { quotaLooksText(it.movesOn) ?: "whatever is there" }
+            AddedAction.QuotaStillOn -> state.quotas.firstOrNull { it.id == id }?.let { quotaLooksText(it.standsStillOn) ?: "nothing" }
             AddedAction.CategoryStopsQuotas -> state.categoryById(CategoryId(id ?: ""))?.stopsQuotas
                 ?.let { ids -> ids.mapNotNull { q -> state.quotas.firstOrNull { it.id == q }?.title }.joinToString(", ").ifEmpty { "none" } }
             AddedAction.PeriodNotices -> id?.takeIf { row.kind == Kind.RestrictivePeriod }
@@ -8798,6 +8815,8 @@ object SearchDomain {
             }
             AddedAction.QuotaRestarts -> quota?.let { q -> quotas { it.copy(renewals = q.renewals) } }
             AddedAction.QuotaResilience -> quota?.let { q -> quotas { it.copy(resilience = q.resilience) } }
+            AddedAction.QuotaMovesOn -> quota?.let { q -> quotas { it.copy(movesOn = q.movesOn) } }
+            AddedAction.QuotaStillOn -> quota?.let { q -> quotas { it.copy(standsStillOn = q.standsStillOn) } }
             AddedAction.QuotaLoops -> quota?.let { q -> quotas { it.copy(loops = q.loops) } }
             AddedAction.ReminderTitle -> titles(Kind.Reminder, chore?.title)
             AddedAction.ReminderEvery -> chore?.let { c -> reminders { it.copy(spanDays = c.spanDays, recurrenceUnit = c.recurrenceUnit, daysFormula = c.daysFormula) } }
@@ -9154,7 +9173,7 @@ object SearchDomain {
     val DEFAULT_CONFIGURATION_ACTIONS: Set<AddedAction> =
         setOf(
             AddedAction.QuotaNew, AddedAction.QuotaTitle, AddedAction.QuotaAmount, AddedAction.QuotaLoop,
-            AddedAction.QuotaRestarts, AddedAction.QuotaResilience,
+            AddedAction.QuotaRestarts, AddedAction.QuotaResilience, AddedAction.QuotaMovesOn, AddedAction.QuotaStillOn,
             // User rule 2026-10-12: a timer's settings — what a new timer starts with ([SchedulerState.newTimerDefaults]),
             // edited in the group inside the timers' ([actionGroups]); it had a window of its own behind a button.
             AddedAction.TimerDuration, AddedAction.TimerRingsFor, AddedAction.TimerBelowZero, AddedAction.TimerAlert,
@@ -9939,6 +9958,7 @@ object SearchDomain {
         ),
         Kind.Quota to listOf(
             ActionCategory("quota-loop", "Its loop", listOf(AddedAction.QuotaLoop, AddedAction.QuotaRestarts, AddedAction.QuotaLoops)),
+            ActionCategory("quota-moves", "When it moves", listOf(AddedAction.QuotaMovesOn, AddedAction.QuotaStillOn, AddedAction.QuotaResilience)),
         ),
         // User 2026-12-09: a category's rules, totals and goals are what the scheduler does with its tasks — one heading,
         // so its window reads at a glance as they grow.
@@ -10445,6 +10465,8 @@ object SearchDomain {
             AddedAction.QuotaLookTimes -> "in 5h hours from now later on the date days from today day at the time it is now due by then loop renewal add a time"
             AddedAction.QuotaAmount -> "amount unit apply"
             AddedAction.QuotaLoop -> "week day starts at ends after the start ends on repeats times without end mon tue wed thu fri sat sun"
+            AddedAction.QuotaMovesOn -> "looks for counts progress progression only on during tasks category title tree period block search filter condition anything"
+            AddedAction.QuotaStillOn -> "looks for stop stops pause not without can't cannot use tasks category title tree period block search filter condition anything"
             AddedAction.QuotaRestarts -> "runs from 0 to 100 % in a period"
             AddedAction.QuotaResilience -> "resilience values 100 % in every period not at 100 %"
             AddedAction.QuotaLoops -> "loop restarts ends day at regular end add a loop"

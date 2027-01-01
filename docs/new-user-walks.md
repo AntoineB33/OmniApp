@@ -762,6 +762,18 @@ automatically. The user can see the ideal quota in 5h as well."* `NoGeminiDayWal
 | in 3 h, not 5 | "Same place." | Gemini › Progression at other times › in **3** hours from now |
 | no Claude during this task | "As for Gemini." | Add a category › type "can't use Claude" (made); that category's actions › **Quotas its tasks stop** › Claude |
 
+User 2027-01-01: *"As long as it can be done both ways it is correct. The new user can also create quota elements that looks for
+other things than having specific categories (anything must be possible in the app)."* A quota's actions hold **When it
+moves**: **Moves only while on the calendar** and **Stands still while on the calendar**, each a Search window's own bar and ▾, with what it
+finds said under it. Whatever a search finds among tasks, restrictive periods and calendar blocks can be looked for.
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| the other way round: only tasks that can use Gemini | "Gemini looks for a category, my block hasn't it." | give the tasks a category "can use Gemini"; Gemini › When it moves › **Moves only while on the calendar** › Choose › ▾ Tasks & targets › Tasks › **Category** |
+| a quota of my own, 20 h of anything called "read" | "A new quota, it looks for a name." | Search › ▾ Types › quota; New; **When it moves** › Moves only while… › Choose › type "read" |
+| a quota that stops during meetings | "Stands still." | the quota › When it moves › **Stands still while…** › Choose › type "meeting" |
+| a quota that only moves in one of my periods | "Not a task: a period." | When it moves › Moves only while… › Choose › ▾ Which elements › **Types** › restrictive period; type its name |
+
 *Fixed 2027-01-01:* "can use token" was the only gate, Claude's and Gemini's together. A block laid past the end of the plan changed
 nothing, and the percentage followed how far the plan reached: the days not planned yet counted as days without tokens. And a
 quota was looked at in days or at a time of day, never in hours.

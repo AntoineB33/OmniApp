@@ -406,7 +406,7 @@ class SearchAddedElementsTest {
         assertEquals("Default configuration of a new quota", defaults.title)
         assertEquals(SearchDomain.Kind.Creation to SearchDomain.Kind.Quota.name, (defaults.members.single() as SearchDomain.ItemResult).let { it.kind to it.id })
         assertEquals(
-            listOf(SearchDomain.AddedAction.QuotaTitle, SearchDomain.AddedAction.QuotaAmount, SearchDomain.AddedAction.QuotaLoop, SearchDomain.AddedAction.QuotaRestarts, SearchDomain.AddedAction.QuotaResilience),
+            listOf(SearchDomain.AddedAction.QuotaTitle, SearchDomain.AddedAction.QuotaAmount, SearchDomain.AddedAction.QuotaLoop, SearchDomain.AddedAction.QuotaRestarts, SearchDomain.AddedAction.QuotaResilience, SearchDomain.AddedAction.QuotaMovesOn, SearchDomain.AddedAction.QuotaStillOn),
             defaults.actions,
         )
         assertTrue(two.drop(1).all { g -> g.inner.all { it.tag != null } })
