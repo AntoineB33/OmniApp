@@ -1913,9 +1913,9 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.MdText -> MdTextEditor(state, added, run)
         SearchDomain.AddedAction.AudioSource -> AudioSourceEditor(state, added, run)
         SearchDomain.AddedAction.AudioCut -> AudioCutEditor(state, added, run)
-        SearchDomain.AddedAction.AudioListen -> AudioListenButtons(state, added)
+        SearchDomain.AddedAction.AudioListen -> AudioListenButtons(state, added, run)
         SearchDomain.AddedAction.AudioPlaylists -> AudioPlaylistsEditor(state, added, run)
-        SearchDomain.AddedAction.PlaylistPlay -> PlaylistPlayer(state, added)
+        SearchDomain.AddedAction.PlaylistPlay -> PlaylistPlayer(state, added, run)
         SearchDomain.AddedAction.PlaylistAudios -> PlaylistAudiosEditor(state, added, run)
         SearchDomain.AddedAction.PlaylistRandom -> PlaylistSwitch(state, added, run, { it.random }) { p, on -> p.copy(random = on) }
         SearchDomain.AddedAction.PlaylistEarbuds -> PlaylistSwitch(state, added, run, { it.onlyWithEarbuds }) { p, on -> p.copy(onlyWithEarbuds = on) }

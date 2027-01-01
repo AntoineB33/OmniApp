@@ -8,6 +8,21 @@ Newest first within each section.
 
 ---
 
+### Audios and sleep time on as many devices as can be — 2027-01-01
+
+User: *"yes. I want it all to work on as much devices and contexts as possible (except if you think it is not advisable)."* — the "yes" to the youtubedl-android library in the
+Android app. (`docs/invariants/audio-and-bedtime.md`)
+- **The phone saves from YouTube** (`YoutubeSaver`), by youtubedl-android 0.18.1: GPL-3.0 (README § License), without its FFmpeg, which cannot start. It fetches the newest yt-dlp before
+  the first save and after a failed one. Before, no phone could save. The APK goes from 18 to 49 MB: a Python for each of the two types of phone processor.
+- **The phone plays with its screen off** (`PlaylistService`), its title and buttons on the lock screen. A call pauses the playlist, and its end goes on. Sleep time waits for the end of a
+  call; "Try Wi-Fi and Bluetooth off" does it for a few seconds by day.
+- **The computer** knows earbuds by what Windows says an output is, is told when they are taken out and put back, installs and updates yt-dlp and FFmpeg at a press, and opens again at the
+  end of the sleep or three minutes before a ring (a Windows task that runs once and removes itself). Before, its alarms did not ring while it was closed.
+- **Every device**: "Save all on this device"; the next audio is saved while one plays; one that fails is not asked for again at each round. A browser and an iPhone, which can do neither,
+  have "Open on YouTube".
+- Nothing new is persisted. `AudioPlaylistTest`, `BedtimeTest`, `DesktopAudioTest`; by hand, `docs/MANUAL_TESTING.md` § 12.
+- Client rebuild (the phone and the computer); no Supabase deploy.
+
 ### Audios, playlists, and sleep time — 2027-01-01
 
 User: *"The user must be able to save audios from Youtube, remove the start and ending, and add to a playlist that plays only if the earbuds are on my ears and I hit the play

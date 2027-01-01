@@ -25,6 +25,8 @@ ktor = "3.3.1"
 cryptography = "0.5.0"
 material3 = "1.11.0-alpha07"
 sqldelight = "2.1.0"
+# yt-dlp on the phone, with the Python and the JavaScript engine it runs on. GPL-3.0 (README § License).
+youtubedlAndroid = "0.18.1"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -73,6 +75,7 @@ cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", ver
 cryptography-provider-jdk = { module = "dev.whyoleg.cryptography:cryptography-provider-jdk", version.ref = "cryptography" }
 cryptography-provider-webcrypto = { module = "dev.whyoleg.cryptography:cryptography-provider-webcrypto", version.ref = "cryptography" }
 cryptography-provider-openssl3-prebuilt = { module = "dev.whyoleg.cryptography:cryptography-provider-openssl3-prebuilt", version.ref = "cryptography" }
+youtubedl-android = { module = "io.github.junkfood02.youtubedl-android:library", version.ref = "youtubedlAndroid" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

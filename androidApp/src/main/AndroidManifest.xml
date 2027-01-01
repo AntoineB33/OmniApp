@@ -20,6 +20,8 @@
 
     <!-- User 2027-01-01: a playlist plays with the phone locked, and tells earbuds from a speaker (Nearby devices). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <!-- The helper that turns Wi-Fi and Bluetooth off at sleep time (:androidRadios), which declares this too. -->
@@ -114,6 +116,12 @@
             android:name=".WakeReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <!-- User 2027-01-01: keeps a playlist playing with the phone locked, and shows its buttons there. -->
+        <service
+            android:name=".PlaylistService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- PRD §18 Alarms: plays the alarm ringtone (+ vibration) for the alarm's configured length. A
              foreground service because a ring outlives the receiver's process lifetime. -->

@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
         // same instance, so the UI and the background service never run two competing copies of the state.
         val host = SchedulerHolder.ensure(applicationContext)
         SchedulerService.start(applicationContext)
+        BedtimeScheduler.restore(applicationContext)
 
         // PRD §11: launched by a tap on one of the app's notifications — answered once App composes.
         notificationTargetOf(intent)?.let(NotificationClicks::clicked)

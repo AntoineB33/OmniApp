@@ -17,6 +17,7 @@ import kotlinx.datetime.toInstant
 import org.example.project.scheduler.domain.Bedtime
 import org.example.project.scheduler.domain.BedtimeDevices
 import org.example.project.scheduler.engine.SchedulerEngine
+import org.example.project.scheduler.model.AlarmEntry
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.model.TaskTimeRange
@@ -85,6 +86,15 @@ class BedtimeTest {
         runCurrent()
         assertEquals(listOf(at(25, 7, 0)), run.closed, "closed until the end of the night, once it was said")
         assertTrue(run.vm.state.value.notificationLog.any { Bedtime.TITLE in it.title }, "said")
+    }
+
+    @Test
+    fun a_desktop_is_open_again_before_what_rings_in_the_night() = runTest {
+        val run = run(at(24, 22, 50), DeviceKind.Desktop)
+        run.vm.dispatch(SchedulerIntent.SetAlarms(listOf(AlarmEntry("alarm-1", timeOfDayMinutes = 6 * 60))))
+        advanceTimeBy(8 * minute + 10_000)
+        runCurrent()
+        assertEquals(listOf(at(25, 5, 57)), run.closed)
     }
 
     @Test

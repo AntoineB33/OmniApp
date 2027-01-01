@@ -691,6 +691,26 @@ and real-world Doze timing are capabilities the emulator lacks (§A5).
 
 ---
 
+## 12. Audios, playlists and sleep time
+
+With real earbuds, on the computer and on a **physical** phone. `docs/invariants/audio-and-bedtime.md`.
+
+- [ ] Computer, the first time: an audio's actions offer "Install yt-dlp"; once installed, "Save on this device" saves it
+      and names it after the video.
+- [ ] Phone, the first save: it takes longer (yt-dlp is fetched), then the audio plays with no network.
+- [ ] A cut audio starts and ends where it is cut.
+- [ ] Play on a playlist without the earbuds → "Connect your earbuds, then press Play."; with them → it plays **on them**,
+      also where they are not the default output.
+- [ ] One taken out → it pauses; put back → it goes on. Paused on the screen, then taken out and put back → it stays paused.
+- [ ] Put back in their case → it stops, and nothing is heard from the device's own speaker.
+- [ ] Phone locked for 10 minutes → it still plays, and the lock screen has Pause and Next. A call pauses it, its end goes on.
+- [ ] Phone, Settings → "Try Wi-Fi and Bluetooth off" → both go off for a few seconds, then on.
+- [ ] A "sleep" block placed 5 minutes ahead: two minutes before it, both say it is sleep time and close; the phone's Wi-Fi and
+      Bluetooth go off. At its end both open again, the computer through the task "OmniApp after sleep", gone a day later.
+- [ ] The same with an alarm inside the block: the phone rings it closed; the computer opens three minutes before it.
+
+---
+
 ## 9. Per-account isolation (desktop)
 
 State dirs keep accounts from sharing data: acc1 → `~/.omniapp-acc1`, acc2 → `~/.omniapp-acc2`,
@@ -764,6 +784,7 @@ untouched by dev runs.
 | 8 Background survival | | |
 | 9 Per-account isolation | | |
 | 10 Release deploy | | |
+| 12 Audios and sleep time | | |
 
 Release tag: __________  Tester: __________  Date: __________
 

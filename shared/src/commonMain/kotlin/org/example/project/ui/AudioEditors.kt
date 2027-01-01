@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import org.example.project.scheduler.domain.AudioDomain
 import org.example.project.scheduler.domain.AudioElement
@@ -25,6 +26,7 @@ import org.example.project.scheduler.domain.BedtimeDevices
 import org.example.project.scheduler.domain.PlaylistElement
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.platform.AudioPlayer
+import org.example.project.scheduler.platform.AudioRemedy
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerState
 
@@ -52,9 +54,28 @@ private fun Run.playlist(id: String, change: (PlaylistElement) -> PlaylistElemen
         listOf(SchedulerIntent.SetPlaylists(st.playlists.map { if (it.id == id) change(it) else it }))
     })
 
+private fun Run.named(videoId: String, title: String) = this(SearchDomain.AddedCommand.Raw(SchedulerIntent.NameSavedAudio(videoId, title)))
+
 @Composable
 private fun AudioHeading(title: String, several: Boolean) {
     if (several) Text(title, style = MaterialTheme.typography.labelMedium)
+}
+
+/** What this device lacks to save and play, and the button that gets it. */
+@Composable
+private fun MissingHere() {
+    val remedy by AudioPlayer.current.remedy.collectAsState()
+    remedy?.let { RemedyButton(it) }
+}
+
+@Composable
+private fun RemedyButton(remedy: AudioRemedy) {
+    val player = AudioPlayer.current
+    val fix by player.fix.collectAsState()
+    val mine = fix?.takeIf { it.label == remedy.label }
+    NoteText(remedy.note)
+    FrameButton(remedy.label + if (mine?.running == true) "…" else "", enabled = fix?.running != true) { player.fix(remedy) }
+    mine?.said?.let { NoteText(it, color = MaterialTheme.colorScheme.onSurface) }
 }
 
 /** An audio's link, and the button that saves its sound on this device. */
@@ -68,7 +89,7 @@ internal fun AudioSourceEditor(state: SchedulerState, added: List<SearchDomain.R
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (audio in audios) key(audio.id) {
             val videoId = AudioDomain.videoIdOf(audio.url)
-            val saved = remember(videoId, savedNow) { videoId != null && player.isSaved(videoId) }
+            val saved = videoId in savedNow
             AudioHeading(titleOf(audio), audios.size > 1)
             OutlinedTextField(
                 value = audio.url,
@@ -82,12 +103,7 @@ internal fun AudioSourceEditor(state: SchedulerState, added: List<SearchDomain.R
             FrameButton(
                 if (busy) "Saving…" else if (saved) "Save again" else "Save on this device",
                 enabled = videoId != null && !busy && player.unavailable == null,
-            ) {
-                player.save(videoId!!) { title ->
-                    // Named after the video, unless the user named it.
-                    run(SearchDomain.AddedCommand.Raw(SchedulerIntent.NameSavedAudio(audio.id, title)))
-                }
-            }
+            ) { player.save(listOf(videoId!!), run::named) }
             when {
                 player.unavailable != null -> NoteText(player.unavailable!!)
                 audio.url.isNotBlank() && videoId == null -> NoteText("Not the link of a YouTube video.", color = MaterialTheme.colorScheme.error)
@@ -96,6 +112,7 @@ internal fun AudioSourceEditor(state: SchedulerState, added: List<SearchDomain.R
                 videoId != null && !busy -> NoteText("Not on this device yet: playing it saves it first.")
             }
         }
+        MissingHere()
     }
 }
 
@@ -150,12 +167,18 @@ private fun PositionField(label: String, value: String, modifier: Modifier, writ
 
 /** Hears one audio, cut as it is, on whatever this device plays on: a playlist is what waits for the earbuds. */
 @Composable
-internal fun AudioListenButtons(state: SchedulerState, added: List<SearchDomain.Result>) {
+internal fun AudioListenButtons(state: SchedulerState, added: List<SearchDomain.Result>, run: Run) {
     val audios = audiosOf(state, added)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (audio in audios) key(audio.id) {
             AudioHeading(titleOf(audio), audios.size > 1)
-            PlayerButtons(audio.id, state, several = false) { AudioPlayer.current.listen(audio) }
+            PlayerButtons(audio.id, state, several = false) { AudioPlayer.current.listen(audio, run::named) }
+            val videoId = AudioDomain.videoIdOf(audio.url)
+            // A browser, an iPhone: it is heard where YouTube plays it.
+            if (AudioPlayer.current.unavailable != null && videoId != null) {
+                val links = LocalUriHandler.current
+                FrameButton("Open on YouTube") { runCatching { links.openUri(AudioDomain.watchUrl(videoId, audio.startMillis)) } }
+            }
         }
     }
 }
@@ -180,15 +203,30 @@ internal fun AudioPlaylistsEditor(state: SchedulerState, added: List<SearchDomai
     }
 }
 
-/** A playlist's Play: the only thing that starts it. */
+/** A playlist's Play: the only thing that starts it. Under it, what of it this device has. */
 @Composable
-internal fun PlaylistPlayer(state: SchedulerState, added: List<SearchDomain.Result>) {
+internal fun PlaylistPlayer(state: SchedulerState, added: List<SearchDomain.Result>, run: Run) {
+    val player = AudioPlayer.current
+    val saved by player.saved.collectAsState()
+    val saving by player.saving.collectAsState()
+    val errors by player.errors.collectAsState()
     val playlists = playlistsOf(state, added)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (playlist in playlists) key(playlist.id) {
             AudioHeading(playlist.title.ifBlank { "Playlist" }, playlists.size > 1)
-            PlayerButtons(playlist.id, state, several = true) { AudioPlayer.current.play(playlist, state.audios) }
+            PlayerButtons(playlist.id, state, several = true) { player.play(playlist, state.audios, run::named) }
+            val videos = playlist.audioIds.mapNotNull { id -> state.audios.firstOrNull { it.id == id }?.let { AudioDomain.videoIdOf(it.url) } }.distinct()
+            val missing = videos.filter { it !in saved }
+            if (missing.isNotEmpty() && player.unavailable == null) {
+                NoteText("On this device: ${videos.size - missing.size} of ${videos.size}. The others are saved as they are played.")
+                val waiting = missing.count { it in saving }
+                FrameButton(if (waiting > 0) "Saving $waiting…" else "Save all on this device", enabled = waiting < missing.size) {
+                    player.save(missing, run::named)
+                }
+                missing.firstNotNullOfOrNull(errors::get)?.let { NoteText(it, color = MaterialTheme.colorScheme.error) }
+            }
         }
+        MissingHere()
     }
 }
 
@@ -282,5 +320,6 @@ internal fun BedtimeEditor(state: SchedulerState, run: Run) {
         }
         NoteText("Two minutes before a \"sleep\" block of the calendar, the app says it is sleep time, then closes.")
         NoteText(AudioPlayer.current.bedtimeNote)
+        AudioPlayer.current.bedtimeTry?.let { RemedyButton(it) }
     }
 }

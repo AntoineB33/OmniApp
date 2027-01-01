@@ -1,89 +1,86 @@
 package org.example.project.scheduler.platform
 
 import java.io.File
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
-import javax.sound.sampled.Mixer
 import javax.sound.sampled.SourceDataLine
 import kotlin.concurrent.thread
 import org.example.project.scheduler.domain.AudioDomain
+import org.example.project.scheduler.domain.YtDlp
 import org.example.project.scheduler.persistence.stateDirectory
 
 actual fun createAudioPlatform(): AudioPlatform = JvmAudioPlatform(File(stateDirectory(), "audio"))
 
-/** The app's own close, as its window's button does it: set by `desktopApp`'s `main`. Its alarms ring again once it is opened. */
+/** The app's own close, as its window's button does it: set by `desktopApp`'s `main`. */
 object DesktopAppClose {
     @Volatile
     var close: () -> Unit = {}
 }
 
 /** The radios of a computer are left on: what else runs on it in the night may need them. */
-actual fun closeAppForSleep(wakeAtMillis: Long) {
+actual fun closeAppForSleep(reopenAtMillis: Long) {
     Diagnostics.log("sleep time: closing the app")
-    DesktopAppClose.close()
+    thread(name = "sleep-time") {
+        DesktopReopen.arm(reopenAtMillis)
+        DesktopAppClose.close()
+    }
 }
 
 /**
  * The computer's: `yt-dlp` saves the sound of a video as it is, `ffmpeg` decodes the part played, and a Java sound line plays
- * it — on the earbuds' own output, whatever the default one is. Windows tells no application that earbuds were taken out of
- * the ears, only that they are gone: [listen] is never answered.
+ * it — on the earbuds' own output, whatever the default one is ([WornOutputs]). On Windows the earbuds say they are taken out
+ * and put back through its media controls ([WindowsMediaControls]); elsewhere, only that they are gone.
  */
 internal class JvmAudioPlatform(private val dir: File) : AudioPlatform {
     override val unavailable: String? = null
 
-    override val bedtimeNote: String =
-        "On this computer only the app closes: Wi-Fi and Bluetooth stay on. Its alarms ring again once it is opened."
+    override val bedtimeNote: String
+        get() = "On this computer only the app closes: Wi-Fi and Bluetooth stay on. " +
+            if (DesktopReopen.possible) "It opens again when the sleep ends, or three minutes before an alarm or a timer rings in the night."
+            else "Its alarms ring again once you open it."
 
-    private val saver = Executors.newSingleThreadExecutor { r -> Thread(r, "audio-save").apply { isDaemon = true } }
+    private fun files(): List<File> = dir.listFiles { f -> f.extension !in UNFINISHED && f.length() > 0 }.orEmpty().toList()
 
-    private fun fileOf(videoId: String): File? =
-        dir.listFiles { f -> f.nameWithoutExtension == videoId && f.extension !in UNFINISHED && f.length() > 0 }?.firstOrNull()
+    private fun filesOf(videoId: String): List<File> = files().filter { it.nameWithoutExtension == videoId }
 
-    override fun isSaved(videoId: String): Boolean = fileOf(videoId) != null
+    override fun saved(): Set<String> = files().mapTo(HashSet()) { it.nameWithoutExtension }
 
     override fun save(videoId: String, onDone: (title: String?, error: String?) -> Unit) {
         if (TestAudio.refuses("save", videoId)) return onDone(null, "a test saves nothing")
-        saver.execute {
+        thread(isDaemon = true, name = "audio-save") {
             val (title, error) = runCatching { fetch(videoId) }.getOrElse { null to (it.message ?: "could not be saved") }
             onDone(title, error)
         }
     }
 
     private fun fetch(videoId: String): Pair<String?, String?> {
-        val tool = toolNamed("yt-dlp")
-            ?: return null to "yt-dlp is not installed on this computer: run \"winget install yt-dlp.yt-dlp\" in a terminal, then save again."
+        val tool = DesktopTools.find("yt-dlp") ?: return null to DesktopTools.NO_YT_DLP
         dir.mkdirs()
-        val process = ProcessBuilder(
-            tool.path, "--ignore-config", "--no-playlist", "--force-overwrites", "--encoding", "utf-8",
-            "-f", "bestaudio[ext=m4a]/bestaudio", "--no-simulate", "--print", "title",
-            "-o", File(dir, "$videoId.%(ext)s").path, "--", AudioDomain.watchUrl(videoId),
-        ).start()
-        process.outputStream.close()
-        val errors = StringBuilder()
-        val reader = thread(isDaemon = true, name = "audio-save-errors") { process.errorStream.bufferedReader().forEachLine { errors.appendLine(it) } }
-        // Ended by this, its output ends too, so the read below cannot wait for ever.
-        val limit = thread(isDaemon = true, name = "audio-save-limit") {
-            runCatching { if (!process.waitFor(SAVE_MINUTES, TimeUnit.MINUTES)) process.destroyForcibly() }
+        val before = filesOf(videoId)
+        // YouTube's own script is run by Deno, or by Node where this computer has it instead.
+        val runtime = if (DesktopTools.find("deno") != null) null else DesktopTools.find("node")
+        val done = DesktopTools.run(
+            listOf(tool.path) + YtDlp.options(dir.path, videoId).flatMap { (name, value) -> listOfNotNull(name, value) } +
+                (if (runtime != null) listOf("--js-runtimes", "node:${runtime.path}") else emptyList()) + listOf("--", AudioDomain.watchUrl(videoId)),
+            SAVE_MINUTES,
+        )
+        return when {
+            done.exit != 0 -> null to (YtDlp.errorOf(done.err) ?: "yt-dlp failed (${done.exit}).")
+            videoId !in saved() -> null to YtDlp.NOTHING_SAVED
+            else -> {
+                // Saved again as another type, it is the new one that is played.
+                if (filesOf(videoId).size > before.size) before.forEach { it.delete() }
+                YtDlp.titleOf(done.out) to null
+            }
         }
-        val title = process.inputStream.bufferedReader(Charsets.UTF_8).readLines().firstOrNull { it.isNotBlank() }?.trim()
-        val exit = process.waitFor()
-        limit.interrupt()
-        reader.join(1_000)
-        return if (exit == 0 && isSaved(videoId)) title to null
-        else null to (errors.lines().lastOrNull { it.startsWith("ERROR") }?.removePrefix("ERROR:")?.trim() ?: "yt-dlp failed ($exit).")
     }
 
-    override fun earbudsConnected(): Boolean = earbuds() != null
+    override fun remedy(failed: Boolean): AudioRemedy? = DesktopTools.remedy(failed)
 
-    private fun earbuds(): Mixer.Info? =
-        AudioSystem.getMixerInfo().firstOrNull { info ->
-            isEarbuds(info.name) && runCatching { AudioSystem.getMixer(info).isLineSupported(DataLine.Info(SourceDataLine::class.java, FORMAT)) }.getOrDefault(false)
-        }
+    override fun earbudsConnected(): Boolean = WornOutputs.connected(LINE)
 
-    private class Playing(val onEnd: (TrackEnd) -> Unit) {
+    private class Playing(val track: Track, val onEnd: (TrackEnd) -> Unit) {
         @Volatile var stopped = false
         @Volatile var paused = false
         @Volatile var decoder: Process? = null
@@ -91,33 +88,54 @@ internal class JvmAudioPlatform(private val dir: File) : AudioPlatform {
     }
 
     @Volatile private var playing: Playing? = null
+    private var controls: WindowsMediaControls? = null
+    private var events: PlaybackEvents? = null
 
-    override fun play(videoId: String, startMillis: Long, endMillis: Long?, onEarbuds: Boolean, onEnd: (TrackEnd) -> Unit) {
-        stop()
-        if (TestAudio.refuses("audio", videoId)) return
-        val mine = Playing(onEnd).also { playing = it }
+    override fun listen(events: PlaybackEvents) {
+        this.events = events
+    }
+
+    private fun show(status: WindowsMediaControls.Status, track: Track? = playing?.track) {
+        if (!onWindows) return
+        val shown = controls ?: WindowsMediaControls(::pressed).also { controls = it }
+        shown.show(status, track?.title.orEmpty().ifBlank { "OmniApp" }, track?.playlist.orEmpty())
+    }
+
+    /** Windows does not say where a press comes from: one that may be the earbuds' is answered as theirs. */
+    private fun pressed(button: WindowsMediaControls.Button) {
+        val told = events ?: return
+        when (button) {
+            WindowsMediaControls.Button.Play -> told.onPutBack()
+            WindowsMediaControls.Button.Pause, WindowsMediaControls.Button.Stop -> told.onTakenOut()
+            WindowsMediaControls.Button.Next -> told.onNext()
+        }
+    }
+
+    override fun play(track: Track, onEnd: (TrackEnd) -> Unit) {
+        silence()
+        if (TestAudio.refuses("audio", track.videoId)) return
+        val mine = Playing(track, onEnd).also { playing = it }
+        show(WindowsMediaControls.Status.Playing)
         thread(isDaemon = true, name = "audio-play") {
-            val end = runCatching { sound(mine, videoId, startMillis, endMillis, onEarbuds) }
-                .getOrElse { TrackEnd.Failed(it.message ?: "could not be played") }
+            val end = runCatching { sound(mine) }.getOrElse { TrackEnd.Failed(it.message ?: "could not be played") }
             mine.decoder?.destroyForcibly()
             runCatching { mine.line?.close() }
             if (!mine.stopped) onEnd(end)
         }
     }
 
-    private fun sound(mine: Playing, videoId: String, startMillis: Long, endMillis: Long?, onEarbuds: Boolean): TrackEnd {
-        val file = fileOf(videoId) ?: return TrackEnd.Failed("not saved on this computer")
-        val ffmpeg = toolNamed("ffmpeg")
-            ?: return TrackEnd.Failed("ffmpeg is not installed on this computer: run \"winget install Gyan.FFmpeg\" in a terminal.")
-        val output = if (onEarbuds) earbuds() ?: return TrackEnd.EarbudsGone else null
+    private fun sound(mine: Playing): TrackEnd {
+        val track = mine.track
+        val file = filesOf(track.videoId).firstOrNull() ?: return TrackEnd.Failed("not saved on this computer")
+        val ffmpeg = DesktopTools.find("ffmpeg") ?: return TrackEnd.Refused(DesktopTools.NO_FFMPEG)
+        val output = if (track.onEarbuds) WornOutputs.mixer(LINE) ?: return TrackEnd.EarbudsGone else null
         val command = buildList {
-            addAll(listOf(ffmpeg.path, "-nostdin", "-v", "error", "-ss", seconds(startMillis)))
-            if (endMillis != null) addAll(listOf("-t", seconds(endMillis - startMillis)))
+            addAll(listOf(ffmpeg.path, "-nostdin", "-v", "error", "-ss", seconds(track.startMillis)))
+            track.endMillis?.let { addAll(listOf("-t", seconds(it - track.startMillis))) }
             addAll(listOf("-i", file.path, "-vn", "-f", "s16le", "-ar", RATE.toString(), "-ac", "2", "-"))
         }
         val decoder = ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start().also { mine.decoder = it }
-        val info = DataLine.Info(SourceDataLine::class.java, FORMAT)
-        val line = (if (output != null) AudioSystem.getMixer(output).getLine(info) else AudioSystem.getLine(info)) as SourceDataLine
+        val line = (if (output != null) AudioSystem.getMixer(output).getLine(LINE) else AudioSystem.getLine(LINE)) as SourceDataLine
         mine.line = line
         line.open(FORMAT)
         line.start()
@@ -126,16 +144,21 @@ internal class JvmAudioPlatform(private val dir: File) : AudioPlatform {
         var untilLook = LOOK_EVERY_CHUNKS
         decoder.inputStream.use { pcm ->
             while (!mine.stopped) {
-                if (mine.paused) {
-                    line.stop()
-                    while (mine.paused && !mine.stopped) Thread.sleep(50)
-                    line.start()
-                }
                 val read = pcm.readNBytes(buffer, 0, buffer.size).let { it - it % FRAME_BYTES }
                 if (read <= 0) break
                 heard = true
                 val level = if (AppVolume.muted) 0f else AppVolume.level
-                line.write(AppVolume.scaledPcm16Le(buffer, read, level), 0, read)
+                val scaled = AppVolume.scaledPcm16Le(buffer, read, level)
+                // A pause cuts a write short: what is left of it is written once it goes on.
+                var written = 0
+                while (written < read && !mine.stopped) {
+                    if (mine.paused) {
+                        line.stop()
+                        while (mine.paused && !mine.stopped) Thread.sleep(50)
+                        line.start()
+                    }
+                    written += line.write(scaled, written, read - written)
+                }
                 // A line whose device is gone is written to without an error: every two seconds of sound, it is looked for.
                 if (output != null && --untilLook == 0) {
                     untilLook = LOOK_EVERY_CHUNKS
@@ -148,16 +171,25 @@ internal class JvmAudioPlatform(private val dir: File) : AudioPlatform {
     }
 
     override fun pause() {
-        playing?.paused = true
-        playing?.line?.stop()
+        val mine = playing ?: return
+        mine.paused = true
+        mine.line?.stop()
+        show(WindowsMediaControls.Status.Paused)
     }
 
     override fun resume() {
-        playing?.line?.start()
-        playing?.paused = false
+        val mine = playing ?: return
+        mine.line?.start()
+        mine.paused = false
+        show(WindowsMediaControls.Status.Playing)
     }
 
     override fun stop() {
+        silence()
+        if (controls != null) show(WindowsMediaControls.Status.Closed)
+    }
+
+    private fun silence() {
         val mine = playing ?: return
         playing = null
         mine.stopped = true
@@ -166,29 +198,15 @@ internal class JvmAudioPlatform(private val dir: File) : AudioPlatform {
         runCatching { mine.line?.flush() }
     }
 
-    override fun listen(events: EarbudEvents) = Unit
+    private companion object {
+        const val RATE = 48_000
+        const val FRAME_BYTES = 4
+        const val LOOK_EVERY_CHUNKS = 20
+        const val SAVE_MINUTES = 15L
+        val UNFINISHED = setOf("part", "ytdl", "temp")
+        val FORMAT = AudioFormat(RATE.toFloat(), 16, 2, true, false)
+        val LINE = DataLine.Info(SourceDataLine::class.java, FORMAT)
 
-    companion object {
-        private const val RATE = 48_000
-        private const val FRAME_BYTES = 4
-        private const val LOOK_EVERY_CHUNKS = 20
-        private const val SAVE_MINUTES = 15L
-        private val UNFINISHED = setOf("part", "ytdl", "temp")
-        private val FORMAT = AudioFormat(RATE.toFloat(), 16, 2, true, false)
-        private val EARBUD_NAMES = Regex("headphone|headset|casque|couteur|earbud|airpods|buds|\\bW[FH]-", RegexOption.IGNORE_CASE)
-        private val VIRTUAL = Regex("voicemeeter|vb-audio|nvidia|virtual", RegexOption.IGNORE_CASE)
-
-        /** Whether the sound output [name] is worn on the ears, by the name the system gives it (Windows': "Casque (WF-1000XM6)"). */
-        internal fun isEarbuds(name: String): Boolean = EARBUD_NAMES.containsMatchIn(name) && !VIRTUAL.containsMatchIn(name)
-
-        private fun seconds(millis: Long): String = "${millis / 1000}.${(millis % 1000).toString().padStart(3, '0')}"
-
-        /** On the PATH, or where winget links what it installs: an app started before the install has an older PATH. */
-        internal fun toolNamed(name: String): File? {
-            val windows = System.getProperty("os.name").orEmpty().startsWith("Windows")
-            val dirs = System.getenv("PATH").orEmpty().split(File.pathSeparator).filter { it.isNotBlank() } +
-                listOfNotNull(System.getenv("LOCALAPPDATA")?.let { "$it/Microsoft/WinGet/Links" })
-            return dirs.map { File(it, if (windows) "$name.exe" else name) }.firstOrNull { it.isFile }
-        }
+        fun seconds(millis: Long): String = "${millis / 1000}.${(millis % 1000).toString().padStart(3, '0')}"
     }
 }

@@ -433,6 +433,9 @@ private const val ALARM_FRESH_MILLIS: Long = 60_000
 /** How long "It is sleep time." is given to be heard before the app closes ([SchedulerEngine.onBedtime]). */
 private const val BEDTIME_SPEECH_MILLIS: Long = 6_000
 
+/** How long before a ring a closed app is open again, to be there for it ([SchedulerEngine.onBedtime]). */
+private const val REOPEN_LEAD_MILLIS: Long = 3 * 60_000
+
 /** What the record of a ring the device was away for says after its name ([SchedulerEngine.recordMissedRing]). */
 internal const val MISSED_RING_NOTE: String = "  ·  not sounded: the device was away"
 
@@ -684,8 +687,8 @@ class SchedulerEngine(
     // [onAlarmFire]; injectable so tests can assert what rang.
     private val ringAlarm: (ArmedAlarm) -> Unit = {},
     /**
-     * User 2027-01-01: closes the app at sleep time until the instant it is given, the end of the "sleep" block
-     * ([org.example.project.scheduler.domain.Bedtime]). Null — a test, a host that cannot — closes nothing and says nothing.
+     * User 2027-01-01: closes the app at sleep time until the real instant it is given ([onBedtime]). Null — a test, a host
+     * that cannot — closes nothing and says nothing.
      */
     private val closeForSleep: ((Long) -> Unit)? = null,
     /**
@@ -1298,7 +1301,7 @@ class SchedulerEngine(
                 if (due == null || leaped || scheduleBedtime != null) return@collect
                 val speed = (clock as? SimAppClock)?.speed ?: 1.0
                 val late = (now - (due.startEpochMillis - lead)) / speed.coerceAtLeast(1.0)
-                if (late <= ALARM_FRESH_MILLIS) scope.launch { onBedtime(due.endEpochMillis) }
+                if (late <= ALARM_FRESH_MILLIS) scope.launch { onBedtime(realInstantFor(due.endEpochMillis)) }
             }
         }
     }
@@ -1314,8 +1317,9 @@ class SchedulerEngine(
     }
 
     /**
-     * It is sleep time: said, then the app closes until [wakeMillis] (a real instant on the phone, whose OS alarm calls this).
-     * What is playing stops first, so it is heard, and what is not written yet is written before closing.
+     * It is sleep time: said, then the app closes until [wakeMillis], a real instant — or until [REOPEN_LEAD_MILLIS] before
+     * what rings next, where no OS alarm clock rings it in the app's place. What is playing stops first, so it is heard, and
+     * what is not written yet is written before closing.
      */
     suspend fun onBedtime(wakeMillis: Long) {
         val close = closeForSleep ?: return
@@ -1324,7 +1328,14 @@ class SchedulerEngine(
         notifyUser(org.example.project.scheduler.domain.Bedtime.TITLE, org.example.project.scheduler.domain.Bedtime.MESSAGE, spoken = org.example.project.scheduler.domain.Bedtime.MESSAGE)
         delay(BEDTIME_SPEECH_MILLIS)
         withContext(storeWrites ?: kotlin.coroutines.EmptyCoroutineContext) { runCatching { vm.flush() } }
-        close(wakeMillis)
+        close(listOfNotNull(wakeMillis, if (hasOsAlarmClock) null else nextRingMillis()?.let { it - REOPEN_LEAD_MILLIS }).min())
+    }
+
+    private fun nextRingMillis(): Long? {
+        val now = clock.nowMillis()
+        val state = vm.state.value
+        return listOfNotNull(AlarmDomain.nextOccurrence(state.alarms, now, tz)?.instant, TimerDomain.nextOccurrence(state.timers, now)?.instant)
+            .minOrNull()?.let(::realInstantFor)
     }
 
     // ----- PRD §18 Alarms and timers -------------------------------------------------------------------------
@@ -4996,6 +5007,7 @@ class SchedulerEngine(
             }
             AppVolume.muted = muted
             AppVolume.level = if (muted) 0f else volume.toFloat()
+            org.example.project.scheduler.platform.AudioPlayer.volumeChanged()
         }
     }
 

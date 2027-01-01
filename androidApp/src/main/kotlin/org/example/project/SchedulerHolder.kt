@@ -80,8 +80,13 @@ object SchedulerHolder {
         // pause + leap" forced-inactivity flag, which it feeds into the engine.
         val debuggable = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val clock: AppClock = if (debuggable) SimAppClock() else SystemAppClock
-        org.example.project.scheduler.platform.AndroidAudioHost.closeForSleep = { wake -> BedtimeScheduler.close(appContext, wake) }
-        org.example.project.scheduler.platform.AndroidAudioHost.turnsRadiosOff = { BedtimeScheduler.radiosHelperInstalled(appContext) }
+        org.example.project.scheduler.platform.AndroidAudioHost.apply {
+            save = { videoId, into -> YoutubeSaver.save(appContext, videoId, into) }
+            show = { shown -> PlaylistService.show(appContext, shown) }
+            closeForSleep = { wake -> BedtimeScheduler.close(appContext, wake) }
+            turnsRadiosOff = { BedtimeScheduler.radiosHelperInstalled(appContext) }
+            tryRadios = { onDone -> BedtimeScheduler.tryRadios(appContext, onDone) }
+        }
         val engine =
             SchedulerEngine(
                 vm = vm,

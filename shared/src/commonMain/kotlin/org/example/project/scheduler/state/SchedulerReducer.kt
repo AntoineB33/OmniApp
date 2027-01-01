@@ -894,7 +894,10 @@ object SchedulerReducer {
                 if (state.audios == next) state else commitDelta(state, AudiosDelta(state.audios, next, intent.editKey))
             }
             is SchedulerIntent.NameSavedAudio -> {
-                val next = state.audios.map { if (it.id == intent.id && it.title.isBlank()) it.copy(title = intent.title) else it }
+                val next = state.audios.map { audio ->
+                    val named = audio.title.isBlank() && org.example.project.scheduler.domain.AudioDomain.videoIdOf(audio.url) == intent.videoId
+                    if (named) audio.copy(title = intent.title) else audio
+                }
                 if (state.audios == next) state else commitDelta(state, AudiosDelta(state.audios, next))
             }
             is SchedulerIntent.SetPlaylists ->

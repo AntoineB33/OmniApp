@@ -24,6 +24,9 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
 
+    // User 2027-01-01: saves the sound of a YouTube video (YoutubeSaver.kt). It names appcompat and uses none of it.
+    implementation(libs.youtubedl.android) { exclude(group = "androidx.appcompat", module = "appcompat") }
+
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
 }
@@ -55,8 +58,16 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "1.0"
+        // Each type of processor adds about 15 MB of Python: phones have the first, older ones the second.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     packaging {
+        jniLibs {
+            // youtubedl-android runs its programs from where the phone unpacks them: left inside the APK, they cannot start.
+            useLegacyPackaging = true
+            // Its Python is an archive under a library's name.
+            keepDebugSymbols += listOf("**/libpython*.so", "**/libqjs.so")
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -72,6 +83,8 @@ android {
         }
     }
     buildTypes {
+        // ...and the emulator, which is only ever given a debug build.
+        getByName("debug") { ndk { abiFilters += "x86_64" } }
         getByName("release") {
             isMinifyEnabled = false
             // Only attach the signing config when a keystore is actually configured, so a fresh checkout

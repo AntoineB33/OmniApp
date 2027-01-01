@@ -65,7 +65,8 @@ object AudioDomain {
         return id?.takeIf(VIDEO_ID::matches)
     }
 
-    fun watchUrl(videoId: String): String = "https://www.youtube.com/watch?v=$videoId"
+    fun watchUrl(videoId: String, startMillis: Long = 0): String =
+        "https://www.youtube.com/watch?v=$videoId" + if (startMillis >= 1000) "&t=${startMillis / 1000}s" else ""
 
     /** `83_500` as `1:23.5`, `3_600_000` as `1:00:00`. */
     fun formatPosition(millis: Long): String {

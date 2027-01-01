@@ -28,7 +28,9 @@ private fun screenBreakOverrideFrom(prefix: String): ScreenBreakOverride = Scree
     intervalMillis = System.getProperty("$prefix.intervalMs")?.toLongOrNull(),
 )
 
-fun main() {
+fun main(arguments: Array<String>) {
+    // Opened by the task that opens it again after the sleep, before anything reads where the state is.
+    if (!org.example.project.scheduler.platform.DesktopReopen.begin(arguments)) return
     // Debug tooling (time simulation) is off unless the `omniapp.timeSim` property is set. The dev `run`
     // task sets it (defaulting true); the packaged release never does, so it ships without the debug panel.
     DebugFlags.TIME_SIMULATION = System.getProperty("omniapp.timeSim").toBoolean()

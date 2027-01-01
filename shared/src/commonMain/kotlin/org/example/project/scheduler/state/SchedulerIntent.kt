@@ -956,16 +956,18 @@ sealed interface SchedulerIntent {
         val editKey: String? = null,
     ) : SchedulerIntent
 
-    /** User rule 2026-11-01: the account's workplace setups, one History Unit. [editKey] as [SetChronos]' for a field typed into. */
+    /** User 2027-01-01: the account's audios, one History Unit. [editKey] as [SetChronos]' for a field typed into. */
     data class SetAudios(val entries: List<org.example.project.scheduler.domain.AudioElement>, val editKey: String? = null) : SchedulerIntent
 
-    /** Audio [id] named after its video, once saved, where the user has not named it: read against the state it reaches, saving being long. */
-    data class NameSavedAudio(val id: String, val title: String) : SchedulerIntent
+    /** Every audio of the video [videoId] named after it, once saved, where the user has not named it: saving is long, so they are looked for then. */
+    data class NameSavedAudio(val videoId: String, val title: String) : SchedulerIntent
 
+    /** User 2027-01-01: the account's playlists, one History Unit. */
     data class SetPlaylists(val entries: List<org.example.project.scheduler.domain.PlaylistElement>, val editKey: String? = null) : SchedulerIntent
 
     data class SetBedtimeDevices(val devices: org.example.project.scheduler.domain.BedtimeDevices) : SchedulerIntent
 
+    /** User rule 2026-11-01: the account's workplace setups, one History Unit. [editKey] as [SetChronos]' for a field typed into. */
     data class SetWorkplaceSetups(
         val entries: List<org.example.project.scheduler.domain.WorkplaceSetup>,
         val editKey: String? = null,

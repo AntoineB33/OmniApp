@@ -302,6 +302,8 @@ The short version: run `./gradlew :shared:jvmTest` before you push, and if you t
 
 Released under the [MIT License](LICENSE) — you may use, copy, modify and distribute this software, including commercially, provided the copyright notice and license text are kept. It comes with no warranty.
 
+The Android app is built with [youtubedl-android](https://github.com/yausername/youtubedl-android), under the GPL-3.0: this source stays MIT, but an APK you give to someone must follow the GPL-3.0.
+
 ## Contact
 
 Questions, bug reports and feature requests: **[GitHub Issues](https://github.com/AntoineB33/OmniApp/issues)**.

@@ -4,4 +4,4 @@ package org.example.project.scheduler.platform
 actual fun createAudioPlatform(): AudioPlatform =
     NoAudioPlatform("A browser cannot save audios from YouTube: use the desktop app or the Android app.", "A browser tab is not closed.")
 
-actual fun closeAppForSleep(wakeAtMillis: Long) = Unit
+actual fun closeAppForSleep(reopenAtMillis: Long) = Unit
