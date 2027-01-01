@@ -157,7 +157,6 @@ object ContextDomain {
             "row parts" to "a row's parts, whatever its type",
             "menu entries" to "a menu's entries",
             "SleepTimeChoice" to "a sleep time",
-            "TaskCategoryCell" to "a task's categories",
             "TimeSimPanel" to "the time simulation",
             "constrained in" to "where a task is constrained",
             "task of the blocks" to "the task of the blocks",
@@ -190,7 +189,7 @@ object ContextDomain {
     val CHECK_BOX_DROP_DOWNS: List<String> by lazy {
         listOf(
             "PeriodSelectorField", "AddedElementsConfigurationWindow", "picked timers", "picked chronos", "ShortcutWindowEditor",
-            "calendar blocks", "dragged blocks", CALENDAR_DRAG_CHOICE, "PageNavButton", "CalendarElementDisplay", "sort by", "TaskCategoryCell",
+            "calendar blocks", "dragged blocks", CALENDAR_DRAG_CHOICE, "PageNavButton", "CalendarElementDisplay", "sort by",
             "AddedIn windows", "categories of the blocks",
         ) + listOf(
             SearchDomain.Setting.Types, SearchDomain.Setting.ExcludedElements, SearchDomain.Setting.IncludedElements,

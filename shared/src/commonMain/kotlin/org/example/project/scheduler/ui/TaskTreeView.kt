@@ -147,12 +147,6 @@ internal fun TaskTreeView(
     onSetWeightWindow: (CellListId?) -> Unit = {},
     onSetRelativeWindow: (CellId?) -> Unit = {},
     onSetEditTask: (TaskId?) -> Unit = {},
-    /**
-     * PRD §5: opens a **category's** own window ([org.example.project.ui.CategoryEditWindow]) — hoisted to
-     * the app for the same reason the four `onSet…` above are: it is a window and must draw on the
-     * top layer, not under whatever floating window this tree is inside.
-     */
-    onSetEditCategory: (org.example.project.scheduler.model.CategoryId?) -> Unit = {},
     onSetDeepCopyCell: (CellId?) -> Unit = {},
     /** Focus handle of the tree itself, so a caller's own field can hand the keyboard back. */
     focusRequester: FocusRequester = remember { FocusRequester() },
@@ -951,7 +945,6 @@ internal fun TaskTreeView(
                 minTimeEditCellId = minTimeEditCellId,
                 onToggleMinTimeEdit = toggleMinTimeEdit,
                 onOpenTaskEdit = { taskId -> onSetEditTask(taskId) },
-                onOpenCategoryEdit = { categoryId -> onSetEditCategory(categoryId) },
                 // PRD §13 "copy task id (ctrl c)": the cell's task id alone, in the shape a Ctrl+V turns
                 // back into "point that cell at this task". Right-clicking inside a multi-selection takes
                 // the whole block, so the menu and Ctrl+C never disagree about what "the cell" means — and
@@ -1022,7 +1015,6 @@ internal fun TaskTreeView(
                         minTimeEditCellId = minTimeEditCellId,
                         onToggleMinTimeEdit = toggleMinTimeEdit,
                         onOpenTaskEdit = { taskId -> onSetEditTask(taskId) },
-                        onOpenCategoryEdit = { categoryId -> onSetEditCategory(categoryId) },
                         // No contextual menu on the copy (see `pinnedCellId`), so these are never asked for.
                         onCopyTaskIdCell = {},
                         onDeepCopyCell = {},

@@ -53,8 +53,8 @@ class CheckBoxListTest {
     @Test
     fun every_check_box_drop_down_of_the_code_is_given_check_box_list() {
         val code = checkBoxDropDownsOfTheCode()
-        // The ones the user named, and the reading itself: the page selector, a task's categories, the types.
-        assertTrue("PageNavButton" in code && "TaskCategoryCell" in code && "Types" in code && "AddedIn windows" in code, code.toString())
+        // The ones the user named, and the reading itself: the page selector, the types.
+        assertTrue("PageNavButton" in code && "Types" in code && "AddedIn windows" in code, code.toString())
         assertEquals(emptyList(), code.keys.filter { it !in ContextDomain.CHECK_BOX_DROP_DOWNS }.map { "${it} (${code[it]})" })
         assertEquals(emptyList(), ContextDomain.CHECK_BOX_DROP_DOWNS.filter { it !in code }, "named but drawn with no check box")
         // Each is a context of its own, so the category reaches it alone.
@@ -65,7 +65,7 @@ class CheckBoxListTest {
     fun the_page_selector_checks_alone_at_a_right_click() {
         val state = ContextDomain.withAppCategories(SchedulerState.empty())
         assertTrue(ContextDomain.configOf(state, "drop-down:PageNavButton").rightClickChecksAlone)
-        assertTrue(ContextDomain.configOf(state, "drop-down:TaskCategoryCell").rightClickChecksAlone)
+        assertTrue(ContextDomain.configOf(state, "drop-down:Types").rightClickChecksAlone)
         // A list of choices with no box is not one.
         assertTrue(!ContextDomain.configOf(state, "drop-down:row parts").rightClickChecksAlone)
         assertTrue(!ContextDomain.configOf(state, "drop-down:AlertSoundDropdown").rightClickChecksAlone)

@@ -2221,7 +2221,6 @@ fun SearchWindow(
                             onSetWeightWindow = onSetWeightWindow,
                             onSetRelativeWindow = onSetRelativeWindow,
                             onOpenTaskEdit = openers.onOpenTaskEdit,
-                            onOpenCategory = openers.onOpenCategory,
                             onDeepCopyCell = onDeepCopyCell,
                             onGoToTaskTree = { taskId -> onGoToTaskTree(taskId, null) },
                             subtreeFocused = subtreeFocusOwner == result.taskId,
@@ -2842,7 +2841,6 @@ fun SearchWindow(
                     onSetWeightWindow = onSetWeightWindow,
                     onSetRelativeWindow = onSetRelativeWindow,
                     onOpenTaskEdit = openers.onOpenTaskEdit,
-                    onOpenCategory = openers.onOpenCategory,
                     onDeepCopyCell = onDeepCopyCell,
                     onGoToTaskTree = { id -> onGoToTaskTree(id, null) },
                     onAddTasks = addTasks,
@@ -3037,6 +3035,9 @@ fun SearchWindow(
         else { key, part ->
             when (part) {
                 SearchDomain.RowPart.Id -> key.substringAfter('/')
+                // A task's: every other row says its own where it is drawn.
+                SearchDomain.RowPart.Categories ->
+                    state.tasks[TaskId(key.substringAfter('/'))]?.categoryIds.orEmpty().mapNotNull { state.categoryById(it)?.title }.joinToString(", ").ifEmpty { null }
                 SearchDomain.RowPart.CategoryGiven ->
                     SearchDomain.categoryGivenLabel(state, SearchDomain.categoryGivenOrder(state, key, categoryParents[key].orEmpty()))
                 SearchDomain.RowPart.AddedIn ->
@@ -4891,7 +4892,6 @@ private fun SearchTaskRow(
     onSetWeightWindow: (CellListId?) -> Unit,
     onSetRelativeWindow: (CellId?) -> Unit,
     onOpenTaskEdit: (TaskId) -> Unit,
-    onOpenCategory: (CategoryId) -> Unit,
     onDeepCopyCell: (CellId) -> Unit,
     onGoToTaskTree: (TaskId) -> Unit,
     subtreeFocused: Boolean,
@@ -5059,7 +5059,6 @@ private fun SearchTaskRow(
                 } else {
                     null
                 },
-            categoryCell = live?.let { { TaskCategoryCell(state, taskId, onIntent, onOpenCategory) } },
             rowLeading = { KindSection(result.kind, kindWidth) },
             // The title prevails; the path box is squeezed to a thin box behind a long one, never dropped.
             afterTitle = {
@@ -5090,7 +5089,6 @@ private fun SearchTaskRow(
                 onSetWeightWindow = onSetWeightWindow,
                 onSetRelativeWindow = onSetRelativeWindow,
                 onOpenTaskEdit = onOpenTaskEdit,
-                onOpenCategory = onOpenCategory,
                 onDeepCopyCell = onDeepCopyCell,
                 onGoToTaskTree = onGoToTaskTree,
                 onAddTasks = onAddTasks,
@@ -5126,7 +5124,6 @@ private fun SearchSubtree(
     onSetWeightWindow: (CellListId?) -> Unit,
     onSetRelativeWindow: (CellId?) -> Unit,
     onOpenTaskEdit: (TaskId) -> Unit,
-    onOpenCategory: (CategoryId) -> Unit,
     onDeepCopyCell: (CellId) -> Unit,
     onGoToTaskTree: (TaskId) -> Unit,
     /** User rule 2026-10-07: the cells' menu offers "add" and "add and remove the others", as a result row's does. */
@@ -5206,7 +5203,6 @@ private fun SearchSubtree(
             onSetWeightWindow = onSetWeightWindow,
             onSetRelativeWindow = onSetRelativeWindow,
             onSetEditTask = { it?.let(onOpenTaskEdit) },
-            onSetEditCategory = { it?.let(onOpenCategory) },
             onSetDeepCopyCell = { it?.let(onDeepCopyCell) },
             onGoToTaskTree = onGoToTaskTree,
             onAddTasks = onAddTasks,
@@ -5487,7 +5483,6 @@ internal fun TaskIdentityRow(
                 onSetWeightWindow = {},
                 onSetRelativeWindow = {},
                 onOpenTaskEdit = {},
-                onOpenCategory = {},
                 onDeepCopyCell = {},
                 onGoToTaskTree = {},
             )

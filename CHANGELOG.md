@@ -8,6 +8,14 @@ Newest first within each section.
 
 ---
 
+### A task's row has no categories field — 2027-01-01
+
+User: *"In the task row, remove the category field."*
+- Out of every row of a task: the task tree, the Search windows and their sub-trees, the default sub-tree. Its drop-down goes with it (`TaskCategoryCell`, a context of its own).
+- Categories are given and taken by the actions "Add a category" and "Remove a category". **A task of the default sub-tree's template has no such actions**: what it carries stays.
+- "Row layout" keeps its part "categories", for who puts it in a window's rows: on a task's it is the names as text, as on any other row.
+- `TaskRowCategoriesTest`, `CheckBoxListTest`. No persisted field. Client rebuild; no Supabase deploy.
+
 ### The type "task category" is "category" — 2027-01-01
 
 User: *"Rename "task category" type by "category" type. Any element can be in a category list, but "category" types are what the user can take if they don't need it to be

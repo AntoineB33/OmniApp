@@ -160,8 +160,7 @@ the desktop app signed in as account 1). Default dev run enables debug tooling (
         reminder**. Cancel places nothing.
   - [ ] **task panel** → the calendar edit window pre-filled with the highest-priority task and its minimum
         time; **reminder** → the reminder editor at the clicked time. (Both used to be their own entry.)
-  - [ ] **restrictive period** reveals a **kind** field with a drop-down — the same control as a task cell's
-        categories field. It lists the elements of `docs/scheduler/` ("sleep", "relaxing without screen",
+  - [ ] **restrictive period** reveals a **kind** field with a drop-down. It lists the elements of `docs/scheduler/` ("sleep", "relaxing without screen",
         "screen on", "computer", "phone"…) and every kind the account has defined; typing narrows the list; a name it does not hold offers **"Create and use"**,
         and the kind then appears in the task edit window's resilience section too (it is one list).
   - [ ] Pick a kind → the **period editor**, headed with that kind's name and describing what it does.

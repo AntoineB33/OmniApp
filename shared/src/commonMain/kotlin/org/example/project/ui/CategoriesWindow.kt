@@ -38,7 +38,7 @@ import org.example.project.scheduler.state.SchedulerState
  * PRD §5/§7 **Categories**: the floating window the lateral menu's *Categories* button opens — every
  * category the account holds, and the second place one is created.
  *
- * The task cell's field ([TaskCategoryCell]) is *one task, every category*; the category edit window
+ * A task's "Add a category" is *one task, every category*; the category edit window
  * ([CategoryEditWindow]) is *one category, every task*; this is the question neither of them asks — **which
  * categories does this account have at all?** Until it existed a category could only be reached through a
  * task that happened to carry it, so one carried by nothing (its last carrier deleted, or a rule written

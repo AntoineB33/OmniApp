@@ -32,8 +32,8 @@ import org.example.project.scheduler.state.SchedulerState
  * PRD §5 **the category edit window** — one category, and everything it is: its name, the rules it imposes,
  * and the tasks that carry it.
  *
- * It is the task cell's categories field read the other way round, exactly as the period edit window is the
- * resilience section read the other way round. That field is *one task, every category*; this is *one
+ * It is a task's categories read the other way round, exactly as the period edit window is the
+ * resilience section read the other way round. Those are *one task, every category*; this is *one
  * category, every task* — and it is the one place a category is an object in its own right, which is why it
  * is the one place a category is **deleted** and the one place a **rule** is written.
  *

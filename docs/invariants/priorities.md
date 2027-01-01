@@ -265,7 +265,7 @@ the relative-priority window's number said once and then **kept**.
 
 - **A category is a task id category or a task cell category** (user rule 2026-10-03, `Category.kind`, the Search
   window's "Task cell category" switch). A task id category is carried by the TASK (`Task.categoryIds`: every
-  occurrence carries it) and attached from the tree's categories field; a task cell category by ONE occurrence
+  occurrence carries it) and attached from the "Add a category" actions (a task's row has no categories field since 2027-01-01, user: *"In the task row, remove the category field"*); a task cell category by ONE occurrence
   (`Cell.categoryIds`), given and taken in the Search window's "Task cell categories" action on an added task, one
   path at a time. `CategoryRules.carries` is the one reading of "carries". Neither attaching field offers the other
   kind, and `applyAttachTaskCategory` refuses a task cell category. **The switch keeps what carried it**: a task id

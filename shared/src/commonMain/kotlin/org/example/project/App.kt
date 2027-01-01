@@ -5084,7 +5084,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             onSetWeightWindow = { weightWindows.setFrom(template = true, it) },
                             onSetRelativeWindow = { relativeWindows.setFrom(template = true, it) },
                             onSetEditTask = { taskEditWindows.setFrom(template = true, it) },
-                            onSetEditCategory = { categoryWindows.setFrom(template = true, it) },
                             onSetDeepCopyCell = { deepCopyWindows.setFrom(template = true, it) },
                         )
                         }

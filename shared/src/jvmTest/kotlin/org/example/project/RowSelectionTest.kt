@@ -459,7 +459,8 @@ class RowSelectionTest {
             click(blank(Part.Added))
             click(at("Brother"), secondary = true)
             assertEquals(t.kid, state.cellsOfTheSection.main, "a right-click on another cell selects nothing")
-            click(header())
+            // (past the menu that press opened, which stands at the right of it over the title bar)
+            click(header() + Offset(300f, 0f))
             assertEquals(t.kid, state.cellsOfTheSection.main)
             // Another cell takes it, then a row of the list, then a cell again.
             click(at("Brother"))

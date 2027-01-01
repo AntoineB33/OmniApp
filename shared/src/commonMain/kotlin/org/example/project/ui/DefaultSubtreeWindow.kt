@@ -80,8 +80,6 @@ fun DefaultSubtreeWindow(
     onSetWeightWindow: (CellListId?) -> Unit = {},
     onSetRelativeWindow: (CellId?) -> Unit = {},
     onSetEditTask: (TaskId?) -> Unit = {},
-    /** PRD §5: opens a category's own edit window — hoisted to the app like [onSetEditTask]. */
-    onSetEditCategory: (org.example.project.scheduler.model.CategoryId?) -> Unit = {},
     onSetDeepCopyCell: (CellId?) -> Unit = {},
     /** Initial position relative to centered; staggered per window so they open in a clickable cascade. */
     initialOffset: Offset = Offset.Zero,
@@ -135,7 +133,6 @@ fun DefaultSubtreeWindow(
                     onSetWeightWindow = onSetWeightWindow,
                     onSetRelativeWindow = onSetRelativeWindow,
                     onSetEditTask = onSetEditTask,
-                    onSetEditCategory = onSetEditCategory,
                     onSetDeepCopyCell = onSetDeepCopyCell,
                 )
             },
@@ -158,7 +155,6 @@ internal fun DefaultSubtreeTree(
     onSetWeightWindow: (CellListId?) -> Unit = {},
     onSetRelativeWindow: (CellId?) -> Unit = {},
     onSetEditTask: (TaskId?) -> Unit = {},
-    onSetEditCategory: (org.example.project.scheduler.model.CategoryId?) -> Unit = {},
     onSetDeepCopyCell: (CellId?) -> Unit = {},
 ) {
     // The template as a tree the task-tree component can draw, and the percentages its rows show — the
@@ -194,7 +190,6 @@ internal fun DefaultSubtreeTree(
         onSetWeightWindow = onSetWeightWindow,
         onSetRelativeWindow = onSetRelativeWindow,
         onSetEditTask = onSetEditTask,
-        onSetEditCategory = onSetEditCategory,
         onSetDeepCopyCell = onSetDeepCopyCell,
         // The window's own raise-on-press is what focuses it, so the tree claims no app-wide focus.
         refocusWindow = null,

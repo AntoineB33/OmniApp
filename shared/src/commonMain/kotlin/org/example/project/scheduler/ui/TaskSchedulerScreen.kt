@@ -199,7 +199,6 @@ import org.example.project.ui.printableChar
 import org.example.project.ui.EditMenuItem
 import org.example.project.ui.addedOutline
 import org.example.project.ui.EditModeMenuBlock
-import org.example.project.ui.TaskCategoryCell
 import org.example.project.ui.EditModeOption
 import kotlinx.coroutines.withTimeoutOrNull
 import org.example.project.ui.verticalScrollWithBar
@@ -297,8 +296,6 @@ fun TaskSchedulerScreen(
     // PRD §13: the same hoisting for the two per-object windows the tree opens — the "edit task" window and the
     // "deep copy" depth window. Drawn by the app so they land on the top layer, above every floating window.
     onSetEditTask: (TaskId?) -> Unit = {},
-    /** PRD §5: opens a category's own edit window — hoisted to the app like [onSetEditTask]. */
-    onSetEditCategory: (org.example.project.scheduler.model.CategoryId?) -> Unit = {},
     onSetDeepCopyCell: (CellId?) -> Unit = {},
     /** PRD §4: whether the default sub-tree's window is open, and its toggle — the button atop the configuration. */
     defaultSubtreeWindowOpen: Boolean = false,
@@ -378,7 +375,6 @@ fun TaskSchedulerScreen(
                 onSetWeightWindow = onSetWeightWindow,
                 onSetRelativeWindow = onSetRelativeWindow,
                 onSetEditTask = onSetEditTask,
-                onSetEditCategory = onSetEditCategory,
                 onSetDeepCopyCell = onSetDeepCopyCell,
                 focusRequester = focusRequester,
             )
@@ -512,8 +508,6 @@ internal fun CellListSection(
     minTimeEditCellId: CellId?,
     onToggleMinTimeEdit: (CellId) -> Unit,
     onOpenTaskEdit: (TaskId) -> Unit,
-    /** PRD §5: the ✎ on a row of the categories drop-down — opens that category's own window. */
-    onOpenCategoryEdit: (org.example.project.scheduler.model.CategoryId) -> Unit,
     /** PRD §13 "copy task id (ctrl c)" — the cell menu's entry, which is §4's Ctrl+C by another gesture. */
     onCopyTaskIdCell: (CellId) -> Unit,
     onDeepCopyCell: (CellId) -> Unit,
@@ -851,20 +845,6 @@ internal fun CellListSection(
                 } else {
                     null
                 },
-            // PRD §5: the categories column. Built here, where the state and the dispatcher are, and
-            // handed to the row as a slot — the row itself stays a drawing of a cell and holds no opinion
-            // about what a category is.
-            categoryCell =
-                cellTaskId?.let { taskId ->
-                    {
-                        TaskCategoryCell(
-                            state = currentState,
-                            taskId = taskId,
-                            onIntent = onIntent,
-                            onOpenCategoryEdit = onOpenCategoryEdit,
-                        )
-                    }
-                },
             rowTrailing = rowTrailing,
             // The root strip is the arrow alone.
             rowLeading = rowLeading?.takeIf { !isRootRow }?.let { leading -> { leading(cellId) } },
@@ -892,7 +872,6 @@ internal fun CellListSection(
                 minTimeEditCellId = minTimeEditCellId,
                 onToggleMinTimeEdit = onToggleMinTimeEdit,
                 onOpenTaskEdit = onOpenTaskEdit,
-                onOpenCategoryEdit = onOpenCategoryEdit,
                 onCopyTaskIdCell = onCopyTaskIdCell,
                 onDeepCopyCell = onDeepCopyCell,
                 moveDragActive = moveDragActive,
@@ -2744,19 +2723,13 @@ internal fun TaskRow(
     /**
      * PRD §10: whether the row carries the task's minimum-time column. False for the same rows, and for the
      * same reason: a chain cell is a drawing of the cell's PRIORITY, so it shows its title and its
-     * percentage and nothing else. (Its categories are left out by passing no [categoryCell].)
+     * percentage and nothing else.
      */
     showMinTime: Boolean = true,
     /** Additional controls rendered after the title and before the task row's trailing spacer. */
     rowContent: (@Composable () -> Unit)? = null,
     /** The task's named numeric inputs, used by a customizable Search row. */
     inputFields: (@Composable () -> Unit)? = null,
-    /**
-     * PRD §5: the row's **categories** cell, drawn after the minimum time — the task's labels and the
-     * drop-down that adds and removes them ([org.example.project.ui.TaskCategoryCell]). Null for a cell
-     * holding no task, which has nothing to categorize.
-     */
-    categoryCell: (@Composable () -> Unit)? = null,
     /** PRD §4: one extra cell at the end of the row — the default sub-tree's switch. Null in the tree. */
     rowTrailing: (@Composable (CellId) -> Unit)? = null,
     /**
@@ -3119,8 +3092,7 @@ internal fun TaskRow(
                 (@Composable () -> Unit)?,
                 (@Composable () -> Unit)?,
                 (@Composable () -> Unit)?,
-                (@Composable () -> Unit)?,
-            ) -> Unit = { title, percent, minTime, categories, inputs ->
+            ) -> Unit = { title, percent, minTime, inputs ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.onSizeChanged { onPartsWidth?.invoke(it.width + rowPadPx) },
@@ -3151,11 +3123,12 @@ internal fun TaskRow(
                             SearchDomain.RowPart.Path -> afterTitle?.invoke()
                             SearchDomain.RowPart.Priority -> percent?.invoke()
                             SearchDomain.RowPart.MinimumTime -> minTime?.invoke()
-                            SearchDomain.RowPart.Categories -> categories?.invoke()
                             SearchDomain.RowPart.Inputs -> inputs?.invoke()
                             SearchDomain.RowPart.NotInTree -> rowTrailing?.invoke(cellId)
                             // User 2026-11-29: the parts every row has that are a text - the Search window says them.
-                            SearchDomain.RowPart.Detail, SearchDomain.RowPart.Id, SearchDomain.RowPart.CategoryGiven, SearchDomain.RowPart.AddedIn ->
+                            SearchDomain.RowPart.Categories, SearchDomain.RowPart.Detail, SearchDomain.RowPart.Id, SearchDomain.RowPart.CategoryGiven,
+                            SearchDomain.RowPart.AddedIn,
+                            ->
                                 partText?.invoke(part)?.let { text ->
                                     Text(
                                         text = text,
@@ -3366,7 +3339,7 @@ internal fun TaskRow(
                     }
                 if (parts != null) {
                     // In Edit Mode the row's figures step aside, as in the default row.
-                    partsRow(editTitleAndCross, null, null, null, inputFields)
+                    partsRow(editTitleAndCross, null, null, inputFields)
                 } else if (afterTitle != null) {
                     TitleThenSection(editTitleAndCross, afterTitle, afterTitleMinWidth)
                 } else {
@@ -3469,17 +3442,12 @@ internal fun TaskRow(
                         }
                     }
                 }
-                // PRD §5: the categories field, in its own column after the minimum time. Only a
-                // populated cell has one — an empty placeholder holds no task to label, exactly as it
-                // shows no percentage and no minimum time.
-                val categoriesPart: @Composable () -> Unit = { if (priorityLabel != null) categoryCell?.invoke() }
                 if (parts != null) {
-                    partsRow(viewTitle, percentPart, minTimePart, categoriesPart, inputFields)
+                    partsRow(viewTitle, percentPart, minTimePart, inputFields)
                 } else {
                     if (afterTitle != null) TitleThenSection(viewTitle, afterTitle, afterTitleMinWidth) else viewTitle()
                     percentPart()
                     minTimePart()
-                    categoriesPart()
                     // PRD §4: the default sub-tree's switch, in its own column after the minimum time so both
                     // trees line up down every column they share. Nothing in the account's own tree.
                     rowTrailing?.invoke(cellId)

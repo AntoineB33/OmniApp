@@ -11112,7 +11112,7 @@ fun ManualEntryEditWindow(
 }
 
 /**
- * **Which kind of restrictive period** — the task cell's categories field ([TaskCategoryCell]) read for a
+ * **Which kind of restrictive period** — a field with a drop-down naming a
  * single value instead of a set, and like it a [NamingCell] (user rule 2026-10-03: every field naming an element is
  * one, its menus drawn only once it is entered).
  *

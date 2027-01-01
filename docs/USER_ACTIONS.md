@@ -61,7 +61,7 @@ of them.
 | Add / reorder / reset weight columns, set the default row | Same window | A second column "energy", a default for newly arrived rows |
 | Say "this as a share of that" | Right-click a percentage → **relative priority** | "Spanish = 30 % of Job in Spain" |
 | Keep or discard relations | Search → *task relation* rows | Keep the Spanish one; drop the noise |
-| Label tasks | **Categories** field on a cell, or Search → *category* → New | "deep work", "outdoor" |
+| Label tasks | Search → the task → **Add a category**, or Search → *category* → New | "deep work", "outdoor" |
 | Make a category hold a share | Category → **Rules** → Add a rule | "every *deep work* task is 33 % of its parent" |
 | Make a target move with time | Search → task → **Presence ratio target** / **Minimum length target**: formula of `t` (`ramp`, `step`, `date(...)`) | Spanish ramps from 10 % to 30 % between 1 Dec and 1 Mar |
 | Let one task count for another | Task → **Set of tasks** / **Fulfilled by** | "Watch chemistry videos in Spanish" fulfils "Spanish" without being in the tree |

@@ -157,7 +157,7 @@ fun CalendarElementsWindow(
                     width = 360.dp,
                 )
                 // The kind field of a RESTRICTIVE PERIOD is its identity, so it belongs in this section and
-                // not in the configuration below — the same control the task cell's categories field is.
+                // not in the configuration below.
                 if (kind == CalendarElements.Kind.RestrictivePeriod && mode == CalendarElementsMode.Add) {
                     PeriodKindField(
                         kind = search,
