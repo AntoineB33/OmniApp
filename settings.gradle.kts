@@ -33,6 +33,7 @@ plugins {
 }
 
 include(":androidApp")
+include(":androidRadios")
 include(":desktopApp")
 include(":shared")
 include(":webApp")

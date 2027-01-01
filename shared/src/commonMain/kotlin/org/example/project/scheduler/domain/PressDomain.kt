@@ -121,7 +121,7 @@ object PressDomain {
         Kind.Calendar -> "opens a Search window showing the calendar"
         Kind.Creation -> "makes a new one of its kind and opens its window"
         Kind.Notification, Kind.ClaudePrompt, Kind.ClaudeAnswer, Kind.ClaudeReasoning, Kind.SearchConfiguration,
-        Kind.Option, Kind.MenuItem, Kind.Integer, Kind.Action, Kind.Context, Kind.Type, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution,
+        Kind.Option, Kind.MenuItem, Kind.Integer, Kind.Action, Kind.Context, Kind.Type, Kind.Md, Kind.Audio, Kind.Playlist, Kind.PresenceEvolution, Kind.MinimumEvolution,
         -> null
     }
 
@@ -142,6 +142,7 @@ object PressDomain {
         Kind.SearchConfiguration -> "nothing: it is set in its actions and in the configurations tree"
         Kind.Context -> "nothing: it is seen and changed in the actions of its search configurations"
         Kind.Md -> "nothing: it is read and edited in its actions"
+        Kind.Audio, Kind.Playlist -> "nothing: it is played and edited in its actions"
         Kind.PresenceEvolution, Kind.MinimumEvolution -> "nothing: it is edited in the actions of its tasks"
         else -> "nothing"
     }

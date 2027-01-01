@@ -35,7 +35,7 @@ object DeviceData {
         listOf(
             "tasks" to "task", "panels" to "calendar block", "chores" to "reminder", "alarms" to "alarm", "timers" to "timer",
             "chronos" to "chronometer", "quotas" to "quota", "categories" to "category", "mdElements" to "md element",
-            "presenceEvolutions" to "presence evolution", "workplaceSetups" to "workplace setup",
+            "presenceEvolutions" to "presence evolution", "workplaceSetups" to "workplace setup", "audios" to "audio", "playlists" to "playlist",
         )
     private val RENAMED = NAMED.mapTo(HashSet()) { it.first } + TREE_KINDS + "hiddenPanels"
 

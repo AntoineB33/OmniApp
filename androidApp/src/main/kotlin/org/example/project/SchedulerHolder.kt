@@ -80,6 +80,8 @@ object SchedulerHolder {
         // pause + leap" forced-inactivity flag, which it feeds into the engine.
         val debuggable = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val clock: AppClock = if (debuggable) SimAppClock() else SystemAppClock
+        org.example.project.scheduler.platform.AndroidAudioHost.closeForSleep = { wake -> BedtimeScheduler.close(appContext, wake) }
+        org.example.project.scheduler.platform.AndroidAudioHost.turnsRadiosOff = { BedtimeScheduler.radiosHelperInstalled(appContext) }
         val engine =
             SchedulerEngine(
                 vm = vm,
@@ -118,6 +120,9 @@ object SchedulerHolder {
                 // list (so it rings offline, dozing, or with the app killed) and rings it in a foreground
                 // service that plays the alarm ringtone for the configured length + vibrates.
                 scheduleDeviceAlarm = { armed -> AlarmClockScheduler.apply(appContext, armed) },
+                // User 2027-01-01: sleep time, by an OS alarm of its own (Bedtime.kt).
+                closeForSleep = { wake -> org.example.project.scheduler.platform.closeAppForSleep(wake) },
+                scheduleBedtime = { next -> BedtimeScheduler.apply(appContext, next) },
                 ringAlarm = { armed ->
                     AlarmRingService.ring(
                         appContext,

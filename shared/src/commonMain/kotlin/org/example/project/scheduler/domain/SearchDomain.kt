@@ -162,6 +162,12 @@ object SearchDomain {
          */
         Md("md element"),
 
+        /** User 2027-01-01: an audio saved from YouTube, cut at its start and its end ([AudioElement]). */
+        Audio("audio"),
+
+        /** User 2027-01-01: a playlist of audios ([PlaylistElement]), started by its Play action alone. */
+        Playlist("playlist"),
+
         /**
          * User rule 2026-11-19: a **presence ratio target evolution** ([org.example.project.scheduler.domain.PresenceEvolution]):
          * the tasks it is given to, what it is relative to, its periods and its formula. Edited from the actions of the tasks
@@ -275,7 +281,7 @@ object SearchDomain {
     val CREATABLE: List<Kind> =
         listOf(
             Kind.Task, Kind.Category, Kind.RestrictivePeriod, Kind.Alarm, Kind.Timer, Kind.Chrono, Kind.Quota, Kind.Reminder,
-            Kind.Window, Kind.Shortcut, Kind.WorkplaceSetup, Kind.Md,
+            Kind.Window, Kind.Shortcut, Kind.WorkplaceSetup, Kind.Md, Kind.Audio, Kind.Playlist,
         )
 
     /**
@@ -3504,6 +3510,8 @@ object SearchDomain {
         ShortcutSort(Kind.Shortcut, "Sort by", sorts = true),
         WorkplaceSetupSort(Kind.WorkplaceSetup, "Sort by", sorts = true),
         MdSort(Kind.Md, "Sort by", sorts = true),
+        AudioSort(Kind.Audio, "Sort by", sorts = true),
+        PlaylistSort(Kind.Playlist, "Sort by", sorts = true),
         PresenceEvolutionSort(Kind.PresenceEvolution, "Sort by", sorts = true),
         MinimumEvolutionSort(Kind.MinimumEvolution, "Sort by", sorts = true),
         AppSettingSort(Kind.AppSetting, "Sort by", sorts = true),
@@ -4191,6 +4199,8 @@ object SearchDomain {
                 ),
                 type(Kind.Shortcut, "Keyboard shortcuts", Setting.ShortcutSort, Setting.ShortcutReboundSetting),
                 type(Kind.Md, "Markdown elements", Setting.MdSort),
+                type(Kind.Audio, "Audios", Setting.AudioSort),
+                type(Kind.Playlist, "Playlists", Setting.PlaylistSort),
                 type(Kind.SearchConfiguration, "Search configurations", Setting.SearchConfigurationSort),
                 type(Kind.Action, "Actions", Setting.ActionSort),
                 type(Kind.Creation, "Creations", Setting.CreationSort),
@@ -5795,6 +5805,8 @@ object SearchDomain {
                 Kind.Md -> state.mdElements.map { md ->
                     ItemResult(kind, md.id, MdDomain.title(md).ifBlank { "Md element" }, mdDetail(state, md))
                 }
+                Kind.Audio -> state.audios.map { ItemResult(kind, it.id, it.title.ifBlank { "Audio" }, AudioDomain.detail(it)) }
+                Kind.Playlist -> state.playlists.map { ItemResult(kind, it.id, it.title.ifBlank { "Playlist" }, AudioDomain.detail(it)) }
                 Kind.PresenceEvolution, Kind.MinimumEvolution -> PresenceEvolutions.shown(state, evolutionTargetOf(kind)).map { e ->
                     ItemResult(kind, e.id, PresenceEvolutions.title(state, e), PresenceEvolutions.detail(state, e))
                 }
@@ -6489,7 +6501,7 @@ object SearchDomain {
                         ))
             }
             is ItemResult -> when (result.kind) {
-                Kind.Task, Kind.WorkplaceSetup, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution, Kind.SearchConfiguration, Kind.Context, Kind.Option, Kind.MenuItem, Kind.Integer, Kind.Action, Kind.Type, Kind.Interval, Kind.IntervalBound -> true
+                Kind.Task, Kind.WorkplaceSetup, Kind.Md, Kind.Audio, Kind.Playlist, Kind.PresenceEvolution, Kind.MinimumEvolution, Kind.SearchConfiguration, Kind.Context, Kind.Option, Kind.MenuItem, Kind.Integer, Kind.Action, Kind.Type, Kind.Interval, Kind.IntervalBound -> true
                 Kind.Category ->
                     tri(filters.categoryHasRules, state.categoryById(CategoryId(result.id))?.rules?.isNotEmpty() == true)
                 Kind.RestrictivePeriod -> when (filters.periodOrigin) {
@@ -6629,6 +6641,8 @@ object SearchDomain {
         Server("Server"),
         /** docs/general/window_row.md § *caller*: whether pop-ups keep away from the bottom right, on this device. */
         PopupsFarFromBottomRight("Pop-ups far from the bottom right"),
+        /** User 2027-01-01: the app closed two minutes before a "sleep" block ([Bedtime], [SchedulerState.bedtimeDevices]). */
+        Bedtime("Close the app at sleep time"),
         /**
          * User rule 2026-11-25 (*"the search window is the only window of the app"*): the default sub-tree — the
          * template every new task is given ([SchedulerState.defaultSubtree]) — whose window is its two actions now:
@@ -6667,6 +6681,7 @@ object SearchDomain {
             AddedAction.MemoryLimitsControl to AppSettingEntry.MemoryLimits,
             AddedAction.ServerControl to AppSettingEntry.Server,
             AddedAction.PopupsFarFromBottomRightControl to AppSettingEntry.PopupsFarFromBottomRight,
+            AddedAction.BedtimeControl to AppSettingEntry.Bedtime,
             AddedAction.ModeIntensiveWhenScreenOnControl to AppSettingEntry.ModeIntensiveWhenScreenOn,
             AddedAction.ModeReadingABookControl to AppSettingEntry.ModeReadingABook,
             AddedAction.ModeLessIntensiveWhenScreenOnControl to AppSettingEntry.ModeLessIntensiveWhenScreenOn,
@@ -6702,6 +6717,7 @@ object SearchDomain {
             AppSettingEntry.MemoryLimits -> "the project database's and this device's"
             AppSettingEntry.Server -> "the Supabase project this device syncs with"
             AppSettingEntry.PopupsFarFromBottomRight -> if (state.popupsFarFromBottomRight) "on" else "off"
+            AppSettingEntry.Bedtime -> state.bedtimeDevices.label.lowercase()
             AppSettingEntry.DefaultSubtree -> if (state.defaultSubtreeEnabled) "applied to every new task" else "not applied"
             AppSettingEntry.ClaudeLogs -> claudeLogs.directory.ifBlank { "no directory" }
             AppSettingEntry.Mute -> if (state.soundMuted) "muted on this device" else "sound on"
@@ -6957,7 +6973,7 @@ object SearchDomain {
     val HISTORY_CHANGED_KINDS: List<Kind> =
         listOf(
             Kind.Task, Kind.Category, Kind.RestrictivePeriod, Kind.Alarm, Kind.Timer, Kind.Chrono, Kind.Quota, Kind.Reminder,
-            Kind.Shortcut, Kind.Window, Kind.WorkplaceSetup, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution,
+            Kind.Shortcut, Kind.Window, Kind.WorkplaceSetup, Kind.Md, Kind.Audio, Kind.Playlist, Kind.PresenceEvolution, Kind.MinimumEvolution,
         )
 
     /** Whether a unit that changed [changed] passes the two "changed" filters: one of the checked kinds, the one element. */
@@ -7371,7 +7387,7 @@ object SearchDomain {
         setOf(
             // A command: it does something, holds nothing.
             AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
-            AddedAction.WorkplaceApply, AddedAction.MdAskClaude, AddedAction.TaskDefaultSubtree, AddedAction.TaskAddUnder,
+            AddedAction.WorkplaceApply, AddedAction.MdAskClaude, AddedAction.AudioListen, AddedAction.PlaylistPlay, AddedAction.TaskDefaultSubtree, AddedAction.TaskAddUnder,
             AddedAction.ShortcutWindow, AddedAction.CategoryAddRule,
             // What it reads is whether it can act, not a value chosen.
             AddedAction.TaskStartNow,
@@ -7411,7 +7427,7 @@ object SearchDomain {
     val SELECTOR_ACTIONS: Set<AddedAction> by lazy {
         AddedAction.entries.filterTo(HashSet()) { it.label == "Duplicate" || it.label == "Delete" } + setOf(
             AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
-            AddedAction.WorkplaceApply, AddedAction.MdAskClaude, AddedAction.TaskDefaultSubtree, AddedAction.TaskAddUnder,
+            AddedAction.WorkplaceApply, AddedAction.MdAskClaude, AddedAction.AudioListen, AddedAction.PlaylistPlay, AddedAction.TaskDefaultSubtree, AddedAction.TaskAddUnder,
             AddedAction.ShortcutWindow, AddedAction.CategoryAddRule, AddedAction.TaskStartNow,
             AddedAction.TaskTimeTotal, AddedAction.TaskGoal, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal,
             AddedAction.TaskWindowGoal, AddedAction.CategoryWindowGoal,
@@ -7559,6 +7575,8 @@ object SearchDomain {
             Kind.Quota -> state.quotas
             Kind.Reminder -> state.chores
             Kind.Md -> state.mdElements
+            Kind.Audio -> state.audios
+            Kind.Playlist -> state.playlists
             else -> state
         }
 
@@ -8303,6 +8321,24 @@ object SearchDomain {
         MdNew(Kind.Md, "New"),
         MdDuplicate(Kind.Md, "Duplicate"),
         MdDelete(Kind.Md, "Delete"),
+        // User 2027-01-01: an audio's name, its YouTube link, where it starts and ends, and the playlists it is in.
+        AudioTitle(Kind.Audio, "Title"),
+        AudioSource(Kind.Audio, "From YouTube"),
+        AudioCut(Kind.Audio, "Start and end"),
+        AudioListen(Kind.Audio, "Listen"),
+        AudioPlaylists(Kind.Audio, "In the playlists"),
+        AudioNew(Kind.Audio, "New"),
+        AudioDuplicate(Kind.Audio, "Duplicate"),
+        AudioDelete(Kind.Audio, "Delete"),
+        // ...and a playlist's: its Play, what starts it, then what it plays and how.
+        PlaylistPlay(Kind.Playlist, "Play"),
+        PlaylistTitle(Kind.Playlist, "Title"),
+        PlaylistAudios(Kind.Playlist, "Audios"),
+        PlaylistRandom(Kind.Playlist, "Random order"),
+        PlaylistEarbuds(Kind.Playlist, "Only with earbuds"),
+        PlaylistNew(Kind.Playlist, "New"),
+        PlaylistDuplicate(Kind.Playlist, "Duplicate"),
+        PlaylistDelete(Kind.Playlist, "Delete"),
         /** User rule 2026-11-19: the bin of the added presence ratio target evolutions. */
         PresenceEvolutionDelete(Kind.PresenceEvolution, "Delete"),
         MinimumEvolutionDelete(Kind.MinimumEvolution, "Delete"),
@@ -8329,6 +8365,8 @@ object SearchDomain {
         MemoryLimitsControl(Kind.AppSetting, "Memory limits"),
         ServerControl(Kind.AppSetting, "Server"),
         PopupsFarFromBottomRightControl(Kind.AppSetting, "Pop-ups far from the bottom right"),
+        /** User 2027-01-01: which devices say it is sleep time and close the app ([Bedtime]). */
+        BedtimeControl(Kind.AppSetting, "Close the app at sleep time"),
         /** The user's modes ([AppSettingEntry.mode]), each a switch. */
         ModeIntensiveWhenScreenOnControl(Kind.AppSetting, "Mode \"high eye-strain when screen on\""),
         ModeReadingABookControl(Kind.AppSetting, "Mode \"reading a book\""),
@@ -8435,7 +8473,7 @@ object SearchDomain {
             AddedAction.ElementTimers -> timersOf(state, keyOf(row)).toSet()
             // A command with nothing to read: the same for every element it is offered for.
             AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
-            AddedAction.WorkplaceApply, AddedAction.MdAskClaude -> Unit
+            AddedAction.WorkplaceApply, AddedAction.MdAskClaude, AddedAction.AudioListen, AddedAction.PlaylistPlay -> Unit
             AddedAction.TaskStartNow -> (row as? TaskResult)?.let { SchedulerDomain.isPlaceableTask(state, it.taskId) }
             AddedAction.TaskMinimumTime -> task?.minimumMinutes
             // What the scheduler reads ([PeriodKinds.resilienceFor]): an override at its kind's default is no difference.
@@ -8488,6 +8526,15 @@ object SearchDomain {
             AddedAction.PeriodTellsTimeline -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.tellsTimeline(it) }
             AddedAction.PeriodGuidesBlinks -> id?.takeIf { isEyeBreak(row) }?.let { state.periodKindConfig.guidesBlinks(it) }
             AddedAction.WorkplaceTitle -> state.workplaceSetups.firstOrNull { it.id == id }?.title
+            AddedAction.AudioTitle -> audioOf(state, row)?.title
+            AddedAction.AudioSource -> audioOf(state, row)?.url
+            AddedAction.AudioCut -> audioOf(state, row)?.let { it.startMillis to it.endMillis }
+            AddedAction.AudioPlaylists -> audioOf(state, row)?.let { a -> state.playlists.filter { a.id in it.audioIds }.map { it.id }.toSet() }
+            AddedAction.PlaylistTitle -> playlistOf(state, row)?.title
+            AddedAction.PlaylistAudios -> playlistOf(state, row)?.audioIds
+            AddedAction.PlaylistRandom -> playlistOf(state, row)?.random
+            AddedAction.PlaylistEarbuds -> playlistOf(state, row)?.onlyWithEarbuds
+            AddedAction.BedtimeControl -> state.bedtimeDevices
             AddedAction.WorkplaceOsChoice -> (made as? WorkplaceSetup ?: state.workplaceSetups.firstOrNull { it.id == id })?.os
             AddedAction.WorkplaceWindows -> (made as? WorkplaceSetup ?: state.workplaceSetups.firstOrNull { it.id == id })?.windows
             AddedAction.TaskNewCategories -> (made as? NewTaskDefaults)?.categoryIds
@@ -8613,7 +8660,14 @@ object SearchDomain {
             AddedAction.ElementMd -> MdDomain.associatedWith(state, keyOf(row)).takeIf { it.isNotEmpty() }
                 ?.joinToString(", ") { md -> md.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: md.id }
             AddedAction.AlarmTitle, AddedAction.TimerTitle, AddedAction.ChronoTitle, AddedAction.QuotaTitle,
-            AddedAction.ReminderTitle, AddedAction.CategoryName, AddedAction.WorkplaceTitle -> null
+            AddedAction.ReminderTitle, AddedAction.CategoryName, AddedAction.WorkplaceTitle, AddedAction.AudioTitle, AddedAction.PlaylistTitle -> null
+            AddedAction.AudioCut -> audioOf(state, row)?.let { AudioDomain.formatPosition(it.startMillis) + " → " + (it.endMillis?.let(AudioDomain::formatPosition) ?: "the end") }
+            AddedAction.AudioPlaylists -> audioOf(state, row)?.let { a ->
+                state.playlists.filter { a.id in it.audioIds }.joinToString(", ") { it.title.ifBlank { "Playlist" } }.ifEmpty { "none" }
+            }
+            AddedAction.PlaylistAudios -> playlistOf(state, row)?.let { p ->
+                p.audioIds.mapNotNull { a -> state.audios.firstOrNull { it.id == a } }.joinToString(", ") { it.title.ifBlank { "Audio" } }.ifEmpty { "none" }
+            }
             AddedAction.TaskFulfilment, AddedAction.TaskFulfilledBy -> (ownActionState(state, action, row) as? Map<*, *>)?.let { m ->
                 if (m.isEmpty()) "none"
                 else m.entries.joinToString(", ") { (k, v) -> (state.tasks[k as TaskId]?.title ?: k.value) + ": " + formatNumber(v as Double) }
@@ -8747,6 +8801,14 @@ object SearchDomain {
         // A "New workplace setup" target is its default configuration ([workplaceEdits]).
         fun workplaceIds() = to.mapNotNullTo(HashSet()) { t -> (t as? ItemResult)?.id?.let { if (t.kind == Kind.Creation) DEFAULT_CONFIGURATION_ID else it } }
         fun titles(kind: Kind, title: String?) = title?.let { t -> one(AddedCommand.Titles(kind, ids().associateWith { t })) }
+        fun audios(change: (AudioElement) -> AudioElement): List<StateWrite> {
+            val targets = ids().toSet()
+            return one(AddedCommand.OnState { st -> listOf(SchedulerIntent.SetAudios(st.audios.map { if (it.id in targets) change(it) else it })) })
+        }
+        fun playlists(change: (PlaylistElement) -> PlaylistElement): List<StateWrite> {
+            val targets = ids().toSet()
+            return one(AddedCommand.OnState { st -> listOf(SchedulerIntent.SetPlaylists(st.playlists.map { if (it.id in targets) change(it) else it })) })
+        }
         fun alarms(change: (org.example.project.scheduler.model.AlarmEntry) -> org.example.project.scheduler.model.AlarmEntry) =
             one(AddedCommand.AlarmsEdit(change = change))
         fun timers(change: (org.example.project.scheduler.model.TimerEntry) -> org.example.project.scheduler.model.TimerEntry) =
@@ -8875,6 +8937,21 @@ object SearchDomain {
                     .map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetPeriodGuidesBlinks(it, guides))) }
             }
             AddedAction.WorkplaceTitle -> titles(Kind.WorkplaceSetup, state.workplaceSetups.firstOrNull { it.id == id }?.title)
+            AddedAction.AudioTitle -> titles(Kind.Audio, audioOf(state, from)?.title)
+            AddedAction.AudioSource -> audioOf(state, from)?.let { a -> audios { it.copy(url = a.url) } }
+            AddedAction.AudioCut -> audioOf(state, from)?.let { a -> audios { it.copy(startMillis = a.startMillis, endMillis = a.endMillis) } }
+            AddedAction.AudioPlaylists -> audioOf(state, from)?.let { a ->
+                val targets = ids()
+                one(AddedCommand.OnState { st ->
+                    listOf(SchedulerIntent.SetPlaylists(st.playlists.map { p ->
+                        p.copy(audioIds = if (a.id in p.audioIds) (p.audioIds + targets).distinct() else p.audioIds - targets.toSet())
+                    }))
+                })
+            }
+            AddedAction.PlaylistTitle -> titles(Kind.Playlist, playlistOf(state, from)?.title)
+            AddedAction.PlaylistAudios -> playlistOf(state, from)?.let { p -> playlists { it.copy(audioIds = p.audioIds) } }
+            AddedAction.PlaylistRandom -> playlistOf(state, from)?.let { p -> playlists { it.copy(random = p.random) } }
+            AddedAction.PlaylistEarbuds -> playlistOf(state, from)?.let { p -> playlists { it.copy(onlyWithEarbuds = p.onlyWithEarbuds) } }
             // Computed on the state written ([AddedCommand.OnState]): a "New workplace setup" target keeps its other fields.
             AddedAction.WorkplaceOsChoice -> workplace?.let { s -> one(AddedCommand.OnState { st -> workplaceEdits(st, workplaceIds()) { it.copy(os = s.os) } }) }
             AddedAction.WorkplaceWindows -> workplace?.let { s -> one(AddedCommand.OnState { st -> workplaceEdits(st, workplaceIds()) { it.copy(windows = s.windows) } }) }
@@ -9156,7 +9233,7 @@ object SearchDomain {
     private val ROW_ACTION_KINDS: List<Kind> =
         listOf(
             Kind.Quota, Kind.Shortcut, Kind.Alarm, Kind.Reminder, Kind.Timer, Kind.WorkplaceSetup,
-            Kind.Task, Kind.Category, Kind.RestrictivePeriod, Kind.Chrono, Kind.Md,
+            Kind.Task, Kind.Category, Kind.RestrictivePeriod, Kind.Chrono, Kind.Md, Kind.Audio, Kind.Playlist,
         )
 
     /** Whether the "New [kind]" creation row is among [added] — its default configuration is then being edited. */
@@ -9191,7 +9268,7 @@ object SearchDomain {
             // …and a "New timer" row, which showed none of the timers' settings above; and the "New" of the kinds with no
             // default configuration to edit, as a "New keyboard shortcut" row.
             AddedAction.TimerNew, AddedAction.TaskNew, AddedAction.CategoryNew, AddedAction.PeriodNew, AddedAction.ChronoNew,
-            AddedAction.MdNew,
+            AddedAction.MdNew, AddedAction.AudioNew, AddedAction.PlaylistNew,
             // User 2026-12-01: what a new task is named and given.
             AddedAction.TaskNewName, AddedAction.TaskNewCategories,
         )
@@ -10447,7 +10524,17 @@ object SearchDomain {
             AddedAction.ChronoHighestCount -> "chronos select all start pause reset all run compact expand"
             AddedAction.TaskNew, AddedAction.CategoryNew, AddedAction.PeriodNew, AddedAction.AlarmNew, AddedAction.TimerNew,
             AddedAction.ChronoNew, AddedAction.ReminderNew, AddedAction.QuotaNew, AddedAction.ShortcutNew,
-            AddedAction.WorkplaceNew, AddedAction.MdNew -> "new create"
+            AddedAction.WorkplaceNew, AddedAction.MdNew, AddedAction.AudioNew, AddedAction.PlaylistNew -> "new create"
+            AddedAction.AudioTitle, AddedAction.PlaylistTitle -> "name rename"
+            AddedAction.AudioSource -> "youtube link url save download this device"
+            AddedAction.AudioCut -> "cut trim remove start beginning ending end"
+            AddedAction.AudioListen -> "play pause resume stop hear"
+            AddedAction.AudioPlaylists -> "add to playlist new playlist"
+            AddedAction.PlaylistPlay -> "play pause resume next stop earbuds"
+            AddedAction.PlaylistAudios -> "add remove order up audios songs"
+            AddedAction.PlaylistRandom -> "random shuffle order"
+            AddedAction.PlaylistEarbuds -> "earbuds headphones ears bluetooth"
+            AddedAction.BedtimeControl -> "sleep time bedtime close app bluetooth wifi battery every device phone only off"
             AddedAction.WorkplaceTitle -> "name rename"
             AddedAction.WorkplaceOsChoice -> "os windows 11 system"
             AddedAction.WorkplaceWindows -> "file explorer vs code visual studio claude code cmd terminal tab path folder add remove default"
@@ -10456,7 +10543,7 @@ object SearchDomain {
             AddedAction.ShortcutWindow -> "choose a window"
             AddedAction.TaskDuplicate, AddedAction.CategoryDuplicate, AddedAction.PeriodDuplicate, AddedAction.AlarmDuplicate,
             AddedAction.TimerDuplicate, AddedAction.ChronoDuplicate, AddedAction.ReminderDuplicate, AddedAction.QuotaDuplicate,
-            AddedAction.WorkplaceDuplicate, AddedAction.MdDuplicate -> "duplicate copy"
+            AddedAction.WorkplaceDuplicate, AddedAction.MdDuplicate, AddedAction.AudioDuplicate, AddedAction.PlaylistDuplicate -> "duplicate copy"
             AddedAction.HistoryRules -> "copy the set of rules"
             AddedAction.HistoryInformation -> "copy all"
             AddedAction.TaskFulfilment -> "tasks add a task fulfils"
@@ -10476,7 +10563,7 @@ object SearchDomain {
             AddedAction.CategoryName -> "unique rename"
             AddedAction.CategoryRules, AddedAction.CategoryAddRule -> "rule label"
             AddedAction.AlarmDelete, AddedAction.TimerDelete, AddedAction.ChronoDelete, AddedAction.QuotaDelete,
-            AddedAction.WorkplaceDelete, AddedAction.MdDelete, AddedAction.PresenceEvolutionDelete, AddedAction.MinimumEvolutionDelete,
+            AddedAction.WorkplaceDelete, AddedAction.MdDelete, AddedAction.AudioDelete, AddedAction.PlaylistDelete, AddedAction.PresenceEvolutionDelete, AddedAction.MinimumEvolutionDelete,
             AddedAction.ReminderDelete, AddedAction.CategoryDelete, AddedAction.PeriodDelete, AddedAction.ShortcutDelete,
             AddedAction.TaskDelete -> "delete remove bin wipe erase for good"
             AddedAction.TimerAlert, AddedAction.ReminderAlert, AddedAction.AlarmAlert -> "alert sound voice notify vibrate"
@@ -11000,6 +11087,12 @@ object SearchDomain {
     /** The id a default configuration wears among the added elements of its kind: no element's own. */
     const val DEFAULT_CONFIGURATION_ID: String = "(default configuration)"
 
+    private fun audioOf(state: SchedulerState, row: Result): AudioElement? =
+        (row as? ItemResult)?.takeIf { it.kind == Kind.Audio }?.let { r -> state.audios.firstOrNull { it.id == r.id } }
+
+    private fun playlistOf(state: SchedulerState, row: Result): PlaylistElement? =
+        (row as? ItemResult)?.takeIf { it.kind == Kind.Playlist }?.let { r -> state.playlists.firstOrNull { it.id == r.id } }
+
     /** The kinds whose added elements share ONE title field ([AddedAction.AlarmTitle]…), by that action. */
     val TITLED_KINDS: Map<AddedAction, Kind> by lazy {
         mapOf(
@@ -11007,6 +11100,8 @@ object SearchDomain {
             AddedAction.TimerTitle to Kind.Timer,
             AddedAction.ChronoTitle to Kind.Chrono,
             AddedAction.WorkplaceTitle to Kind.WorkplaceSetup,
+            AddedAction.AudioTitle to Kind.Audio,
+            AddedAction.PlaylistTitle to Kind.Playlist,
             AddedAction.QuotaTitle to Kind.Quota,
             AddedAction.ReminderTitle to Kind.Reminder,
         )
@@ -11025,6 +11120,8 @@ object SearchDomain {
                 Kind.Timer -> state.timers.map { it.id to it.label }
                 Kind.Chrono -> state.chronos.map { it.id to it.label }
                 Kind.WorkplaceSetup -> state.workplaceSetups.map { it.id to it.title }
+                Kind.Audio -> state.audios.map { it.id to it.title }
+                Kind.Playlist -> state.playlists.map { it.id to it.title }
                 Kind.Quota -> state.quotas.map { it.id to it.title }
                 Kind.Reminder -> state.chores.map { it.id.ifEmpty { it.title } to it.title }
                 else -> emptyList()
@@ -12777,6 +12874,8 @@ object SearchDomain {
             Kind.Chrono -> state.chronos.mapTo(HashSet()) { it.id }
             Kind.WorkplaceSetup -> state.workplaceSetups.mapTo(HashSet()) { it.id }
             Kind.Md -> state.mdElements.mapTo(HashSet()) { it.id }
+            Kind.Audio -> state.audios.mapTo(HashSet()) { it.id }
+            Kind.Playlist -> state.playlists.mapTo(HashSet()) { it.id }
             Kind.PresenceEvolution, Kind.MinimumEvolution -> PresenceEvolutions.shown(state, evolutionTargetOf(kind)).mapTo(HashSet()) { it.id }
             Kind.Quota -> state.quotas.mapTo(HashSet()) { it.id }
             Kind.Reminder -> state.chores.mapTo(HashSet()) { it.id }
@@ -12833,6 +12932,16 @@ object SearchDomain {
                 val ids = state.mdElements.mapTo(HashSet()) { it.id }
                 val copies = state.mdElements.filter { m -> rows.any { it.id == m.id } }.map { it.copy(id = MdDomain.mintId(ids).also { id -> ids += id }) }
                 if (copies.isEmpty()) emptyList() else listOf(SchedulerIntent.SetMdElements(state.mdElements + copies))
+            }
+            Kind.Audio -> {
+                val ids = state.audios.mapTo(HashSet()) { it.id }
+                val copies = state.audios.filter { a -> rows.any { it.id == a.id } }.map { it.copy(id = AudioDomain.mintAudioId(ids).also { id -> ids += id }, title = named(it.id)) }
+                if (copies.isEmpty()) emptyList() else listOf(SchedulerIntent.SetAudios(state.audios + copies))
+            }
+            Kind.Playlist -> {
+                val ids = state.playlists.mapTo(HashSet()) { it.id }
+                val copies = state.playlists.filter { p -> rows.any { it.id == p.id } }.map { it.copy(id = AudioDomain.mintPlaylistId(ids).also { id -> ids += id }, title = named(it.id)) }
+                if (copies.isEmpty()) emptyList() else listOf(SchedulerIntent.SetPlaylists(state.playlists + copies))
             }
             Kind.WorkplaceSetup -> {
                 val ids = state.workplaceSetups.mapTo(HashSet()) { it.id }
@@ -12966,6 +13075,15 @@ object SearchDomain {
                         val next = state.mdElements.filterNot { it.id in ids }
                         if (next.size == state.mdElements.size) emptyList() else listOf(SchedulerIntent.SetMdElements(next))
                     }
+                    // A playlist keeps the id of an audio deleted: Ctrl+Z puts the audio back in its place there.
+                    Kind.Audio -> {
+                        val next = state.audios.filterNot { it.id in ids }
+                        if (next.size == state.audios.size) emptyList() else listOf(SchedulerIntent.SetAudios(next))
+                    }
+                    Kind.Playlist -> {
+                        val next = state.playlists.filterNot { it.id in ids }
+                        if (next.size == state.playlists.size) emptyList() else listOf(SchedulerIntent.SetPlaylists(next))
+                    }
                     // User rule 2026-11-20: a default evolution deleted is marked gone ([PresenceEvolutions.deleted]).
                     Kind.PresenceEvolution, Kind.MinimumEvolution -> {
                         val next = PresenceEvolutions.deleted(state, ids)
@@ -13038,6 +13156,14 @@ object SearchDomain {
                     Kind.Timer -> {
                         val next = state.timers.map { t -> titles[t.id]?.let { t.copy(label = it) } ?: t }
                         if (next == state.timers) emptyList() else listOf(SchedulerIntent.SetTimers(next, command.editKey))
+                    }
+                    Kind.Audio -> {
+                        val next = state.audios.map { a -> titles[a.id]?.let { a.copy(title = it) } ?: a }
+                        if (next == state.audios) emptyList() else listOf(SchedulerIntent.SetAudios(next, command.editKey))
+                    }
+                    Kind.Playlist -> {
+                        val next = state.playlists.map { p -> titles[p.id]?.let { p.copy(title = it) } ?: p }
+                        if (next == state.playlists) emptyList() else listOf(SchedulerIntent.SetPlaylists(next, command.editKey))
                     }
                     Kind.WorkplaceSetup -> {
                         val next = state.workplaceSetups.map { s -> titles[s.id]?.let { s.copy(title = it) } ?: s }

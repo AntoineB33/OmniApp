@@ -94,6 +94,7 @@ Each file is long: read the parts covering your change. Source directories carry
 | `pause-cue.md` | presence, the Edge Functions, the cron, the traffic budget |
 | `persistence.md` | what is persisted and synced, history units, the store, the SQLite driver |
 | `alarms-and-timers.md` | alarms, timers, the arming loop and the ring sweep |
+| `audio-and-bedtime.md` | audios, playlists, the player, the closing at sleep time, the radio helper |
 | `shortcuts.md` | the five system-wide chords, rebinding, the hover hints |
 | `line.md` | the line engine ported from `line_manager`, its golden file |
 

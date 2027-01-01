@@ -231,6 +231,7 @@ The shared business logic — state holders, MVI intents, the scheduler, the und
   - `commonMain` — platform-agnostic domain, data, MVI state holders and Compose UI. Nearly everything lives here, both the application shell (page navigation, accounts, persistence, sync, history, floating windows) and the Task Scheduler page itself.
   - `androidMain` / `jvmMain` / `iosMain` / `wasmJsMain` — platform integrations (filesystem, notifications, audio, OS session tracking).
 - **`/androidApp`, `/desktopApp`, `/webApp`, `/iosApp`** — thin per-platform entry points.
+- **`/androidRadios`** — the phone's helper that turns Wi-Fi and Bluetooth off at sleep time (`docs/invariants/audio-and-bedtime.md`).
 - **`/supabase`** — the server half of sync: SQL migrations (applied by the CLI, never pasted by hand), the two pause-cue Edge Functions (`pause-cue` for a device reporting its own clean lock, `pause-cue-cron` for the cron backstop when a device died without reporting), and `pause-cue-setup.sql` (the pg_cron job).
 - **`/scripts`** — Windows development and deployment scripts (below).
 - **`/docs`** — the product spec (`PRD_TaskScheduler.md`), the per-subsystem invariants (`invariants/`), the decision records (`adr/`), the scheduler's score (`scheduler_score.md`) and the script, server and testing guides.

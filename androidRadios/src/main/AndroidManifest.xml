@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Declared by OmniApp too, so either may be installed first: only an application signed with the same key holds it. -->
+    <permission
+        android:name="org.example.project.permission.RADIOS"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+
+    <application
+        android:allowBackup="false"
+        android:label="OmniApp radios">
+        <receiver
+            android:name=".RadiosReceiver"
+            android:exported="true"
+            android:permission="org.example.project.permission.RADIOS" />
+    </application>
+
+</manifest>

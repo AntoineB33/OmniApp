@@ -137,6 +137,8 @@ val Delta.changedElements: Set<ChangedElement>
             is WorkplaceSetupsDelta -> delta.changes.touched.forEach { add(ChangedElement(SearchDomain.Kind.WorkplaceSetup, it)) }
             is ContextDefaultsDelta -> delta.changes.touched.forEach { add(ChangedElement(SearchDomain.Kind.Context, it)) }
             is MdElementsDelta -> delta.changes.touched.forEach { add(ChangedElement(SearchDomain.Kind.Md, it)) }
+            is AudiosDelta -> delta.changes.touched.forEach { add(ChangedElement(SearchDomain.Kind.Audio, it)) }
+            is PlaylistsDelta -> delta.changes.touched.forEach { add(ChangedElement(SearchDomain.Kind.Playlist, it)) }
             is TreeAndMdDelta -> addAll(delta.tree.changedElements + delta.md.changedElements)
             is CompositeDelta -> delta.parts.forEach { addAll(it.changedElements) }
             is ElementLinksDelta ->
@@ -209,6 +211,8 @@ val Delta.createdElements: Set<ChangedElement>
             is QuotasDelta -> new(delta.changes, SearchDomain.Kind.Quota)
             is WorkplaceSetupsDelta -> new(delta.changes, SearchDomain.Kind.WorkplaceSetup)
             is MdElementsDelta -> new(delta.changes, SearchDomain.Kind.Md)
+            is AudiosDelta -> new(delta.changes, SearchDomain.Kind.Audio)
+            is PlaylistsDelta -> new(delta.changes, SearchDomain.Kind.Playlist)
             is PresenceEvolutionsDelta -> (delta.changes.after.keys - delta.changes.before.keys).forEach {
                 add(ChangedElement(SearchDomain.evolutionKindOf(delta.changes.after.getValue(it).target), it))
             }

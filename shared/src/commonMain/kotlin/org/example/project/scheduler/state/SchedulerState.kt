@@ -992,6 +992,10 @@ data class SchedulerState(
      */
     val mdElements: List<org.example.project.scheduler.domain.MdElement> = emptyList(),
 
+    /** User 2027-01-01: the account's audios and playlists ([org.example.project.scheduler.domain.AudioElement]): persisted and synced like [mdElements], never a file of theirs. */
+    val audios: List<org.example.project.scheduler.domain.AudioElement> = emptyList(),
+    val playlists: List<org.example.project.scheduler.domain.PlaylistElement> = emptyList(),
+
     /**
      * User rule 2026-11-19: the account's **presence ratio target evolutions**
      * ([org.example.project.scheduler.domain.PresenceEvolution]) - scheduling rules, persisted and synced like [mdElements].
@@ -1259,6 +1263,8 @@ data class SchedulerState(
      * cells from being seeded. Persisted + synced; not undoable (like the §7 automatic-schedule switch).
      */
     val defaultSubtreeEnabled: Boolean = false,
+    /** User 2027-01-01: the devices that say it is sleep time and close the app ([org.example.project.scheduler.domain.Bedtime]). Persisted + synced; one History Unit. */
+    val bedtimeDevices: org.example.project.scheduler.domain.BedtimeDevices = org.example.project.scheduler.domain.BedtimeDevices.Every,
     /**
      * PRD §13 **deep copy**: the maximum number of levels a copy takes — **one number for the whole
      * account**, not a per-copy question. The deep-copy window opens on it and writes it back, and §4's

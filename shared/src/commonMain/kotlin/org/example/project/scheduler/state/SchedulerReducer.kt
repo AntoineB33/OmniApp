@@ -889,6 +889,18 @@ object SchedulerReducer {
                 if (state.presenceEvolutions == entries) state
                 else commitDelta(state, PresenceEvolutionsDelta(state.presenceEvolutions, entries, intent.editKey))
             }
+            is SchedulerIntent.SetAudios -> {
+                val next = intent.entries.map(org.example.project.scheduler.domain.AudioDomain::healed)
+                if (state.audios == next) state else commitDelta(state, AudiosDelta(state.audios, next, intent.editKey))
+            }
+            is SchedulerIntent.NameSavedAudio -> {
+                val next = state.audios.map { if (it.id == intent.id && it.title.isBlank()) it.copy(title = intent.title) else it }
+                if (state.audios == next) state else commitDelta(state, AudiosDelta(state.audios, next))
+            }
+            is SchedulerIntent.SetPlaylists ->
+                if (state.playlists == intent.entries) state else commitDelta(state, PlaylistsDelta(state.playlists, intent.entries, intent.editKey))
+            is SchedulerIntent.SetBedtimeDevices ->
+                settingsUnit(state, "Close the app at sleep time: " + intent.devices.label.lowercase()) { it.copy(bedtimeDevices = intent.devices) }
             is SchedulerIntent.SetWorkplaceSetups ->
                 if (state.workplaceSetups == intent.entries) state
                 else commitDelta(state, WorkplaceSetupsDelta(state.workplaceSetups, intent.entries, intent.editKey))
@@ -9127,6 +9139,68 @@ internal data class ContextDefaultsDelta(
 
     override fun commit(state: SchedulerState): SchedulerState =
         state.copy(contextDefaults = changes.applyToList(state.contextDefaults, forward = true, exact = true) { it.id })
+}
+
+/** User 2027-01-01: a change to the account's **audios**: [ChronosDelta]'s rule, the rows whole. */
+internal data class AudiosDelta(
+    val changes: EntryChanges<String, org.example.project.scheduler.domain.AudioElement>,
+    override val coalesceKey: String? = null,
+) : Delta {
+    constructor(
+        before: List<org.example.project.scheduler.domain.AudioElement>,
+        after: List<org.example.project.scheduler.domain.AudioElement>,
+        coalesceKey: String? = null,
+    ) : this(EntryChanges.ofList(before, after) { it.id }, coalesceKey)
+
+    override val label: String
+        get() = listLabel(changes.before.keys.toList(), changes.after.keys.toList(), "audio")
+
+    override val details: List<String>
+        get() = changes.touched.map { id -> "audio: " + (changes.after[id] ?: changes.before[id])?.title.orEmpty().ifBlank { id } }
+
+    override fun coalesceOnto(previous: Delta): Delta? =
+        if (previous is AudiosDelta && previous.coalesceKey == coalesceKey) copy(changes = previous.changes.then(changes))
+        else null
+
+    override fun undo(state: SchedulerState): SchedulerState =
+        state.copy(audios = changes.applyToList(state.audios, forward = false) { it.id })
+
+    override fun redo(state: SchedulerState): SchedulerState =
+        state.copy(audios = changes.applyToList(state.audios, forward = true) { it.id })
+
+    override fun commit(state: SchedulerState): SchedulerState =
+        state.copy(audios = changes.applyToList(state.audios, forward = true, exact = true) { it.id })
+}
+
+/** User 2027-01-01: a change to the account's **playlists**: [ChronosDelta]'s rule, the rows whole. */
+internal data class PlaylistsDelta(
+    val changes: EntryChanges<String, org.example.project.scheduler.domain.PlaylistElement>,
+    override val coalesceKey: String? = null,
+) : Delta {
+    constructor(
+        before: List<org.example.project.scheduler.domain.PlaylistElement>,
+        after: List<org.example.project.scheduler.domain.PlaylistElement>,
+        coalesceKey: String? = null,
+    ) : this(EntryChanges.ofList(before, after) { it.id }, coalesceKey)
+
+    override val label: String
+        get() = listLabel(changes.before.keys.toList(), changes.after.keys.toList(), "playlist")
+
+    override val details: List<String>
+        get() = changes.touched.map { id -> "playlist: " + (changes.after[id] ?: changes.before[id])?.title.orEmpty().ifBlank { id } }
+
+    override fun coalesceOnto(previous: Delta): Delta? =
+        if (previous is PlaylistsDelta && previous.coalesceKey == coalesceKey) copy(changes = previous.changes.then(changes))
+        else null
+
+    override fun undo(state: SchedulerState): SchedulerState =
+        state.copy(playlists = changes.applyToList(state.playlists, forward = false) { it.id })
+
+    override fun redo(state: SchedulerState): SchedulerState =
+        state.copy(playlists = changes.applyToList(state.playlists, forward = true) { it.id })
+
+    override fun commit(state: SchedulerState): SchedulerState =
+        state.copy(playlists = changes.applyToList(state.playlists, forward = true, exact = true) { it.id })
 }
 
 /** User rule 2026-11-01: a change to the account's **workplace setups**: [ChronosDelta]'s rule, the rows whole. */

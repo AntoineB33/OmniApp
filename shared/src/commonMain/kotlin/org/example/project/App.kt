@@ -1288,6 +1288,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // PRD §18 Alarms: ring on this device too. The desktop has no OS alarm clock, so the
                     // engine rings from its now-line sweep and this seam plays the sound (Android does not
                     // reach here — SchedulerHolder injects AlarmRingService instead).
+                    closeForSleep = { wake -> org.example.project.scheduler.platform.closeAppForSleep(wake) },
                     ringAlarm = { armed ->
                         // PRD §11: the row's own sound channel decides whether there is a sound at all, and
                         // which one — a ring with it off is the vibration alone (nothing, on a desktop).
@@ -3544,6 +3545,16 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     val id = org.example.project.scheduler.domain.MdDomain.mintId(st.mdElements.map { it.id })
                     vm.dispatch(SchedulerIntent.SetMdElements(st.mdElements + org.example.project.scheduler.domain.MdElement(id = id)))
                     showCreated(SearchDomain.Kind.Md, id)
+                }
+                SearchDomain.Kind.Audio -> {
+                    val id = org.example.project.scheduler.domain.AudioDomain.mintAudioId(st.audios.map { it.id })
+                    vm.dispatch(SchedulerIntent.SetAudios(st.audios + org.example.project.scheduler.domain.AudioElement(id)))
+                    showCreated(SearchDomain.Kind.Audio, id)
+                }
+                SearchDomain.Kind.Playlist -> {
+                    val id = org.example.project.scheduler.domain.AudioDomain.mintPlaylistId(st.playlists.map { it.id })
+                    vm.dispatch(SchedulerIntent.SetPlaylists(st.playlists + org.example.project.scheduler.domain.PlaylistElement(id)))
+                    showCreated(SearchDomain.Kind.Playlist, id)
                 }
                 SearchDomain.Kind.WorkplaceSetup -> {
                     val id = org.example.project.scheduler.domain.WorkplaceDomain.mintId(st.workplaceSetups.map { it.id })

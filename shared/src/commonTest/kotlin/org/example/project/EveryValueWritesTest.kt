@@ -41,6 +41,14 @@ class EveryValueWritesTest {
             chores = listOf(ChoreEntry(title = "water", spanDays = 1.0)),
             workplaceSetups = listOf(WorkplaceSetup(id = "w1", title = "desk"), WorkplaceSetup(id = "w2", title = "lab")),
             mdElements = listOf(MdElement(id = "m1", text = "note", of = listOf("Task/a"))),
+            audios = listOf(
+                org.example.project.scheduler.domain.AudioElement(id = "au1", title = "rain", url = "https://youtu.be/video000001", startMillis = 5_000L, endMillis = 65_000L),
+                org.example.project.scheduler.domain.AudioElement(id = "au2", title = "sea"),
+            ),
+            playlists = listOf(
+                org.example.project.scheduler.domain.PlaylistElement(id = "pl1", title = "night", audioIds = listOf("au1"), random = false, onlyWithEarbuds = false),
+                org.example.project.scheduler.domain.PlaylistElement(id = "pl2", title = "day"),
+            ),
         )
     }
 
@@ -64,6 +72,25 @@ class EveryValueWritesTest {
         var next = state
         for (w in writes) SearchDomain.addedIntents(next, w.to, w.command, 0L).forEach { next = SchedulerReducer.reduce(next, it) }
         return next
+    }
+
+    /** User 2027-01-01: each value of an audio and of a playlist given to another one. */
+    @Test
+    fun an_audio_and_a_playlist_are_given_another_s_values() {
+        fun given(action: AddedAction, kind: Kind, from: String, to: String): SchedulerState {
+            val held = rows(account, kind)
+            val key = { id: String -> SearchDomain.keyOf(held.single { (it as SearchDomain.ItemResult).id == id }) }
+            return applied(account, action, kind, held) { movedInto(it, key(from), listOf(key(to))) }
+        }
+        fun audio(action: AddedAction) = given(action, Kind.Audio, "au1", "au2").audios.single { it.id == "au2" }
+        fun playlist(action: AddedAction) = given(action, Kind.Playlist, "pl1", "pl2").playlists.single { it.id == "pl2" }
+        assertEquals("https://youtu.be/video000001", audio(AddedAction.AudioSource).url)
+        assertEquals(5_000L to 65_000L, audio(AddedAction.AudioCut).let { it.startMillis to it.endMillis })
+        assertEquals("rain", audio(AddedAction.AudioTitle).title)
+        assertEquals(listOf("au1", "au2"), given(AddedAction.AudioPlaylists, Kind.Audio, "au1", "au2").playlists.single { it.id == "pl1" }.audioIds)
+        assertEquals(listOf("au1"), playlist(AddedAction.PlaylistAudios).audioIds)
+        assertEquals(false, playlist(AddedAction.PlaylistRandom).random)
+        assertEquals(false, playlist(AddedAction.PlaylistEarbuds).onlyWithEarbuds)
     }
 
     /**

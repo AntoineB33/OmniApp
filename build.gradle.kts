@@ -68,7 +68,7 @@ tasks.register("checkChange") {
         ":webApp:compileKotlinJs",
     )
     // The Android half needs the SDK; without it the check says so instead of failing on a missing install.
-    if (androidSdkDir != null) dependsOn(":shared:compileAndroidMain", ":androidApp:compileDebugKotlin")
+    if (androidSdkDir != null) dependsOn(":shared:compileAndroidMain", ":androidApp:compileDebugKotlin", ":androidRadios:compileDebugKotlin")
     // The start-up check times a launch on a COPY of the release database, so it only runs where there is one.
     val releaseDb = File(System.getProperty("user.home"), ".omniapp-release/scheduler-state.db")
     if (releaseDb.isFile) dependsOn(":shared:startupCheck", ":shared:specCheck")

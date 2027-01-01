@@ -45,6 +45,7 @@ if not defined ACC3_USER (echo [x] ACC3_USER/ACC3_PASS missing from accounts.env
 pushd "%SCRIPT_DIR%.." || (echo [x] Could not enter project root.& exit /b 1)
 set "LOCALPROPS=%CD%\local.properties"
 set "APK=androidApp\build\outputs\apk\release\androidApp-release.apk"
+set "RADIOS_APK=androidRadios\build\outputs\apk\release\androidRadios-release.apk"
 
 REM ---- Resolve keytool (JDK) and adb (Android SDK platform-tools) -------
 set "KEYTOOL=keytool"
@@ -82,7 +83,7 @@ if errorlevel 1 (
 )
 
 echo [2/6] Building the signed release APK (can take a few minutes)...
-call .\gradlew.bat :androidApp:assembleRelease
+call .\gradlew.bat :androidApp:assembleRelease :androidRadios:assembleRelease
 if errorlevel 1 (echo [x] Build failed.& popd & exit /b 1)
 if not exist "%APK%" (echo [x] APK not found at %APK%.& popd & exit /b 1)
 
@@ -99,6 +100,11 @@ if errorlevel 1 (
 echo [4/6] Installing/updating the app ^(app data + DB preserved^)...
 "%ADB%" install -r "%APK%"
 if errorlevel 1 (echo [x] Install failed.& popd & exit /b 1)
+
+REM ---- The helper that turns Wi-Fi and Bluetooth off at sleep time. Without it OmniApp
+REM ---- works the same and leaves them on, so a failure here is only said.
+"%ADB%" install -r "%RADIOS_APK%"
+if errorlevel 1 echo [!] The Wi-Fi / Bluetooth helper was not installed: they will stay on at sleep time.
 
 REM ---- Grant POST_NOTIFICATIONS (API 33+) over adb. MainActivity requests it at
 REM ---- launch anyway, but the dialog is only answered seconds later, and a cue

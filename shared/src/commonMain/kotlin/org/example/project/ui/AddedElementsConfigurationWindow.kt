@@ -1911,6 +1911,15 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.ElementPriority -> ElementPriorityEditor(state, added, run)
         SearchDomain.AddedAction.ElementTimers -> ElementTimersEditor(state, added, handlers, run, rowId)
         SearchDomain.AddedAction.MdText -> MdTextEditor(state, added, run)
+        SearchDomain.AddedAction.AudioSource -> AudioSourceEditor(state, added, run)
+        SearchDomain.AddedAction.AudioCut -> AudioCutEditor(state, added, run)
+        SearchDomain.AddedAction.AudioListen -> AudioListenButtons(state, added)
+        SearchDomain.AddedAction.AudioPlaylists -> AudioPlaylistsEditor(state, added, run)
+        SearchDomain.AddedAction.PlaylistPlay -> PlaylistPlayer(state, added)
+        SearchDomain.AddedAction.PlaylistAudios -> PlaylistAudiosEditor(state, added, run)
+        SearchDomain.AddedAction.PlaylistRandom -> PlaylistSwitch(state, added, run, { it.random }) { p, on -> p.copy(random = on) }
+        SearchDomain.AddedAction.PlaylistEarbuds -> PlaylistSwitch(state, added, run, { it.onlyWithEarbuds }) { p, on -> p.copy(onlyWithEarbuds = on) }
+        SearchDomain.AddedAction.BedtimeControl -> BedtimeEditor(state, run)
         SearchDomain.AddedAction.MdAskClaude -> MdAskClaudeButton(state, added)
         // Retired ([SearchDomain.RETIRED_ACTIONS]): what an item of the lateral menu made from one before still draws.
         SearchDomain.AddedAction.MdAssociated -> AssociationsField(state, added.filter { it.kind == SearchDomain.Kind.Md }, run, rowId)
@@ -2307,7 +2316,7 @@ private fun AddedActionBlocks(
             }
         SearchDomain.AddedAction.AlarmTitle, SearchDomain.AddedAction.TimerTitle,
         SearchDomain.AddedAction.ChronoTitle, SearchDomain.AddedAction.ReminderTitle, SearchDomain.AddedAction.QuotaTitle,
-        SearchDomain.AddedAction.WorkplaceTitle ->
+        SearchDomain.AddedAction.WorkplaceTitle, SearchDomain.AddedAction.AudioTitle, SearchDomain.AddedAction.PlaylistTitle ->
             SharedTitleField(state, added, SearchDomain.TITLED_KINDS.getValue(action), run)
         // The sound setting's control: the app's global volume. Written on release, so a drag is one write.
         // User rule 2026-10-08: the voice's and the notifications' switches, the lateral menu's own by default — here
@@ -2385,7 +2394,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.TaskNew, SearchDomain.AddedAction.CategoryNew, SearchDomain.AddedAction.PeriodNew,
         SearchDomain.AddedAction.AlarmNew, SearchDomain.AddedAction.TimerNew, SearchDomain.AddedAction.ChronoNew,
         SearchDomain.AddedAction.ReminderNew, SearchDomain.AddedAction.QuotaNew, SearchDomain.AddedAction.ShortcutNew,
-        SearchDomain.AddedAction.WorkplaceNew, SearchDomain.AddedAction.MdNew -> {
+        SearchDomain.AddedAction.WorkplaceNew, SearchDomain.AddedAction.MdNew, SearchDomain.AddedAction.AudioNew,
+        SearchDomain.AddedAction.PlaylistNew -> {
             val kind = action.section ?: return
             // Made from the element whose group this is, when the group is one element's.
             FrameButton("New " + kind.label) { handlers.onCreateFrom(kind, added.singleOrNull { it.kind == kind }) }
@@ -2394,7 +2404,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.PeriodDuplicate, SearchDomain.AddedAction.AlarmDuplicate,
         SearchDomain.AddedAction.TimerDuplicate, SearchDomain.AddedAction.ChronoDuplicate,
         SearchDomain.AddedAction.ReminderDuplicate, SearchDomain.AddedAction.QuotaDuplicate,
-        SearchDomain.AddedAction.WorkplaceDuplicate, SearchDomain.AddedAction.MdDuplicate -> {
+        SearchDomain.AddedAction.WorkplaceDuplicate, SearchDomain.AddedAction.MdDuplicate, SearchDomain.AddedAction.AudioDuplicate,
+        SearchDomain.AddedAction.PlaylistDuplicate -> {
             val kind = action.section ?: return
             val count = added.count { it.kind == kind }
             FrameButton(if (count == 1) "Duplicate" else "Duplicate $count", enabled = count > 0) {
@@ -2709,6 +2720,7 @@ private fun AddedActionBlocks(
         // The bin, over every added element of the kind; what it deleted leaves the added list too.
         SearchDomain.AddedAction.AlarmDelete, SearchDomain.AddedAction.TimerDelete, SearchDomain.AddedAction.ChronoDelete,
         SearchDomain.AddedAction.QuotaDelete, SearchDomain.AddedAction.WorkplaceDelete, SearchDomain.AddedAction.MdDelete,
+        SearchDomain.AddedAction.AudioDelete, SearchDomain.AddedAction.PlaylistDelete,
         SearchDomain.AddedAction.PresenceEvolutionDelete, SearchDomain.AddedAction.MinimumEvolutionDelete,
         SearchDomain.AddedAction.ReminderDelete, SearchDomain.AddedAction.CategoryDelete -> {
             val kind = action.section ?: return

@@ -27,6 +27,7 @@ object ElementDefaults {
     /** The kinds whose elements have a "New …" row and are elements of the account. */
     val KINDS: List<Kind> = listOf(
         Kind.Task, Kind.Category, Kind.Alarm, Kind.Timer, Kind.Chrono, Kind.Quota, Kind.Reminder, Kind.WorkplaceSetup, Kind.Md,
+        Kind.Audio, Kind.Playlist,
     )
 
     private val CREATION: String = Kind.Creation.name + "/"
@@ -203,6 +204,8 @@ object ElementDefaults {
         list(Kind.Reminder, before.chores, after.chores) { it.id.ifEmpty { it.title } }
         list(Kind.WorkplaceSetup, before.workplaceSetups, after.workplaceSetups) { it.id }
         list(Kind.Md, before.mdElements, after.mdElements) { it.id }
+        list(Kind.Audio, before.audios, after.audios) { it.id }
+        list(Kind.Playlist, before.playlists, after.playlists) { it.id }
         return out
     }
 

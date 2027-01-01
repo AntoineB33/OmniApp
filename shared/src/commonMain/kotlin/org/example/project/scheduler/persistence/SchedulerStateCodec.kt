@@ -683,6 +683,8 @@ object SchedulerStateCodec {
             workplaceSetups = workplaceSetups.map { it.toPersisted() },
             contextDefaults = contextDefaults.map { PersistedContextDefault(it.id, it.config) },
             mdElements = mdElements.map { PersistedMdElement(it.id, it.text, it.of) },
+            audios = audios.map { it.toPersisted() },
+            playlists = playlists.map { it.toPersisted() },
             presenceEvolutions = presenceEvolutions.map { it.toPersisted() },
             elementLinks = elementLinks.map { it.toPersisted() },
             categoryTimes = categoryTimes.map { PersistedCategoryTime(it.id, it.atMillis) },
@@ -790,6 +792,7 @@ object SchedulerStateCodec {
                 if (defaultSubtreeIsEmpty) emptyList()
                 else defaultSubtree.boundCells.map(CellId::value).sorted(),
             defaultSubtreeEnabled = defaultSubtreeEnabled,
+            bedtimeDevices = bedtimeDevices.takeIf { it != org.example.project.scheduler.domain.BedtimeDevices.Every }?.name,
             // PRD §13: the account's one deep-copy depth, and its three "what does a copy carry" switches.
             deepCopyMaxDepth = deepCopyMaxDepth,
             deepCopyUnlimited = deepCopyUnlimited,
@@ -1099,6 +1102,10 @@ object SchedulerStateCodec {
                 PersistedDelta.MdElements(changes.before.values.map { PersistedMdElement(it.id, it.text, it.of) }, changes.after.values.map { PersistedMdElement(it.id, it.text, it.of) })
             is PresenceEvolutionsDelta ->
                 PersistedDelta.PresenceEvolutions(changes.before.values.map { it.toPersisted() }, changes.after.values.map { it.toPersisted() })
+            is org.example.project.scheduler.state.AudiosDelta ->
+                PersistedDelta.Audios(changes.before.values.map { it.toPersisted() }, changes.after.values.map { it.toPersisted() })
+            is org.example.project.scheduler.state.PlaylistsDelta ->
+                PersistedDelta.Playlists(changes.before.values.map { it.toPersisted() }, changes.after.values.map { it.toPersisted() })
             is WorkplaceSetupsDelta ->
                 PersistedDelta.WorkplaceSetups(changes.before.values.map { it.toPersisted() }, changes.after.values.map { it.toPersisted() })
             is ContextDefaultsDelta ->
@@ -1470,6 +1477,8 @@ object SchedulerStateCodec {
             contextDefaults = contextDefaults.filter { it.id.isNotBlank() && it.config.isNotBlank() }
                 .distinctBy { it.id }.map { org.example.project.scheduler.domain.ContextDefault(it.id, it.config) },
             mdElements = mdElements.map { it.toMdElement() },
+            audios = audios.map { it.toAudio() },
+            playlists = playlists.map { it.toPlaylist() },
             presenceEvolutions = presenceEvolutions.map { it.toPresenceEvolution() },
             elementLinks = elementLinks.map { it.toElementLink() },
             // New 2026-11-29: a payload written before has none; the history still dates what it holds (`categoryGivenAt`).
@@ -1602,6 +1611,7 @@ object SchedulerStateCodec {
             // decodes.
             defaultSubtree = migratedDefaultSubtree,
             defaultSubtreeEnabled = defaultSubtreeEnabled,
+            bedtimeDevices = bedtimeDevicesNamed(bedtimeDevices),
             // PRD §13: a payload written before the account-wide deep-copy depth existed decodes to the
             // default the window used to open on, and a hand-edited out-of-range one is healed into range.
             deepCopyMaxDepth = deepCopyMaxDepth.coerceIn(SchedulerDomain.DEEP_COPY_DEPTH_RANGE),
@@ -1839,6 +1849,8 @@ object SchedulerStateCodec {
             is PersistedDelta.MdElements -> MdElementsDelta(before.map { it.toMdElement() }, after.map { it.toMdElement() })
             is PersistedDelta.PresenceEvolutions ->
                 PresenceEvolutionsDelta(before.map { it.toPresenceEvolution() }, after.map { it.toPresenceEvolution() })
+            is PersistedDelta.Audios -> org.example.project.scheduler.state.AudiosDelta(before.map { it.toAudio() }, after.map { it.toAudio() })
+            is PersistedDelta.Playlists -> org.example.project.scheduler.state.PlaylistsDelta(before.map { it.toPlaylist() }, after.map { it.toPlaylist() })
             is PersistedDelta.WorkplaceSetups ->
                 WorkplaceSetupsDelta(before.map { it.toWorkplaceSetup() }, after.map { it.toWorkplaceSetup() })
             is PersistedDelta.ContextDefaults ->
@@ -2066,6 +2078,9 @@ private data class PersistedState(
     val contextDefaults: List<PersistedContextDefault> = emptyList(),
     /** New 2026-11-19: absent from every older payload, whose task texts are lifted into md elements on decode. */
     val mdElements: List<PersistedMdElement> = emptyList(),
+    /** New 2027-01-01: absent from every older payload, which has none. */
+    val audios: List<PersistedAudio> = emptyList(),
+    val playlists: List<PersistedPlaylist> = emptyList(),
     /** New 2026-11-19: absent from every older payload, which has none (a cell's presence formula is lifted on decode). */
     val presenceEvolutions: List<PersistedPresenceEvolution> = emptyList(),
     /** New 2026-11-02: absent from every older payload, which has none. */
@@ -2155,6 +2170,8 @@ private data class PersistedState(
     val defaultSubtreeExpanded: List<String> = emptyList(),
     val defaultSubtreeBoundCells: List<String> = emptyList(),
     val defaultSubtree: List<PersistedDefaultSubtreeNode> = emptyList(),
+    /** New 2027-01-01, by name: absent from every older payload, which reads the default (every device). */
+    val bedtimeDevices: String? = null,
     val defaultSubtreeEnabled: Boolean = false,
     // PRD §13 deep copy: the account-wide maximum depth. A missing value decodes to the depth the window
     // used to open on, which is exactly what a payload written before the setting existed behaved as.
@@ -2822,6 +2839,39 @@ private data class PersistedMdElement(
 private fun PersistedMdElement.toMdElement(): org.example.project.scheduler.domain.MdElement =
     org.example.project.scheduler.domain.MdElement(id, text, of.distinct())
 
+private fun bedtimeDevicesNamed(name: String?): org.example.project.scheduler.domain.BedtimeDevices =
+    org.example.project.scheduler.domain.BedtimeDevices.entries.firstOrNull { it.name == name } ?: org.example.project.scheduler.domain.BedtimeDevices.Every
+
+/** User 2027-01-01: one audio ([org.example.project.scheduler.domain.AudioElement]). */
+@Serializable
+private data class PersistedAudio(
+    val id: String = "",
+    val title: String = "",
+    val url: String = "",
+    val startMillis: Long = 0L,
+    val endMillis: Long? = null,
+)
+
+private fun org.example.project.scheduler.domain.AudioElement.toPersisted(): PersistedAudio = PersistedAudio(id, title, url, startMillis, endMillis)
+
+private fun PersistedAudio.toAudio(): org.example.project.scheduler.domain.AudioElement =
+    org.example.project.scheduler.domain.AudioDomain.healed(org.example.project.scheduler.domain.AudioElement(id, title, url, startMillis, endMillis))
+
+/** User 2027-01-01: one playlist ([org.example.project.scheduler.domain.PlaylistElement]). */
+@Serializable
+private data class PersistedPlaylist(
+    val id: String = "",
+    val title: String = "",
+    val audioIds: List<String> = emptyList(),
+    val random: Boolean = true,
+    val onlyWithEarbuds: Boolean = true,
+)
+
+private fun org.example.project.scheduler.domain.PlaylistElement.toPersisted(): PersistedPlaylist = PersistedPlaylist(id, title, audioIds, random, onlyWithEarbuds)
+
+private fun PersistedPlaylist.toPlaylist(): org.example.project.scheduler.domain.PlaylistElement =
+    org.example.project.scheduler.domain.PlaylistElement(id, title, audioIds.distinct(), random, onlyWithEarbuds)
+
 /** User rule 2026-11-19: one presence ratio target evolution ([org.example.project.scheduler.domain.PresenceEvolution]). */
 @Serializable
 private data class PersistedPresenceEvolution(
@@ -3207,6 +3257,16 @@ private sealed interface PersistedDelta {
         val before: List<PersistedMdElement>,
         val after: List<PersistedMdElement>,
     ) : PersistedDelta
+
+    /** New 2027-01-01: the audios; an older build cannot read it and skips the unit. */
+    @Serializable
+    @SerialName("audios")
+    data class Audios(val before: List<PersistedAudio>, val after: List<PersistedAudio>) : PersistedDelta
+
+    /** New 2027-01-01: the playlists; an older build cannot read it and skips the unit. */
+    @Serializable
+    @SerialName("playlists")
+    data class Playlists(val before: List<PersistedPlaylist>, val after: List<PersistedPlaylist>) : PersistedDelta
 
     /** New 2026-11-19: the presence ratio target evolutions; an older build cannot read it and skips the unit. */
     @Serializable
@@ -4076,6 +4136,7 @@ internal object SettingEntries {
             put("showReminders", s.showReminders.toString())
             put("calendarDayMode", s.calendarDayMode.toString())
             put("defaultSubtreeEnabled", s.defaultSubtreeEnabled.toString())
+            put("bedtimeDevices", s.bedtimeDevices.name)
             put("deepCopyMaxDepth", s.deepCopyMaxDepth.toString())
             put("deepCopyUnlimited", s.deepCopyUnlimited.toString())
             put("copyIncludeIds", s.copyIncludeIds.toString())
@@ -4220,6 +4281,7 @@ internal object SettingEntries {
             "showReminders" -> s.copy(showReminders = value.toBoolean())
             "calendarDayMode" -> s.copy(calendarDayMode = value.toBoolean())
             "defaultSubtreeEnabled" -> s.copy(defaultSubtreeEnabled = value.toBoolean())
+            "bedtimeDevices" -> s.copy(bedtimeDevices = bedtimeDevicesNamed(value))
             "deepCopyMaxDepth" -> s.copy(deepCopyMaxDepth = value.toInt())
             "deepCopyUnlimited" -> s.copy(deepCopyUnlimited = value.toBoolean())
             "copyIncludeIds" -> s.copy(copyIncludeIds = value.toBoolean())

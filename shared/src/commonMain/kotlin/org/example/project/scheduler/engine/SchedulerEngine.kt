@@ -430,6 +430,9 @@ private const val SAME_INSTANT_MILLIS: Long = 1_000L
 // worth hearing a few seconds late, whereas a stale look-away cue is not.
 private const val ALARM_FRESH_MILLIS: Long = 60_000
 
+/** How long "It is sleep time." is given to be heard before the app closes ([SchedulerEngine.onBedtime]). */
+private const val BEDTIME_SPEECH_MILLIS: Long = 6_000
+
 /** What the record of a ring the device was away for says after its name ([SchedulerEngine.recordMissedRing]). */
 internal const val MISSED_RING_NOTE: String = "  ·  not sounded: the device was away"
 
@@ -680,6 +683,16 @@ class SchedulerEngine(
     // PRD §18 Alarms: ring NOW — play the alarm sound for the armed length and vibrate if asked. Called from
     // [onAlarmFire]; injectable so tests can assert what rang.
     private val ringAlarm: (ArmedAlarm) -> Unit = {},
+    /**
+     * User 2027-01-01: closes the app at sleep time until the instant it is given, the end of the "sleep" block
+     * ([org.example.project.scheduler.domain.Bedtime]). Null — a test, a host that cannot — closes nothing and says nothing.
+     */
+    private val closeForSleep: ((Long) -> Unit)? = null,
+    /**
+     * The phone's OS alarm for it: the real instant it is said at, and the real end of the sleep; null cancels it. Null
+     * where there is no OS alarm clock: the engine then waits for the instant itself.
+     */
+    private val scheduleBedtime: ((BedtimeArm?) -> Unit)? = null,
     // `docs/invariants/scheduler.md` § *One device plans*: the account's private broadcast channel, over which the
     // devices elect the one that plans and pass its rules around ([ScheduleCoordinator]). Null — tests, sync
     // disabled — or with no [pauseCue] identity: every re-plan runs here, as before.
@@ -1219,6 +1232,99 @@ class SchedulerEngine(
         launchAlarmArming()
         // PRD §18 Alarms/Timers: on a device with no OS alarm clock (the desktop), ring from the now-line.
         launchAlarmSweep()
+        launchBedtime()
+    }
+
+    // ----- Sleep time (user 2027-01-01) ----------------------------------------------------------------------
+
+    /** What the OS is armed with: when to say it, and when the sleep ends, in real time. */
+    data class BedtimeArm(val atMillis: Long, val wakeMillis: Long)
+
+    private var armedBedtime: BedtimeArm? = null
+
+    private fun closesHere(devices: org.example.project.scheduler.domain.BedtimeDevices): Boolean = when (devices) {
+        org.example.project.scheduler.domain.BedtimeDevices.Every -> true
+        org.example.project.scheduler.domain.BedtimeDevices.Phone -> deviceKind == DeviceKind.Phone
+        org.example.project.scheduler.domain.BedtimeDevices.Off -> false
+    }
+
+    /** The next "sleep" block to be told of, and the instant up to which the clock was compared with it. */
+    private var nextSleep: TaskTimeRange? = null
+    private var bedtimeComparedMillis = 0L
+
+    /**
+     * Two minutes before the next "sleep" block of the calendar ([org.example.project.scheduler.domain.Bedtime.nextSleep]).
+     * The block is looked for when what lays the blocks changes, and again once one is passed: a tick only compares the
+     * clock with it, and never cuts the search short. Only an instant CROSSED while the app runs counts, so an app opened in
+     * the night stays open, and one crossed too long ago (the machine slept) is let go.
+     */
+    private fun launchBedtime() {
+        if (closeForSleep == null) return
+        val lead = org.example.project.scheduler.domain.Bedtime.LEAD_MILLIS
+        val searches = MutableStateFlow(0)
+        bedtimeComparedMillis = clock.nowMillis()
+        scope.launch {
+            val blocks = vm.state.distinctUntilChanged { a, b ->
+                a.sleep == b.sleep && a.panels === b.panels && a.hiddenPanels === b.hiddenPanels &&
+                    a.periodKindConfig === b.periodKindConfig && a.userRules == b.userRules && a.bedtimeDevices == b.bedtimeDevices
+            }
+            combine(blocks, searches) { st, _ -> st }.collectLatest { st ->
+                // From what was compared last, not from now: a block whose instant comes while it is looked for is not missed.
+                val from = bedtimeComparedMillis
+                nextSleep = if (!closesHere(st.bedtimeDevices)) null else {
+                    withContext(planDispatcher ?: kotlin.coroutines.EmptyCoroutineContext) {
+                        org.example.project.scheduler.domain.Bedtime.nextSleep(st, from, tz)
+                    }
+                }
+                if (scheduleBedtime != null) {
+                    armBedtime(nextSleep?.let { BedtimeArm(realInstantFor(it.startEpochMillis - lead), realInstantFor(it.endEpochMillis)) })
+                }
+            }
+        }
+        scope.launch {
+            var generation = clockGeneration()
+            _nowMillis.collect {
+                val now = clock.nowMillis()
+                val leaped = generation != clockGeneration() || now < bedtimeComparedMillis
+                generation = clockGeneration()
+                bedtimeComparedMillis = now
+                val due = nextSleep?.takeIf { it.startEpochMillis - lead <= now }
+                // A clock the debug panel set elsewhere crossed nothing.
+                if (leaped || due != null) {
+                    nextSleep = null
+                    searches.value++
+                }
+                // Where the OS holds the alarm, it is the one that says it ([onBedtime]).
+                if (due == null || leaped || scheduleBedtime != null) return@collect
+                val speed = (clock as? SimAppClock)?.speed ?: 1.0
+                val late = (now - (due.startEpochMillis - lead)) / speed.coerceAtLeast(1.0)
+                if (late <= ALARM_FRESH_MILLIS) scope.launch { onBedtime(due.endEpochMillis) }
+            }
+        }
+    }
+
+    private fun armBedtime(next: BedtimeArm?) {
+        val held = armedBedtime
+        // The real instants of a simulated clock are recomputed per call: a second's drift is no other night.
+        if (held == next || held != null && next != null && kotlin.math.abs(held.atMillis - next.atMillis) < 1_000L &&
+            kotlin.math.abs(held.wakeMillis - next.wakeMillis) < 1_000L
+        ) return
+        armedBedtime = next
+        scheduleBedtime?.invoke(next)
+    }
+
+    /**
+     * It is sleep time: said, then the app closes until [wakeMillis] (a real instant on the phone, whose OS alarm calls this).
+     * What is playing stops first, so it is heard, and what is not written yet is written before closing.
+     */
+    suspend fun onBedtime(wakeMillis: Long) {
+        val close = closeForSleep ?: return
+        if (!closesHere(vm.state.value.bedtimeDevices)) return
+        org.example.project.scheduler.platform.AudioPlayer.current.stop()
+        notifyUser(org.example.project.scheduler.domain.Bedtime.TITLE, org.example.project.scheduler.domain.Bedtime.MESSAGE, spoken = org.example.project.scheduler.domain.Bedtime.MESSAGE)
+        delay(BEDTIME_SPEECH_MILLIS)
+        withContext(storeWrites ?: kotlin.coroutines.EmptyCoroutineContext) { runCatching { vm.flush() } }
+        close(wakeMillis)
     }
 
     // ----- PRD §18 Alarms and timers -------------------------------------------------------------------------

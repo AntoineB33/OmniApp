@@ -39,6 +39,8 @@ REM =====================================================================
 set "APP_ID=org.example.project"
 set "LAUNCH_ACTIVITY=%APP_ID%/.MainActivity"
 set "APK=androidApp\build\outputs\apk\debug\androidApp-debug.apk"
+set "RADIOS_APK=androidRadios\build\outputs\apk\debug\androidRadios-debug.apk"
+set "RADIOS_ID=org.example.project.radios"
 
 set "LABEL=%~1"
 if "%LABEL%"=="" set "LABEL=the account"
@@ -53,7 +55,7 @@ where adb >nul 2>&1 || (
 if defined ANDROID_HOME if exist "%ANDROID_HOME%\platform-tools\adb.exe" set "ADB=%ANDROID_HOME%\platform-tools\adb.exe"
 
 echo [1/6] Building the debug APK (can take a few minutes)...
-call .\gradlew.bat :androidApp:assembleDebug
+call .\gradlew.bat :androidApp:assembleDebug :androidRadios:assembleDebug
 if errorlevel 1 (echo [x] Build failed.& exit /b 1)
 if not exist "%APK%" (echo [x] APK not found at %APK%.& exit /b 1)
 
@@ -103,6 +105,13 @@ REM  (a "not installed" failure here is fine - we install fresh next.)
 echo [4/6] Installing the debug app fresh...
 "%ADB%" install "%APK%"
 if errorlevel 1 (echo [x] Install failed.& goto deploy_failed)
+
+REM ---- The helper that turns Wi-Fi and Bluetooth off at sleep time. Without it OmniApp
+REM ---- works the same and leaves them on, so a failure here is only said.
+REM ---- Uninstalled first: a release one is signed with another key.
+"%ADB%" uninstall "%RADIOS_ID%" >nul 2>&1
+"%ADB%" install "%RADIOS_APK%"
+if errorlevel 1 echo [!] The Wi-Fi / Bluetooth helper was not installed: they will stay on at sleep time.
 
 REM ---- Re-grant keep-alive permissions over adb so the one-time on-device prompt
 REM ---- (MainActivity.maybePromptKeepAliveOnce) needs no manual tapping/scrolling.

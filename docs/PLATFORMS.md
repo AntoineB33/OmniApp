@@ -72,6 +72,9 @@ Two different questions, answered in two different places:
 | The Claude Code logs page reads the logs (`claudeLogFilesSupported`) | Yes (`java.io`) | Yes (`java.io`; a folder the app may read) | No — the page says so | No — the page says so |
 | An md element's "Ask Claude Code" (`claudeCodeOpensHere`, `openClaudeCodeOn`) | Yes: opens `claude` in a `cmd` window in the account's md folder, `--append-system-prompt` naming the files asked from | No — the action says so | No | No |
 | The account's md folder, in step both ways (`openMdFolder`) | Yes: `<state dir>/md/<account>`, read back on a `WatchService` event (Windows, macOS, Linux) | Written only (`files/md/<account>`, the app's own: nothing else can write there) | Written only (`Library/Application Support/md/<account>`; unverified, no Mac build) | No (null): a page has no folder |
+| Audios from YouTube (`AudioPlatform`) | Saved by `yt-dlp`, decoded by `ffmpeg`, both installed by the user | Saved by what the app hands over (`AndroidAudioHost.save`); `MediaPlayer` | No | No: YouTube answers no other site's page |
+| The earbuds of a playlist | Connected, by the name of the sound output; not whether they are in the ears | Connected, and the pause / play they send when taken out / put back | — | — |
+| Closes at sleep time (`closeAppForSleep`) | Yes; opened again by the user or the next log-on | Yes; opened again by an OS alarm at the end of the sleep. Wi-Fi and Bluetooth off meanwhile, through the helper `:androidRadios` | No: iOS lets no app close itself | No |
 | How much of the account's logs the device keeps (`claudeLogArchiveLimitBytes`) | 200 MB | 20 MB | 20 MB | 5 MB, in the page's memory only |
 
 ## Open gaps (not yet decided)

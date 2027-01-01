@@ -76,6 +76,8 @@ fun main() {
             // does not wait for it (`AppDropdownMenu.jvm.kt`).
             androidx.compose.runtime.LaunchedEffect(awtWindow) { org.example.project.ui.warmMenuWindows(awtWindow) }
             DisposableEffect(awtWindow) {
+                // Sleep time (user 2027-01-01) closes the app as its window's own button does.
+                org.example.project.scheduler.platform.DesktopAppClose.close = { java.awt.EventQueue.invokeLater { exitApplication() } }
                 DesktopAppWindow.bringToFront = {
                     java.awt.EventQueue.invokeLater {
                         appWindow.state.isMinimized = false

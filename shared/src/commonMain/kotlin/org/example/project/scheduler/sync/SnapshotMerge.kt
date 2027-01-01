@@ -178,6 +178,8 @@ object SnapshotMerge {
                 workplaceSetups = mergeKeyedList(base.workplaceSetups, local.workplaceSetups, remote.workplaceSetups, { it.id }, { k -> n("workplaceSetups")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 contextDefaults = mergeKeyedList(base.contextDefaults, local.contextDefaults, remote.contextDefaults, { it.id }, { k -> n("contextDefaults")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 mdElements = mergeKeyedList(base.mdElements, local.mdElements, remote.mdElements, { it.id }, { k -> n("mdElements")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                audios = mergeKeyedList(base.audios, local.audios, remote.audios, { it.id }, { k -> n("audios")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                playlists = mergeKeyedList(base.playlists, local.playlists, remote.playlists, { it.id }, { k -> n("playlists")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 presenceEvolutions = mergeKeyedList(base.presenceEvolutions, local.presenceEvolutions, remote.presenceEvolutions, { it.id }, { k -> n("presenceEvolutions")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // Row by row, a line of a tab being one: two devices writing in two lines of a tab keep both.
                 elementLinks = mergeKeyedList(base.elementLinks, local.elementLinks, remote.elementLinks, { it.id }, { k -> n("elementLinks")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
@@ -217,6 +219,7 @@ object SnapshotMerge {
                 defaultSubtree = pick(base.defaultSubtree, local.defaultSubtree, remote.defaultSubtree, f("defaultSubtreeTree")),
                 defaultSubtreeEnabled =
                     pick(base.defaultSubtreeEnabled, local.defaultSubtreeEnabled, remote.defaultSubtreeEnabled, f("defaultSubtreeEnabled")),
+                bedtimeDevices = pick(base.bedtimeDevices, local.bedtimeDevices, remote.bedtimeDevices, f("bedtimeDevices")),
                 // PRD §13: the account-wide deep-copy depth is an ordinary scalar setting.
                 deepCopyMaxDepth = pick(base.deepCopyMaxDepth, local.deepCopyMaxDepth, remote.deepCopyMaxDepth, f("deepCopyMaxDepth")),
                 deepCopyUnlimited = pick(base.deepCopyUnlimited, local.deepCopyUnlimited, remote.deepCopyUnlimited, f("deepCopyUnlimited")),

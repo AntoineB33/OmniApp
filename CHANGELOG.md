@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### Audios, playlists, and sleep time — 2027-01-01
+
+User: *"The user must be able to save audios from Youtube, remove the start and ending, and add to a playlist that plays only if the earbuds are on my ears and I hit the play
+button in the action section of an element. The playlist is random by default. By default, 2 minutes before the sleep interval, it says it is sleep time and closes the app, and
+what the app is able to stop to save battery during sleep like Bluetooth and Wifi."* (`docs/invariants/audio-and-bedtime.md`)
+- Two types of element: "audio" (link, start and end, listen, its playlists) and "playlist" (Play, its audios, random order, only with earbuds). The files stay on each device.
+- "Close the app at sleep time", a setting: every device by default. The phone opens the app again when the sleep ends.
+- A new Android application, `:androidRadios`, turns Wi-Fi and Bluetooth off for the night; the Android deploys install it beside OmniApp. `checkChange` compiles it.
+- Persisted: `audios`, `playlists`, `bedtimeDevices`, each absent from an older payload. `AudioPlaylistTest`, `BedtimeTest`.
+- Client rebuild (the phone and the computer); no Supabase deploy.
+
 ### A quota looks for anything a search finds — 2027-01-01
 
 User: *"As long as it can be done both ways it is correct. The new user can also create quota elements that looks for other things than having specific categories

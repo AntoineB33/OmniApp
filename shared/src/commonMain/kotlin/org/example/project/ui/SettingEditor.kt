@@ -608,7 +608,7 @@ private fun SettingControl(
         SearchDomain.Setting.ReminderSort, SearchDomain.Setting.BlockSort,
         SearchDomain.Setting.HistorySort, SearchDomain.Setting.NotificationSort,
         SearchDomain.Setting.RelationSort,
-        SearchDomain.Setting.ShortcutSort, SearchDomain.Setting.WorkplaceSetupSort, SearchDomain.Setting.MdSort, SearchDomain.Setting.PresenceEvolutionSort, SearchDomain.Setting.MinimumEvolutionSort, SearchDomain.Setting.AppSettingSort, SearchDomain.Setting.CalendarSort,
+        SearchDomain.Setting.ShortcutSort, SearchDomain.Setting.WorkplaceSetupSort, SearchDomain.Setting.MdSort, SearchDomain.Setting.AudioSort, SearchDomain.Setting.PlaylistSort, SearchDomain.Setting.PresenceEvolutionSort, SearchDomain.Setting.MinimumEvolutionSort, SearchDomain.Setting.AppSettingSort, SearchDomain.Setting.CalendarSort,
         SearchDomain.Setting.WindowSort,
         SearchDomain.Setting.CreationSort,
         SearchDomain.Setting.PromptSort, SearchDomain.Setting.AnswerSort, SearchDomain.Setting.ReasoningSort,

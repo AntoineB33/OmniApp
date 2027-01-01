@@ -18,6 +18,19 @@
          (deviceLockedIntervals; MainActivity opens that setting once). -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
+    <!-- User 2027-01-01: a playlist plays with the phone locked, and tells earbuds from a speaker (Nearby devices). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <!-- The helper that turns Wi-Fi and Bluetooth off at sleep time (:androidRadios), which declares this too. -->
+    <permission
+        android:name="org.example.project.permission.RADIOS"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="org.example.project.permission.RADIOS" />
+    <queries>
+        <package android:name="org.example.project.radios" />
+    </queries>
+
     <!-- allowBackup MUST stay false: OS auto-backup restores the app's data across uninstall+reinstall
          (old device id, stale rotated-out Supabase tokens, and pre-wipe device_active_session rows). That
          resurrected "own activity" from before an account-empty - rendering a phantom activity gap in the
@@ -89,6 +102,16 @@
         <!-- PRD §18 Alarms: fires at an alarm's instant; hands off to the engine, which rings + arms the next. -->
         <receiver
             android:name=".AlarmClockReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- User 2027-01-01: two minutes before the "sleep" block, and at its end (Bedtime.kt). -->
+        <receiver
+            android:name=".BedtimeReceiver"
+            android:enabled="true"
+            android:exported="false" />
+        <receiver
+            android:name=".WakeReceiver"
             android:enabled="true"
             android:exported="false" />
 
