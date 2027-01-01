@@ -175,7 +175,8 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   written again whenever what its
   files say may have changed (App.kt, conflated, off the frame thread), and **what is changed there outside the app is
   read back on the system's event** (a `WatchService`, as the Claude Code logs; no timer): a file edited is its md
-  element's new text, the lists ignored (`MdDomain.bodyOf`); a new `.md` file a new md element; a file deleted deletes
+  element's new text, the lists ignored (`MdDomain.bodyOf`); a new `.md` file a new md element, **whose direct parents are the files its
+  "Parents" list names** (2027-01-01, `MdDomain.readFolder`: there already, or read at the same time; the one list read, and of a new file alone); a file deleted deletes
   its md element; a file renamed is renamed back (`MdDomain.fromFolder`, intent `ApplyMdFolderChanges`, ONE History
   Unit, reduced against the state it reaches). One worker thread reads and writes, and reads back first: the app never
   writes over a change it has not read, and takes out only a file it wrote or read (`.omniapp-md-state` keeps what it

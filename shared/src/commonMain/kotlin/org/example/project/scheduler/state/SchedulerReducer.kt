@@ -873,9 +873,15 @@ object SchedulerReducer {
             }
             // User 2026-12-09: what was changed in the account's md folder outside the app, read against the state it reaches.
             is SchedulerIntent.ApplyMdFolderChanges -> {
-                val changed = org.example.project.scheduler.domain.MdDomain.fromFolder(state.mdElements, intent.changes)
+                val (changed, parents) = org.example.project.scheduler.domain.MdDomain.readFolder(state.mdElements, intent.changes)
                 val next = org.example.project.scheduler.domain.MdDomain.withLinksFollowingRenames(state.mdElements, changed)
-                if (state.mdElements == next) state else commitDelta(state, MdElementsDelta(state.mdElements, next))
+                val links = parents.fold(state.elementLinks) { all, (child, parent) -> org.example.project.scheduler.domain.ElementTree.linked(all, parent, child) }
+                val notes = MdElementsDelta(state.mdElements, next)
+                when {
+                    state.mdElements == next -> state
+                    links == state.elementLinks -> commitDelta(state, notes)
+                    else -> commitDelta(state, CompositeDelta(listOf(notes, ElementLinksDelta(state.elementLinks, links)), notes.label))
+                }
             }
             // User 2026-12-09: an incoherent goal keeps the version the schedulers read in its place (FormulaCoherence.withAppliedVersions).
             is SchedulerIntent.SetPresenceEvolutions -> {

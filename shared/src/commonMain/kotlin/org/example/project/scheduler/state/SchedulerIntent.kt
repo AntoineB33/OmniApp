@@ -943,7 +943,7 @@ sealed interface SchedulerIntent {
     /**
      * User 2026-12-09: what was changed in the account's md folder outside the app (a file edited, made, deleted), applied
      * to the md elements the state holds when it is reduced ([org.example.project.scheduler.domain.MdDomain.fromFolder]),
-     * never to a list read before. One History Unit.
+     * never to a list read before, with the direct parents a new file names. One History Unit.
      */
     data class ApplyMdFolderChanges(val changes: List<org.example.project.scheduler.domain.MdDomain.FolderChange>) : SchedulerIntent
 

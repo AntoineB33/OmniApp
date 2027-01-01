@@ -50,6 +50,28 @@ class DirectParentsTest {
         assertEquals("Life\n  Health\n    Sleep\nFood\nAlone", drawn(SchedulerReducer.reduce(s, SchedulerIntent.Undo)))
     }
 
+    /** A file made in the md folder says its direct parents in the list the app writes there; one unit, undone whole. */
+    @Test
+    fun a_new_file_names_its_direct_parents() {
+        fun file(title: String, vararg parents: String) = MdDomain.FolderChange(
+            "${title.lowercase()}.md", MdDomain.withLists("# $title", MdDomain.Related(parents = parents.toList()), parents.associateWith { it }),
+        )
+        val s = notes(listOf("Life"), emptyList())
+        val changes = listOf(file("Sleep", "Health.md"), file("Health", "life.md", "gone.md"), file("House", "life.md", "health.md"))
+        val next = SchedulerReducer.reduce(s, SchedulerIntent.ApplyMdFolderChanges(changes))
+        assertEquals("Life\n  Health\n    Sleep\n    House\n  House", drawn(next))
+        assertEquals(listOf("# Life", "# Sleep", "# Health", "# House"), next.mdElements.map { it.text })
+        val back = org.example.project.scheduler.persistence.SchedulerStateCodec.decode(org.example.project.scheduler.persistence.SchedulerStateCodec.encode(next))!!
+        val undone = SchedulerReducer.reduce(back, SchedulerIntent.Undo)
+        assertEquals(s.mdElements to s.elementLinks, undone.mdElements to undone.elementLinks)
+        assertEquals(next.elementLinks, SchedulerReducer.reduce(undone, SchedulerIntent.Redo).elementLinks)
+        // The lists of a file that is there stay the app's.
+        val edited = MdDomain.folderFiles(next).getValue("sleep.md").replace("health.md", "life.md").replace("# Sleep", "# Sleep\nmore")
+        val after = SchedulerReducer.reduce(next, SchedulerIntent.ApplyMdFolderChanges(listOf(MdDomain.FolderChange("sleep.md", edited))))
+        assertEquals(next.elementLinks, after.elementLinks)
+        assertTrue(after.mdElements.any { it.text == "# Sleep\nmore" })
+    }
+
     @Test
     fun a_note_with_two_direct_parents_is_right_under_each() {
         val s = notes(listOf("A", "B", "X", "Y"), listOf("X" to "A", "X" to "B", "Y" to "X"))

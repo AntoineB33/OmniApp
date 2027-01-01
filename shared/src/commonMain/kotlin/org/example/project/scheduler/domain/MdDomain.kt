@@ -549,12 +549,14 @@ object MdDomain {
         guide.appendLine("- A file is named after its note's title (its first line): lower case, a `-` between words, `-2` after")
         guide.appendLine("  a name already taken. To rename a note, change its first line: the app renames the file and every link")
         guide.appendLine("  to it. A file renamed here is renamed back.")
-        guide.appendLine("- To make a note, write a new `.md` file here, its title (`# Title`) on its first line.")
+        guide.appendLine("- To make a note, write a new `.md` file here, its title (`# Title`) on its first line. To place it under others,")
+        guide.appendLine("  end it with the lists below holding `## Parents` and a `- name.md` for each: they become its direct parents.")
+        guide.appendLine("  They must be here already or come at the same time. Once the note is made, its parents change in the app alone.")
         guide.appendLine()
         guide.appendLine("## The lists at the end of each file")
         guide.appendLine()
         guide.appendLine("Between two `omniapp:lists` comments. The app writes them and keeps them up to date; an edit made to them is")
-        guide.appendLine("ignored. An empty list is left out. Write a note's text above them.")
+        guide.appendLine("ignored, but for the parents of a new file. An empty list is left out. Write a note's text above them.")
         guide.appendLine()
         guide.appendLine("- Files with a link to this one: plain links and child links.")
         guide.appendLine("- Files in its associations, and files with this one in their associations: what the user listed in the app.")
@@ -592,13 +594,20 @@ object MdDomain {
      * element, its file name as its title when its text names it otherwise. A file renamed — one deleted and one new of
      * the same text — is the same md element, whose file the app names again. [CLAUDE_GUIDE_FILE] is the app's.
      */
-    fun fromFolder(elements: List<MdElement>, changes: List<FolderChange>): List<MdElement> {
+    fun fromFolder(elements: List<MdElement>, changes: List<FolderChange>): List<MdElement> = readFolder(elements, changes).first
+
+    /**
+     * [fromFolder], and the direct parents each NEW file says it has, as `child key → parent key`: those its "Parents" list names
+     * ([parentsListed]), among the files there are and those new with it. The lists of a file already there stay the app's.
+     */
+    fun readFolder(elements: List<MdElement>, changes: List<FolderChange>): Pair<List<MdElement>, List<Pair<String, String>>> {
         val resolver = Resolver(elements)
         val byId = elements.associateBy { it.id }
         val relevant = changes.filter { !it.name.equals(CLAUDE_GUIDE_FILE, ignoreCase = true) && it.name.endsWith(".md", ignoreCase = true) }
         val deleted = relevant.filter { it.content == null }.mapNotNull { resolver.idOfFile(it.name) }.toMutableSet()
         val texts = HashMap<String, String>()
         val made = ArrayList<MdElement>()
+        val madeOf = LinkedHashMap<String, Pair<String, String>>()
         val used = elements.mapTo(HashSet()) { it.id }
         for (change in relevant) {
             val content = change.content ?: continue
@@ -622,7 +631,20 @@ object MdDomain {
             }
             val newId = mintId(used).also { used += it }
             made += MdElement(id = newId, text = text)
+            madeOf[change.name.lowercase()] = newId to content
         }
-        return elements.filter { it.id !in deleted }.map { md -> texts[md.id]?.takeIf { it != md.text }?.let { md.copy(text = it) } ?: md } + made
+        val parents = madeOf.values.flatMap { (id, content) ->
+            parentsListed(content).mapNotNull { name -> madeOf[name.lowercase()]?.first ?: resolver.idOfFile(name)?.takeIf { it !in deleted } }
+                .filter { it != id }.distinct().map { keyOf(id) to keyOf(it) }
+        }
+        return elements.filter { it.id !in deleted }.map { md -> texts[md.id]?.takeIf { it != md.text }?.let { md.copy(text = it) } ?: md } + made to parents
+    }
+
+    /** The files the "Parents" list at the end of a file names ([withLists]). */
+    private fun parentsListed(content: String): List<String> {
+        val text = content.replace("\r\n", "\n")
+        val start = text.lastIndexOf(LISTS_START).takeIf { it >= 0 } ?: return emptyList()
+        return text.substring(start).substringBefore(LISTS_END).substringAfter("\n## Parents\n", "").substringBefore("\n## ")
+            .lines().filter { it.startsWith("- ") }.map { it.removePrefix("- ").trim() }
     }
 }

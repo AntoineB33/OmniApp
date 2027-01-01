@@ -8,6 +8,14 @@ Newest first within each section.
 
 ---
 
+### A new file of the md folder names its direct parents — 2027-01-01
+
+User, on bringing their notes in as md elements under their direct parents: *"Build and test it"*.
+- **Before**: a new file was a note with no parent, whatever its lists said.
+- **Now**: the files its "Parents" list names are its direct parents, in the same history unit. `MdDomain.readFolder`, `ApplyMdFolderChanges`; the folder's
+  `CLAUDE.md` says it. The lists of a file already there are still ignored.
+- `DirectParentsTest`. No persisted field. Client rebuild; no Supabase deploy.
+
 ### A note's direct parents place it in the category tree — 2027-01-01
 
 User, on `docs/general/directed graph.md` (*"Every element in the "direct parents" list of an element must appear among its direct parents"*): *"Fix direct
