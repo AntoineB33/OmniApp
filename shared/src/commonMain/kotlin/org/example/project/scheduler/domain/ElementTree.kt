@@ -336,6 +336,31 @@ object ElementTree {
     }
 
     /**
+     * `docs/general/directed graph.md`: **the "direct parents" list of each element** that has one, by key: the elements it must stand right
+     * under ([CategoryLayout]) — those "Parents" adds, but the category objects, which are its categories. One the account no longer
+     * holds is none. A task's are its places in the tree, and not here.
+     */
+    fun directParents(state: SchedulerState): Map<String, List<String>> {
+        val links = state.elementLinks.filter { it.child != it.parent && kindOf(it.parent) != Kind.Category && kindOf(it.child) != Kind.Task }
+        if (links.isEmpty()) return emptyMap()
+        val held = SearchDomain.resolve(state, links.map { it.parent }.distinct(), { emptyMap() }).mapTo(HashSet(), SearchDomain::keyOf)
+        return links.filter { it.parent in held }.groupBy({ it.child }, { it.parent })
+    }
+
+    /** **Every element above another in the graph**, by key: its categories and its direct parents, and what is above those. */
+    fun ascendants(state: SchedulerState): (String) -> Set<String> {
+        val parents = directParents(state)
+        val categories = categoriesAbove(state)
+        if (parents.isEmpty()) return categories
+        return { key ->
+            val all = LinkedHashSet<String>()
+            val from = arrayListOf(key)
+            while (from.isNotEmpty()) from.removeAt(from.size - 1).let { k -> (categories(k) + parents[k].orEmpty()).forEach { if (all.add(it)) from += it } }
+            all
+        }
+    }
+
+    /**
      * **Every category an element is in**, by key: those it carries (a task, an interval, any element linked under one), and
      * those the user put these under. One the account no longer holds is none. What a [CategoryDag] is made of.
      */
@@ -350,7 +375,8 @@ object ElementTree {
         }
         for (task in state.tasks.values) task.categoryIds.forEach { add(SearchDomain.taskKey(task.id), categoryKey(it)) }
         for (panel in state.panels) panel.categoryIds.forEach { add(blockKey(panel.id), categoryKey(it)) }
-        for (link in state.elementLinks) add(link.child, link.parent)
+        // (any other link is a direct parent: [directParents])
+        for (link in state.elementLinks) if (kindOf(link.parent) == Kind.Category || kindOf(link.child) == Kind.Task) add(link.child, link.parent)
         for (link in state.elementCategories) add(link.child, link.parent)
         for ((task, parents) in inTree) parents.forEach { add(SearchDomain.taskKey(task), it) }
         // (a child link names an md element there is: held)

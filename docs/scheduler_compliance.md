@@ -56,7 +56,8 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 | `window_row.md` § *Caller* and `DAG.md`: the category DAG, its order, where a row expands, the pop-up of an arrow following it in any window | `CategoryDagTest`, `CategoryTreeTest`, `ElementsCustomizedTest`; the pop-up itself is **read**, not shown on a screen |
 | `window_row.md` § *Caller*: the window a row opens, set in the row's actions | `ElementsCustomizedTest`, `ActionContextsTest`: the arrow, the percentage, the blank row under the children and the button of a row; the windows opened by fields and buttons elsewhere in the app are **not** set this way |
 | `window_row.md` § *Elements*: the associations of an element and those that have it in theirs, lists of elements with any title, the elements of a category, a priority and timers on any element, its action rows laid out from themselves | `AssociationsTest`, `ElementListsTest`, `ElementsCustomizedTest`, `RowSelectionTest` (the menu), `ActionContextsTest` |
-| `DAG.md`: any element as a category, under all its categories and what those are in, category sub-lists, the tree and the schedule of its example | `CategoryDagTest`, `CategorySubListTest`, `TaskLanesTest`, `CategoryPriorityRowsTest`; the three fields of the actions section are **read**, not shown on a screen |
+| `directed graph.md`: the "direct parents" of an element that is no task, in the tree and in the md files | `DirectParentsTest` |
+| `directed graph.md`: any element as a category, under all its categories and what those are in, category sub-lists, the tree and the schedule of its example | `CategoryDagTest`, `CategorySubListTest`, `TaskLanesTest`, `CategoryPriorityRowsTest`; the three fields of the actions section are **read**, not shown on a screen |
 | `md files.md`: its six lists, siblings, children and parents being those of the category DAG | `MdElementTest`, `MdLinkTest`, `MdFolderWriteTest`; the terminal on Windows alone, a web page keeps no folder, iOS written and never built |
 
 ## Not satisfied, or not shown
@@ -67,6 +68,10 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
   (`docs/user-rules.md` § *How often a task comes back*, `WindowGoalsInTheSearchTest`). What cannot: the 15 blinks and their 90 s, an "or" in such a line
   about a task, and one in a `goals:` line. Several goals of ONE kind that crowd each other: 7 random lines of 1,000 lack a
   break one of them could have had, and a break may be placed that a later one makes needless.
+- **`directed graph.md`, rewritten 2026-12-31**, for elements that are no task (**read**, 2027-01-01): "allows no other descendants" cannot be unchecked
+  for them (*"Default values"*: any element); of two graphs with as few nodes, the category more elements have is the higher, not the graph of the highest
+  priorities, then the lowest levels; the tree is worked out anew at each change, so the current one is not kept on a tie nor while a change would show
+  in an open window. A task given a parent that is no task ("Parents") is not placed under it. A "direct children" list and a "sub" list of their own are not looked for here.
 - **Tasks planned at the same time** (`DAG.md`, 2026-12-28), what is not done: one that needs the eyes is not laid over one that does not;
   tasks in no sub-list that share a category never overlap; no "do this now" cue tells of a change of what is laid over the plan; a
   hand edit of the generated script places the plan's own tasks alone.

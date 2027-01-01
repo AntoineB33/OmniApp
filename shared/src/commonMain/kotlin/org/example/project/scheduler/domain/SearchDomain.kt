@@ -11449,11 +11449,12 @@ object SearchDomain {
     /**
      * User 2026-12-22: **[rows] laid out by their categories** ([Config.categoryTree]), through the DAG the md files' lists are
      * read off ([CategoryDag]): each element once, in the node whose categories — its own and those of every node above — are
-     * the element's ([ElementTree.categoriesAbove]). A node is its category's own row, under each node right above it, holding
+     * the element's ([ElementTree.categoriesAbove]); one with direct parents, right under each of them instead
+     * ([ElementTree.directParents]). A node is its category's own row, under each node right above it, holding
      * the categories under it, then its elements in the list's order. What has no category stays at the root, after the
      * categories; a "New …" row comes first. A listed category that is a node is that node, not an element beside it.
      *
-     * No other row opens on anything: parents and children are replaced. [flat] (a bar holds text): no category row either.
+     * No other row opens on anything: a task's parents and children are replaced. [flat] (a bar holds text): no category row either.
      */
     fun categoryTreeOf(state: SchedulerState, rows: List<Result>, flat: Boolean = false, order: List<String> = emptyList()): NavigationTree {
         val creations = rows.filter { it.kind == Kind.Creation }
@@ -11464,7 +11465,8 @@ object SearchDomain {
         val categoriesOf = ElementTree.categoriesAbove(state)
         // (a category is not in itself, were two put in each other)
         val carried = elements.associate { row -> keyOf(row).let { it to categoriesOf(it) - it } }
-        val asCategory = carried.values.flatMapTo(LinkedHashSet()) { it }
+        val direct = ElementTree.directParents(state)
+        val asCategory = (if (direct.isEmpty()) carried else ElementTree.ascendants(state).let { above -> carried.mapValues { above(it.key) } }).values.flatMapTo(LinkedHashSet()) { it }
         // What the DAG of the tasks has under others, all listed here ([TaskDag]): a row that holds those too.
         val subLists = ElementCategories.inCategoryTree(state)
         val stands = TaskDag.hostKeys(state, subLists).filterValues { of -> of.all(carried::containsKey) }
@@ -11478,11 +11480,11 @@ object SearchDomain {
         elements = elements.filter { row -> keyOf(row).let { it !in titles || (it in alone && it !in used) } }
         val laid = elements.mapTo(LinkedHashSet(), ::keyOf)
         val hostsOf = { key: String -> stands[key].orEmpty() }
-        fun laidOut() = CategoryLayout.of(byKey.keys.filter { it in laid }, categoriesOf, subLists, titles, order, CategoryDag.workFor(state.planQ()), hostsOf)
+        fun laidOut() = CategoryLayout.of(byKey.keys.filter { it in laid }, categoriesOf, subLists, titles, order, CategoryDag.workFor(state.planQ()), hostsOf) { direct[it].orEmpty() }
         var layout = laidOut()
         // A listed category that is no node (what is in it stands with its sub-list, under what they share) is an element, the
         // deepest first: another may be a node once those are laid.
-        while (subLists.isNotEmpty()) {
+        while (subLists.isNotEmpty() || direct.isNotEmpty()) {
             val drawn = layout.drawn()
             val missing = byKey.keys.filter { it !in drawn }
             if (!laid.addAll(missing.filter { key -> missing.none { it != key && key in carried.getValue(it) } })) break
@@ -11549,8 +11551,8 @@ object SearchDomain {
         val plain = config.copy(query = "", extraQueries = emptyList(), navigationTree = false, pinned = emptyList(), added = emptyList())
         // docs/general/window_row.md § Caller: "the caller uses the current DAG to know what row to show" — in a window laid out
         // as no DAG too. An element that is nobody's category has no place in it: its own children.
-        val categories = ElementTree.categoriesAbove(state)
-        val below = ElementCategories.directIndex(state).keys.filter { it != key && key in categories(it) } + TaskDag.takenIn(state, key)
+        val categories = ElementTree.ascendants(state)
+        val below = (ElementCategories.directIndex(state).keys + ElementTree.directParents(state).keys).filter { it != key && key in categories(it) } + TaskDag.takenIn(state, key)
         return if (below.isNotEmpty()) plain.copy(
             treeRoot = key, categoryTree = true, kinds = below.mapNotNullTo(LinkedHashSet()) { ElementTree.kindOf(it) }, filters = Filters(),
         )
@@ -11570,7 +11572,7 @@ object SearchDomain {
         if (tree == null) return emptyList()
         if (typed) {
             val of = if (root.startsWith(CATEGORY_NODE)) root.removePrefix(CATEGORY_NODE).substringBefore('|').split(',').filter { it.isNotEmpty() } else listOf(root)
-            val above = ElementTree.categoriesAbove(state)
+            val above = ElementTree.ascendants(state)
             return listed.filter { row -> above(keyOf(row)).containsAll(of) }
         }
         tree.rowsOf[root]?.takeIf { it.isNotEmpty() }?.let { return it }
@@ -11579,7 +11581,8 @@ object SearchDomain {
         val under = nodes.flatMap { tree.rowsOf[it].orEmpty() }.distinctBy(::nodeKeyOf)
         if (under.isNotEmpty()) return under
         val direct = ElementCategories.directIndex(state)
-        return listed.filter { root in direct[keyOf(it)].orEmpty() }
+        val parents = ElementTree.directParents(state)
+        return listed.filter { row -> keyOf(row).let { root in direct[it].orEmpty() || root in parents[it].orEmpty() } }
     }
 
     /** What a node's id of the category DAG starts with ([CategoryLayout]). */

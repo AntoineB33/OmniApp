@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### A note's direct parents place it in the category tree — 2027-01-01
+
+User, on `docs/general/directed graph.md` (*"Every element in the "direct parents" list of an element must appear among its direct parents"*): *"Fix direct
+parents"*.
+- **Before** (2026-12-22): "Parents" on an element that is no task did nothing in the Life context tree, nor in the Parents, Children and Siblings of its md file.
+- **Now**: the element stands right under each of its direct parents there. `ElementTree.directParents`, `CategoryLayout`. An "anti-category" list refuses them too.
+- No persisted field: the links were stored already, so those made before show at once.
+- `DirectParentsTest`; `CategoryTreeTest` and `ElementChildrenTest` stated the former rule. Client rebuild; no Supabase deploy.
+
 ### How often a task comes back — 2026-12-31
 
 User, on the goals of the eye breaks' form about any task or category: *"Extend them"*.

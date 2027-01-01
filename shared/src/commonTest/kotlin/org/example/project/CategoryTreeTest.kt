@@ -7,6 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.ElementLink
 import org.example.project.scheduler.domain.ElementTree
+import org.example.project.scheduler.domain.MdDomain
 import org.example.project.scheduler.domain.MdElement
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.Category
@@ -41,33 +42,33 @@ class CategoryTreeTest {
         listOf("  ".repeat(depth) + row.name + if (row is SearchDomain.ItemResult && row.node != null) " (${row.detail})" else "")
 
     @Test
-    fun the_rows_are_laid_out_by_category_and_not_by_parent() {
+    fun the_rows_are_laid_out_by_category_and_by_direct_parent() {
         val (h, w, s) = listOf("Health", "Work", "Sport").map(::category)
         val state = account(
             6, listOf("Health", "Work", "Sport"),
             listOf("Md/md-1" to h, "Md/md-2" to w, "Md/md-3" to h, "Md/md-3" to s, "Md/md-4" to w, "Md/md-4" to s, "Md/md-5" to h, "Md/md-5" to w) +
-                // A child of note 1 by hand: no row opens on it.
+                // A child of note 1 by hand: right under it (`directed graph.md`: its direct parent).
                 ("Md/md-6" to "Md/md-1"),
         )
         val tree = SearchDomain.categoryTreeOf(state, rows(state, SearchDomain.Kind.Md))
         assertEquals(
             """
             Health (3)
+              Note 1 (associated with nothing)
+                Note 6
               Sport (1)
                 Note 3
               Work (1)
                 Note 5
-              Note 1
             Work (2)
               Sport (1)
                 Note 4
               Note 2
-            Note 6
             """.trimIndent(),
             drawn(state, tree).joinToString("\n"),
         )
-        assertEquals(listOf("Health", "Work", "Note 6"), tree.roots.map { it.name })
-        assertEquals(emptyList(), tree.rowsOf["Md/md-1"], "its own child is not under it")
+        assertEquals(listOf("Health", "Work"), tree.roots.map { it.name })
+        assertEquals(listOf("Md/md-1"), MdDomain.relations(state).getValue("md-6").parents.map { "Md/$it" })
         val sport = tree.rowsOf.values.flatten().filter { it.name == "Sport" }
         assertEquals(2, sport.map(SearchDomain::nodeKeyOf).toSet().size, "one category, two places")
         assertEquals(setOf(s), sport.map(SearchDomain::keyOf).toSet(), "each of them the category's own row")

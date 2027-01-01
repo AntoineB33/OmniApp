@@ -175,7 +175,7 @@ object GraphRules {
         }
         val described = descriptions(state.graphRules).filter { it.first.first != GraphRule.Kind.MidNode }
         if (pairs.isEmpty() && described.isEmpty()) return emptySet()
-        val categories = ElementTree.categoriesAbove(state)
+        val categories = ElementTree.ascendants(state)
         val under = TaskLanes.underOf(state) ?: TaskLanes.Under(state)
         val above = HashMap<String, Set<String>>()
         fun aboveOf(key: String) = above.getOrPut(key) {

@@ -134,9 +134,9 @@ class ElementChildrenTest {
         assertFalse(shownChild(showExpandedChildren = false))
     }
 
-    /** User 2026-12-22, "Tree by categories": the category's row opens on its elements, and an element no more on its children. */
+    /** User 2026-12-22, "Tree by categories": the category's row opens on its elements; `directed graph.md`: an element, on those it is a direct parent of. */
     @Test
-    fun laid_out_by_category_the_rows_open_on_categories_and_not_on_children() {
+    fun laid_out_by_category_the_rows_open_on_categories_and_on_direct_children() {
         val category = account.categories.firstOrNull()?.id ?: org.example.project.scheduler.model.CategoryId("c")
         val key = ElementTree.categoryKey(category)
         val links = listOf("Chrono/a" to "Chrono/b", key to "Chrono/a").map { (parent, child) -> ElementLink(ElementTree.linkId(parent, child), parent, child) }
@@ -163,7 +163,7 @@ class ElementChildrenTest {
         val byParent = texts(categoryTree = false, open = setOf("result/Chrono/a"))
         assertEquals(2, byParent.count { it == "Second" }, "a row of the list, and First's child: $byParent")
         val closed = texts(categoryTree = true, open = setOf("result/Chrono/a"))
-        assertEquals(1, closed.count { it == "Second" }, "in no category, at the root alone: $closed")
+        assertEquals(0, closed.count { it == "Second" }, "under First alone: $closed")
         assertEquals(0, closed.count { it == "First" }, "inside its category, closed: $closed")
         val opened = texts(categoryTree = true, open = setOf("result/$key"))
         assertEquals(1, opened.count { it == "First" }, "$opened")

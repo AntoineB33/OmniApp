@@ -2401,6 +2401,14 @@ suggestions before it was ever entered.
   Typed into, every row flat. It is a `NavigationTree` like "Tree to navigate", over which it wins, and is left out of the
   same lists. A category stands at several nodes, so a node's rows are found by `nodeKeyOf`, never by the row's key. On in
   the Life context button's window (every md element, `LIFE_CONTEXT`).
+- **A DIRECT PARENT HAS THE ELEMENT RIGHT UNDER IT IN THAT TREE** (user 2027-01-01, `docs/general/directed graph.md`: *"Every element in the
+  "direct parents" list of an element must appear among its direct parents"*; `ElementTree.directParents`, `CategoryLayout`, `DirectParentsTest`).
+  What "Parents" adds to an element that is no task, a category object aside, is such a parent, and no category: with two, the element is
+  right under each, and nowhere else. The md files' lists follow. Where the element has a category that is not above the parent, the parent is
+  drawn once more under it with only what needs both (`Split`), and not in its own place where nothing is left there. This replaces, for these,
+  "no other row opens on anything" above. `ElementTree.ascendants` (categories and direct parents) is what an "anti-category" list reads;
+  `categoriesAbove` is the categories alone. **Agent readings**: a child link stays a category; a sub-list stands whole under each direct
+  parent one of its members has; parents in a circle are gone into by the first listed.
 - **CATEGORY SUB-LISTS SHAPE THAT TREE** (user 2026-12-28, `docs/general/directed graph.md`; `CategoryLayout`, `ElementCategories`,
   `CategorySubListTest`). `CategoryLayout` is the one layout; the notes' lists are read off the tree it makes
   (`MdDomain.relations`). With no sub-list it is `CategoryDag`'s, node for node. A sub-list is laid as one element, whose categories

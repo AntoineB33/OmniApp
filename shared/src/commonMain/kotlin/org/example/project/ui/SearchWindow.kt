@@ -1025,10 +1025,10 @@ fun SearchWindow(
     val categoriesCarried =
         if (!config.categoryTree || !layable) null
         else remember(listed, state.tasks, state.panels, state.mdElements, state.elementLinks, state.categories, state.elementCategories, state.categorySubLists, state.graphRules, state.cells, state.lists, state.categoryPriorities) {
-            val of = ElementTree.categoriesAbove(state)
+            val of = ElementTree.ascendants(state)
             val carried = listed.map { of(resultKey(it)) }
             // (the titles of the other elements that are categories too: a task renamed is a category renamed)
-            listOf(state.categories.map { it.id to it.title }, carried, SearchDomain.categoryTitlesOf(state, carried.flatten().toSet()), state.categorySubLists, state.graphRules, org.example.project.scheduler.domain.TaskDag.hostKeys(state, org.example.project.scheduler.domain.ElementCategories.inCategoryTree(state)))
+            listOf(state.categories.map { it.id to it.title }, carried, SearchDomain.categoryTitlesOf(state, carried.flatten().toSet()), state.categorySubLists, state.graphRules, org.example.project.scheduler.domain.TaskDag.hostKeys(state, org.example.project.scheduler.domain.ElementCategories.inCategoryTree(state)), ElementTree.directParents(state))
         }
     val navigation: SearchDomain.NavigationTree? =
         remember(listed, config.navigationTree, config.categoryTree, config.categoryOrder, state.planResources, query, config.extraQueries, arranging, categoriesCarried) {
