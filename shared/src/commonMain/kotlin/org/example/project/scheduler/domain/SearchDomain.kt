@@ -111,7 +111,8 @@ object SearchDomain {
      */
     enum class Kind(val label: String, plural: String? = null) {
         Task("task"),
-        Category("task category", "task categories"),
+        /** A label and nothing else. Any element can be in a category list (user 2027-01-01): this type is for what need be no other thing. */
+        Category("category", "categories"),
         RestrictivePeriod("restrictive period"),
         Alarm("alarm"),
         Timer("timer"),
@@ -3895,7 +3896,6 @@ object SearchDomain {
      */
     fun treeNameOf(kind: Kind): String =
         when (kind) {
-            Kind.Category -> "categories"
             Kind.RestrictivePeriod -> "periods"
             Kind.CalendarBlock -> "blocks"
             Kind.Interval -> "intervals"
@@ -4139,7 +4139,7 @@ object SearchDomain {
                     Setting.ChildrenOf, Setting.TaskOnCalendar,
                     Setting.TaskBoxesFrom, Setting.TaskBoxesUntil,
                 ),
-                type(Kind.Category, "Task categories", Setting.CategorySort, Setting.CategoryHasRules),
+                type(Kind.Category, "Categories", Setting.CategorySort, Setting.CategoryHasRules),
                 type(Kind.TaskRelation, "Task relations", Setting.RelationSort, Setting.RelationSectionSetting),
                 type(Kind.Quota, "Quotas", Setting.QuotaSort, Setting.QuotaRepeatsSetting),
                 type(Kind.PresenceEvolution, "Presence ratio evolutions", Setting.PresenceEvolutionSort, Setting.InvolvementOf),
@@ -4715,7 +4715,8 @@ object SearchDomain {
         if (id == "$RECENT_NODE/all") return "Every configuration, the last changed here or in another ▾ tree first."
         if (id.startsWith("kind/")) {
             val kind = Kind.entries.firstOrNull { it.name == id.removePrefix("kind/") } ?: return null
-            return "The configurations of the ${kind.plural}: their filters, then their order."
+            return (if (kind == Kind.Category) "A category is a label and nothing else. Any element can be in a category list: take one of these where you need no more than the label.\n" else "") +
+                "The configurations of the ${kind.plural}: their filters, then their order."
         }
         if (id.startsWith("page/")) {
             val page = FEATURE_PAGES.firstOrNull { it.id == id.removePrefix("page/") } ?: return null

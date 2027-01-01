@@ -106,7 +106,7 @@ window, a period's, a category's, a notice — is the same thing with the same m
   relations, Categories, Keyboard shortcuts and Online are Search windows** (`App.lateralAsSearch`): asked for by any path
   (a button, a calendar choice, a window left open before), the Search window set for what they showed opens or is
   brought back — the history units; the alarms, timers, chronos and reminders; the task relations (their "keep" and
-  "strike off the list" are actions, `AddedAction.TaskRelationKeep` / `TaskRelationDrop`); the task categories; the
+  "strike off the list" are actions, `AddedAction.TaskRelationKeep` / `TaskRelationDrop`); the categories; the
   keyboard shortcuts; the Sleep period with its "Sleep schedule" pinned; the Online setting with its action pinned, which
   draws what the Online window showed (`OnlineContent`, `LocalOnlineContent`). **The default alarm / timer / reminder
   window** is the Search window of that kind's creation row, its group pinned (`openDefaultsSearch`,
@@ -1609,7 +1609,7 @@ It lives in the host because the host already sees the only two events that deci
   simply only timers, it is 'all timers' … for the config only timers and can be added to the calendar before 1995,
   just name it 'all timers' as well"*; `SearchDomain.windowTitle`, `Kind.plural`, `NotificationsWindowTest`). The
   KINDS and the text typed, never a filter: "all timers", "all alarms and timers", "all tasks, timers and reminders",
-  "all tasks, task categories and 2 more kinds", "everything", "everything but windows", "nothing", `timers matching
+  "all tasks, categories and 2 more kinds", "everything", "everything but windows", "nothing", `timers matching
   "tea"`. Read off the configuration at every composition, so it follows each change. A name the user gave
   ([WindowFrameHost.tabTitles]: a menu button's, the head's "Rename") is shown in its place on the head and on the tab.
 - **It is called "unfocused notif", not "Search"** (user rule 2026-10-06; `SearchDomain.windowTitle`), on its head and on

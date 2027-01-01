@@ -42,7 +42,7 @@ private const val EMPTY_LABEL = "+ category"
  * PRD §5 **the task cell's categories field**: the column, after the minimum time, that says which
  * categories this task carries — and the drop-down that is the only place they are added and removed.
  *
- * User rule 2026-11-12: the drop-down is a **Search window** of the account's task categories, each a check box ticked where
+ * User rule 2026-11-12: the drop-down is a **Search window** of the account's categories, each a check box ticked where
  * this task carries it — a click attaches it or takes it off *this task* (the category itself is the account's and
  * survives); a **right-click** opens [CategoryEditWindow] — *this category, every task and every rule*, which is where a
  * rule is written and where the category is deleted; a name the bar holds that no category has is a **"create"** row,
@@ -75,7 +75,7 @@ fun TaskCategoryCell(
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         )
-        // User rule 2026-11-12: the drop-down is a Search window of the account's task categories, ticked where this task
+        // User rule 2026-11-12: the drop-down is a Search window of the account's categories, ticked where this task
         // carries them: a click attaches or takes one off THIS task (the category is the account's and survives), a right-click
         // opens its window ([CategoryEditWindow]: every task and every rule, where it is deleted), and a name nobody holds is
         // offered as a row that makes it. Typing in the bar narrows the rows.

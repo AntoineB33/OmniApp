@@ -702,7 +702,7 @@ object SchedulerReducer {
             is SchedulerIntent.AttachTaskCategory ->
                 reduceAttachTaskCategory(state, intent.taskId, intent.categoryId)
             is SchedulerIntent.RemoveTaskCategory ->
-                commitDelta(state, priorityTreeDelta(state, "Task category") {
+                commitDelta(state, priorityTreeDelta(state, "Category") {
                     applyRemoveTaskCategory(it, intent.taskId, intent.categoryId)
                 })
             is SchedulerIntent.SetTasksCategory -> {
@@ -713,7 +713,7 @@ object SchedulerReducer {
                     }
                 }
                 if (state.categoryById(intent.categoryId) == null || apply(state) === state) state
-                else commitDelta(state, priorityTreeDelta(state, "Task category", apply))
+                else commitDelta(state, priorityTreeDelta(state, "Category", apply))
             }
             is SchedulerIntent.RenameCategory ->
                 settingsUnit(state, "Rename category", coalesceKey = "rename-category/" + intent.categoryId.value) {
@@ -2529,7 +2529,7 @@ object SchedulerReducer {
         if (existing != null) return reduceAttachTaskCategory(state, taskId, existing.id)
         val (id, allocated) = state.allocateCategoryId()
         val minted = allocated.copy(categories = allocated.categories + Category(id = id, title = title))
-        return commitDelta(minted, priorityTreeDelta(minted, "Task category") {
+        return commitDelta(minted, priorityTreeDelta(minted, "Category") {
             applyAttachTaskCategory(it, taskId, id)
         })
     }
@@ -2542,7 +2542,7 @@ object SchedulerReducer {
     ): SchedulerState {
         if (state.categoryById(categoryId) == null) return state
         if (applyAttachTaskCategory(state, taskId, categoryId) === state) return state
-        return commitDelta(state, priorityTreeDelta(state, "Task category") {
+        return commitDelta(state, priorityTreeDelta(state, "Category") {
             applyAttachTaskCategory(it, taskId, categoryId)
         })
     }

@@ -5793,7 +5793,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
 
 
 
-                    // PRD §7 Search: a task, a task category, a restrictive-period kind, an alarm, a timer or a
+                    // PRD §7 Search: a task, a category, a restrictive-period kind, an alarm, a timer or a
                     // reminder, found by name. It reads the LIVE state, and every gesture on a row goes through
                     // the handler the rest of the app already uses for it — the §13 windows hoisted above, the
                     // one "go to task tree", the lateral-menu windows that own an alarm or a reminder.

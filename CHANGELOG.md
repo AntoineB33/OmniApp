@@ -8,6 +8,14 @@ Newest first within each section.
 
 ---
 
+### The type "task category" is "category" — 2027-01-01
+
+User: *"Rename "task category" type by "category" type. Any element can be in a category list, but "category" types are what the user can take if they don't need it to be
+anything else than a category label."*
+- The type's name everywhere it is said: the Type column, the types to check, the ▾ tree, the titles of the windows, the history units. The ▾ tree's info bubble on it says
+  what the type is for. "Task cell category" keeps its name: it is a switch of a category, not a type.
+- The types are stored by `Kind`'s own names, `Category` as before: no persisted field. Client rebuild; no Supabase deploy.
+
 ### Every row's arrow opens on the directed graph — 2027-01-01
 
 User, on `docs/general/directed graph.md` (*"The children and parents of an element are given by this graph"*): *"Use the graph everywhere"*.
