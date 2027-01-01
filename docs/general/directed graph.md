@@ -15,7 +15,7 @@ Every row, with some exceptions like the search bar row, have an expansion butto
 
 Any element can define whether its "category" or "sub" lists show all the ascendants/descendants allowed or not, or if the only other elements allowed are elements that match characteristics.
 
-# Task trees default values
+# Default values
 By default, there must already be two tasks:
 - the root of all trees, with empty category list and no other ascendant is allowed,
 - the root of the main task tree, with the root of all task trees defined as "direct parent".
