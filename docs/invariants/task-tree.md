@@ -2431,7 +2431,8 @@ suggestions before it was ever entered.
   - **It is true wherever the element stands**: an edit that makes a part false is refused (`GraphRules.settle`); one already false (a merge of two devices) is let be.
   - **Elements that would each have to be under the other are refused** (user 2027-01-02: *"it is impossible. When the user creates such formula, it isn't applied and an error
     message appears"*; `GraphFormulas.impossible`), through any number of others and by the old lists too. An "or" with a way out is no circle: it is found by what can be placed
-    after what (`Graph.rank`). A loop of the task tree alone is drawn as before (`TaskLoops`), and one that two devices merged is let be.
+    after what (`Graph.rank`). A loop made in the task tree or by "Parents" is drawn as before (`TaskLoops`; user 2026-12-20: *"Any
+    element can be associated with any element, as children, parents"*), and one that two devices merged is let be.
   - **A deleted element is no longer in any formula** (user 2027-01-02: *"Only if the user deleted it without using default rules that would modify the formulas"*; `isGone`). No default
     rule modifies formulas yet: one that does goes before this.
   - **The direct parent of a task is any element** (user 2027-01-02). A task is a place in the tree, a category object a `Formula` row, anything else a link as "Parents" makes it. They are

@@ -212,8 +212,8 @@ object GraphRules {
     /** [after], made of [before] by an edit: refused where it puts something under what a list keeps it from. What was so already is let be. */
     fun settle(before: SchedulerState, after: SchedulerState): SchedulerState {
         if (after === before) return after
-        // (what the task tree closes a loop with is drawn, and counts for nothing: [TaskLoops])
-        if (after.elementCategories !== before.elementCategories || after.graphRules !== before.graphRules || after.elementLinks !== before.elementLinks) {
+        // (a loop of the task tree or of "Parents" is drawn: user 2026-12-20, *"Any element can be associated with any element, as children, parents"*)
+        if (after.elementCategories !== before.elementCategories || after.graphRules !== before.graphRules) {
             GraphFormulas.impossible(before, after)?.let { return EditRefusal.refused(before, after, "Refused: no graph can satisfy this", it) }
         }
         if (after.graphRules.isEmpty()) return after
