@@ -12,7 +12,10 @@ Two different questions, answered in two different places:
   (`PointerType.Touch`) or **per key event**, never by asking which platform the build is. So a touchscreen laptop
   gets touch gestures for its finger and mouse behaviour for its mouse, and the browser on a phone behaves like the
   phone app while the browser on a computer behaves like the desktop app. Keyboard behaviour needs no test of its
-  own: without a keyboard, no key event ever arrives.
+  own: without a keyboard, no key event ever arrives. **A finger presses no button**: Android reports none under one, so a gesture
+  that asks for the mouse's main button alone never hears it. It asks `byFinger` beside it, and acts as the finger lifts from a
+  tap (`awaitTap`, `ui/TouchLongPress.kt`), its swipe left to the list (anomaly 2027-01-02: on a phone a menu's entry did nothing).
+  A test sends a finger with `sendFinger`: a scene's own touch event presses the main button. `FingerOnRowsTest`.
 - **Whether anything tells the app a Claude Code log was written** (`watchClaudeLogs`): the desktop's `WatchService`;
   null elsewhere, where no Claude Code runs and the logs go up only when read.
 - **What the operating system offers** — an OS alarm clock, push, session lock events, global hot keys, a native
@@ -36,6 +39,8 @@ Two different questions, answered in two different places:
 | A text field's own menu (cut, copy, paste, select all) and the items the app adds to it — the Search bar's match case and match whole word (`WithTextMenuItems`) | Right-click: the app's items after the field's own | The platform's text menu, which takes none of the app's items: the Search bar's two options are not reachable there yet |
 | Every other contextual menu (task-tree cell, priority-percentage column, weight-column header, Search rows, lateral-menu buttons, window bar) | Right-click | **Long-press** (`ui/TouchLongPress.kt`, through `contextMenuModifier`) |
 | Drag over the task tree | Drag-selects a range | **Scrolls** the tree; a tap selects |
+| A row of a Search window | Selected on the press; a double-click adds or opens it | Selected by a tap; a double-tap adds or opens it; a swipe **scrolls** the list and selects nothing |
+| An entry of a menu or a drop-down, a task in a picker | Acts on the click's release | Acts on a tap; a swipe **scrolls** |
 | Move tree cells | Double-click and drag | Double-tap and drag |
 | Edit a tree cell's title | Double-click on the title | Double-tap on the title |
 | Shift+click (extend / shorten the range) | Shift+click | Drag one of the selection's two **dots** — top-left of the first selected row, bottom-right of the last; the other end stays put (`TaskTreeView`, `SelectionHandlesTouchTest`) |

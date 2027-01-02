@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.PopupProperties
@@ -177,8 +178,16 @@ internal fun HoverPopupRow(
             // The row's own press handling (it picks the option) is left alone: the release is read, never consumed.
             .pointerInput(branch, opener) {
                 awaitPointerEventScope {
+                    var clicks = true
                     while (true) {
-                        if (awaitPointerEvent().type != PointerEventType.Release) continue
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press) {
+                            // A finger that scrolls the menu from this row, stops it there, or is held on it clicks nothing.
+                            val down = event.changes.first()
+                            clicks = !down.byFinger || (!down.isConsumed && awaitTap(down, PointerEventPass.Initial) != null)
+                        }
+                        // The same event, once the row has answered it.
+                        if (awaitPointerEvent().type != PointerEventType.Release || !clicks) continue
                         if (branch.clickedOpener(opener, latestOpen, toggles = false)) {
                             open = true
                             branch.pin()

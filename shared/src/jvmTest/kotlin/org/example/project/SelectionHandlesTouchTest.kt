@@ -91,7 +91,7 @@ class SelectionHandlesTouchTest {
             var t = 0L
             fun touch(type: PointerEventType, at: Offset) {
                 t += 16
-                scene.sendPointerEvent(eventType = type, position = at, timeMillis = t, type = PointerType.Touch)
+                scene.sendFinger(type, at, t)
                 scene.render(t * 1_000_000)
             }
 

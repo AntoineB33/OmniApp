@@ -710,15 +710,21 @@ the menu's "deep copy") and the bare **task-id reference** `taskIdReferenceText`
   frame. It costs one letter, not a burst, and closing it means a second `requestFocus` call site — which
   the ONE focus effect in `TaskRow` deliberately refuses.
 
-### The tree scrolls from its whole area
+### A list scrolls from all around it
 
-The wheel scrolls the tree wherever the pointer is in its area (`TaskTreeView`), not only over a cell. The
-scrolling column is deliberately exactly as wide as its widest row — the rows must not stretch to the window —
-so the space beside and below the cells is outside it: the enclosing `Box` carries two `scrollable`s driving
-the SAME two scroll states (`treeScroll`, `treeHorizontalScroll`), in the directions `verticalScroll` /
-`horizontalScroll` themselves use. Over a cell the column takes the wheel first, so nothing scrolls twice.
-Never make the column `fillMaxSize` to get this: that stretches every row. One rule, so all three drawings of
-the tree (the tree window, a Search sub-tree, the default sub-tree) have it.
+**The wheel, a touchpad or a finger scrolls a list from anywhere in its area** (`Modifier.scrollsFromAround`,
+`ui/ScrollsFromAround.kt`), not only over its rows: the space beside and below the tree's cells (`TaskTreeView`); the head, bar,
+margins and scrollbar of a Search window's section (user rule 2026-11-12 for the actions, lost the day after, back 2027-01-02); the
+title kept over its rows, which is no row of the list. What is inside takes the turn or the swipe first, so nothing scrolls
+twice; at the list's end it goes on to what holds it, never to the section beside it.
+
+**Never a plain `scrollable` of the list's own state around it** (anomaly 2027-01-02: in the tree, a swipe made before the one before
+had ended was lost). A scroller told that it is under way takes the press that catches it, and two on one state then stop each
+other: `ScrollFromAround` is that state in everything else, and never says so. `ScrollsFromAroundTest`.
+
+The tree's scrolling column is deliberately exactly as wide as its widest row — the rows must not stretch to the window. Never
+make it `fillMaxSize` to get this: that stretches every row. One rule, so all three drawings of the tree (the tree window, a
+Search sub-tree, the default sub-tree) have it.
 
 ### Every nested drawing draws the tree's guide-lines and walks as the tree does
 
@@ -1453,8 +1459,17 @@ suggestions before it was ever entered.
   selected (`ElementChildSelection.selectRow`), the arrows walk onto it (`shownRowOrder` lists it, its `row` null), ←
   goes to the row it ends, its right-click opens the one menu (copy path alone live), and Enter is its double-click —
   the Search window whose bar it becomes. It stands for no element: "add" and Ctrl+C take nothing from it.
-- **Every row's selection is the tree's** — the outline (`taskCellOutline`), no fill — and moving it scrolls the
-  list only when it would leave what is shown, by just enough to bring it to the nearer edge.
+- **Every row's selection is the tree's** — the outline (`taskCellOutline`), no fill.
+- **A list holds still** (anomaly 2027-01-02, on a phone's screen: after a long swipe, opening one action brought the list back to
+  its top, what was opened out of view). **It scrolls when its selection MOVES** — a click, the keys, `Alt+←/→` — once for each move
+  (`RowMove`), by just enough to bring the row to the nearer edge (`LazyListState.showRow`): under the title kept over the list where
+  the row hangs from one, its top first where it is taller than the list. A row clicked was seen: one taller than the list stays
+  where it is, and one holding the rows it opens moves for its own line alone. Rows opened, closed, come or gone scroll nothing: a
+  keyed list keeps its first row in view where it was, and one read at its very top stays there. **Another question starts at its
+  top** (`ListRead`: the kinds, the filters, the sorts, the tree; or none of the rows there were, as another element's actions), or at
+  the row the user selected where it is still listed; a row taken off by its own ✕ asks nothing new, and what is typed has its own
+  rule (`popups.md`, *Typing in a search bar*). A window drawn again is scrolled where it was left. Before, every change of the NUMBER
+  of rows scrolled to the selected row, or to the first. `ListHoldsStillTest`.
 - **What ends a row's selection is said above** (§ on the tree: two clicks, one selection per section; `docs/general/window_row.md`). It
   replaces what was asked on 2026-11-03 and 2026-11-16: rows can be selected in several windows and sections at once. Until a row is
   selected again, none is — not the first one the list otherwise falls back to (`deselected`).
@@ -2181,8 +2196,8 @@ suggestions before it was ever entered.
   in Edit Mode, and a press on it scrolls its real row back); and the sub-tree, a `TaskTreeView` inside a list that
   scrolls, reckons ITS pinned row from where the list cuts it (`clipTopWindowY`) and tells the list when it pins a
   deeper parent (`onPinnedParent`), which then pins nothing over it. **A press on the pinned copy scrolls the list
-  UP to its real row, as in the tree** (user rule 2026-10-07): an element's own copy by `animateScrollToItem` — it is
-  at the root of the list, so it lands at the very top, with no parent to leave a band for — and a sub-tree's copy
+  UP to its real row, as in the tree** (user rule 2026-10-07): an element's own copy by the list's one reveal (§ *A list
+  holds still*) — at the root of the list it lands at the very top, with no parent to leave a band for — and a sub-tree's copy
   through the tree's own reveal, which leaves one row's band above for the row's parent and hands the list what its
   own scroll could not give (`TaskTreeView.scrollOuterBy`). **Where a revealed row must land depends on whose child
   it is** (anomaly 2026-10-07): a row with a parent IN the sub-tree lands under one row's band of the tree, at the
@@ -2609,10 +2624,11 @@ suggestions before it was ever entered.
   action's title are headers (`ActionRows.Row.header`); the last one the scroll has passed is drawn again over the top of
   the column, pushed up by the next as it comes, so a press on the title that hides it is always on screen, however tall
   the action (the calendar element's grid). An action whose title line is its editor's (`ownsItsTitle`) and a group inside
-  a group are one row. **The pinned title pressed keeps its place**: what it hid goes and the column scrolls to the title.
-- **The wheel or a touchpad anywhere in the actions section scrolls its list** (`scrollsListFromItsSides`): its sides,
-  its scrollbar, its bar — wherever no child scrolled with it (the calendar keeps its own wheel). The section's padding
-  is inside that area (`contentPadding`), so the gap by the separator line is part of it.
+  a group are one row. **The pinned title pressed keeps its place**: what it hid goes and the column scrolls to the title, under
+  its group's own (2027-01-02: it ended hidden behind it).
+- **The wheel, a touchpad or a finger anywhere in the actions section scrolls its list** (§ *A list scrolls from all around it*):
+  its sides, its scrollbar, its bar — wherever no child scrolled with it (the calendar keeps its own wheel). The section's
+  padding is inside that area (`contentPadding`), so the gap by the separator line is part of it.
 - **The actions section's bar has the same arrow** (user rule 2026-11-06, `AddedActionsSection`'s `configurationArrow`),
   as a task cell's Edit Mode has. **The bars' right-click menu is the field's own**: match case and whole word (in it
   2026-11-04 → 2026-11-06) are in the configurations alone.

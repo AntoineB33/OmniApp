@@ -14,9 +14,6 @@ import org.example.project.ui.SheetColors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -90,6 +87,7 @@ import org.example.project.ui.isModifierKey
 import org.example.project.ui.LocalTransientMenuHost
 import org.example.project.ui.LocalWindowFrameHost
 import org.example.project.ui.printableChar
+import org.example.project.ui.scrollsFromAround
 import org.example.project.ui.verticalScrollWithBar
 
 /** The row A a change is made from in a drawing of [state]: the one in Edit Mode, the one [intent] names, else the first selected. */
@@ -510,12 +508,9 @@ internal fun TaskTreeView(
     }
 
     CompositionLocalProvider(LocalTreeKeyboardOwned provides keyboardOwned, org.example.project.ui.LocalRefusalSurface provides refusalSurface) {
-    // The wheel scrolls the tree wherever the pointer is in its area, not only over a cell. The scrolling
-    // column below is exactly as wide as its widest row (it must not stretch the rows), so the area beside
-    // and below the cells is outside it; these two drive the SAME scroll states from the whole area. Over a
-    // cell the column takes the wheel first (the innermost scrollable consumes it), so nothing scrolls twice.
-    // The directions are the ones verticalScroll/horizontalScroll themselves pass to `scrollable`.
-    val layoutDirection = LocalLayoutDirection.current
+    // The wheel or a finger scrolls the tree wherever it is in its area, not only over a cell. The scrolling column
+    // below is exactly as wide as its widest row (it must not stretch the rows), so the area beside and below the
+    // cells is outside it: it scrolls the tree from around it ([scrollsFromAround]), a cell's turn being the column's.
     // What the rows' intents go through: the tree's own and the pinned copy's alike.
     val rowIntent: (SchedulerIntent) -> Unit = { intent ->
         // PRD §8 focus: a click into the tree hands focus back from the calendar, so typing
@@ -666,16 +661,8 @@ internal fun TaskTreeView(
                     }
                 }
             }
-            .scrollable(
-                treeScroll,
-                Orientation.Vertical,
-                reverseDirection = ScrollableDefaults.reverseDirection(layoutDirection, Orientation.Vertical, false),
-            )
-            .scrollable(
-                treeHorizontalScroll,
-                Orientation.Horizontal,
-                reverseDirection = ScrollableDefaults.reverseDirection(layoutDirection, Orientation.Horizontal, false),
-            ),
+            .scrollsFromAround(treeScroll)
+            .scrollsFromAround(treeHorizontalScroll, Orientation.Horizontal),
     ) {
     Column(
         modifier = Modifier

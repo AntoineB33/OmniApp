@@ -142,6 +142,9 @@ window, a period's, a category's, a notice — is the same thing with the same m
   alone, or a frame whose whole content is a Search window (a notice, the configurations tree) — `WindowsAreRowsTest`
   lists where, and draws the Sleep, Online and Task relations windows and the task picker (`TaskPickerMenu`, the one
   surface in an OS window of its own: its list and its field are two rows), every text and control under the bar in a row.
+  **What a row holds under its line answers its own press, a mouse's and a finger's**; a press on none of it is the row's
+  (`ItemResultRow`, `pickOnRelease`'s `skip`). Anomaly 2027-01-02: the row took a mouse's press first, and since 2026-12-10 no
+  button or field of an alarm, of the sleep schedule… had answered a click (`what_a_window_s_row_holds_is_pressed_for_itself`).
   **A row per field, entry or part, never one row holding the window** (user 2026-12-10, *"split them"*): a section's
   title, an element, a field, a Save are each a row; rows a window shares with a Search window's action are built once
   (`sleepScheduleRows`, `onlineRows`, the Alarms window's `parts()`) and drawn there one under the other. One-row
@@ -910,7 +913,7 @@ means.
     parent', right-click, select show the header, and the window disappears"*; `pickOnRelease`,
     `MenuActsOnReleaseTest`): acting on the press, the menu window vanished under a held button and the rest of the
     click reached what was under it — the "add a parent" pop-up's row, which picked and closed it. The 2026-10-15 fix
-    had taken the right button alone.
+    had taken the right button alone. A finger picks by a tap, its swipe scrolling the menu (`docs/PLATFORMS.md`).
   - **A pop-up answers no press until the click that opened it is over** (anomaly 2026-11-26: *"Right-clicking the row
     Action: Minimum time / Contexts and states opens two windows"*; `deafToTheOpeningClick`, `PopupOpeningClickTest`):
     until it has seen the mouse with no button down, its presses are consumed on the Initial pass. A row's menu is a
@@ -1104,7 +1107,8 @@ means.
   section, the two configuration windows' lists, the History window's rows, the task picker's suggestions. Every change
   of the text counts, the ✕ emptying it included; the first composition does not, so a list put back with text in its
   bar keeps its place. **Deleting what was typed puts the list back where it was** (user rule 2026-10-14, the same
-  day): the first change of a typing session notes the bar's text and the list's place, and the text coming back to it
+  day): the first change of a typing session notes the bar's text and the list's place — read as the text changes, before
+  the rows it finds are laid out: fewer, they leave the list nowhere it was (anomaly 2027-01-02) — and the text coming back to it
   restores that place — unless the HAND scrolled the list meanwhile (a scroll this did not make, seen as it happens;
   for a plain list also the list found away from where this put it), and then it goes to the top like any change. A
   plain list's restore waits up to three frames for the longer list to be laid out, a scroll being clamped to the

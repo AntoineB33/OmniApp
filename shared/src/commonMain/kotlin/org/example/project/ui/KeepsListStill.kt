@@ -1,5 +1,9 @@
 package org.example.project.ui
 
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -34,4 +38,35 @@ private class FocusKeepsListStillNode : Modifier.Node(), BringIntoViewModifierNo
             else bounds.translate(own.localPositionOf(childCoordinates))
         }
     }
+}
+
+/**
+ * **The least scroll that shows the row at [index] of [keys]**, this list's rows after its [before] first items: none while it
+ * is in view, else to the nearer edge — [above] px under the list's top, where the title of what it hangs from is kept over
+ * it ([pinnedListRow]) — its top first where it is taller than the list.
+ *
+ * [clicked]: it was seen, under the pointer. One taller than the list stays there, no scroll shows it whole (user 2026-12-31);
+ * of one that holds the rows it opens, its own [line] high, that line alone is shown, whatever its children stand past.
+ */
+internal suspend fun LazyListState.showRow(keys: List<String>, index: Int, before: Int, above: Int, clicked: Boolean, line: Int?) {
+    val key = keys.getOrNull(index) ?: return
+    // Rows that came or went since the last layout: where they stand is known a frame later.
+    val laidOut = layoutInfo.totalItemsCount == before + keys.size &&
+        layoutInfo.visibleItemsInfo.all { it.index < before || keys.getOrNull(it.index - before) == it.key }
+    if (!laidOut) withFrameNanos { }
+    fun row() = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+    val bottom = layoutInfo.viewportEndOffset
+    val seen = row()
+    if (seen == null) {
+        val fromAbove = before + index < (layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0)
+        scrollToItem(before + index, -above)
+        // From below it comes in at the bottom edge, as a step down brings it: read where it landed, the list may end there.
+        if (!fromAbove) row()?.let { scrollBy((it.offset + it.size - bottom).coerceAtMost(0).toFloat()) }
+        return
+    }
+    val top = layoutInfo.viewportStartOffset + above
+    if (clicked && seen.size > bottom - top) return
+    val shown = if (clicked && line != null) minOf(line, seen.size) else seen.size
+    val by = if (seen.offset < top) seen.offset - top else minOf(seen.offset - top, seen.offset + shown - bottom).coerceAtLeast(0)
+    if (by != 0) animateScrollBy(by.toFloat())
 }

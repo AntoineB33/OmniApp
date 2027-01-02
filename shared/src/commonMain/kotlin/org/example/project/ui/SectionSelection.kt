@@ -1,5 +1,6 @@
 package org.example.project.ui
 
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -66,6 +66,10 @@ class SectionSelection internal constructor(
     val added: SectionSelection get() = addedHeld ?: SectionSelection("$key/added", this).also { addedHeld = it }
     private var actionsHeld: SectionSelection? = null
     private var addedHeld: SectionSelection? = null
+
+    /** The list the section shows, and its scroll from the rest of the section ([scrollsFromAround]); null while it shows none. */
+    internal var list: ScrollableState? = null
+    internal val listAround: ScrollFromAround = ScrollFromAround { list }
 
     /** No cell of a tree drawn in the section is selected any more, in the state: given by the window that draws it. */
     internal var endCells: () -> Unit = {}
@@ -173,7 +177,7 @@ internal fun Modifier.sectionArea(section: SectionSelection): Modifier = pointer
                 continue
             }
             val down = press.changes.first()
-            val touch = down.type != PointerType.Mouse
+            val touch = down.byFinger
             if (!touch && !press.buttons.isPrimaryPressed) continue
             val adds = press.keyboardModifiers.let { it.isCtrlPressed || it.isMetaPressed || it.isShiftPressed }
             var moved = false

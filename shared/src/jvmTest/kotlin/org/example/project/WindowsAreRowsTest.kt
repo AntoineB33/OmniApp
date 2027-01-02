@@ -1,5 +1,9 @@
 package org.example.project
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
@@ -199,6 +203,71 @@ class WindowsAreRowsTest {
                 chronos = chronos,
                 nowMillis = { 1_000_000L }, onDismiss = {}, onUndo = {}, onRedo = {},
             )
+        }
+    }
+
+    /**
+     * docs/general/window_row.md: *"A row has an id and can show buttons of different kinds, check boxes, input fields"* — each
+     * answers its own press, a mouse's and a finger's, and a press on none of them is the row's. Anomaly 2027-01-02: the row
+     * took a mouse's press before them, so no click reached a button or a field of an alarm, of the sleep schedule…
+     */
+    @Test
+    fun what_a_window_s_row_holds_is_pressed_for_itself() {
+        for (finger in listOf(false, true)) {
+            val by = if (finger) "a finger" else "a mouse"
+            val pressed = ArrayList<String>()
+            val scene = onEdt {
+                androidx.compose.ui.ImageComposeScene(700, 560, density = androidx.compose.ui.unit.Density(1f)) {
+                    androidx.compose.material3.MaterialTheme {
+                        org.example.project.ui.AppWindowFrame(
+                            title = "Sleep",
+                            state = org.example.project.ui.WindowFrameState("Sleep#1", Offset.Zero, androidx.compose.ui.geometry.Size(640f, 520f)),
+                            onClose = {},
+                            sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Sleep"),
+                            rows = listOf(
+                                org.example.project.ui.WindowRow("first", "First") {
+                                    androidx.compose.material3.Button(onClick = { pressed += "button" }) { androidx.compose.material3.Text("a button") }
+                                    androidx.compose.foundation.text.BasicTextField("a field", {})
+                                },
+                                org.example.project.ui.WindowRow("second", "Second") {
+                                    androidx.compose.material3.Text("a text")
+                                    androidx.compose.material3.Checkbox(checked = false, onCheckedChange = { pressed += "box" })
+                                },
+                            ),
+                        )
+                    }
+                }
+            }
+            var time = 0L
+            fun frames(n: Int) = repeat(n) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
+            fun nodes() = onEdt { scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) } }
+            fun node(what: String, of: (SemanticsNode) -> Boolean) = nodes().firstOrNull(of) ?: error("no $what drawn: ${nodes().flatMap(::texts)}")
+            fun text(text: String) = node("\"$text\"") { text in texts(it) }
+            fun press(node: SemanticsNode) {
+                val at = node.boundsInWindow.center
+                time += 1_000L
+                for (type in listOf(PointerEventType.Press, PointerEventType.Release)) {
+                    if (finger) scene.sendFinger(type, at, time)
+                    else onEdt { scene.sendPointerEvent(type, at, timeMillis = time, buttons = PointerButtons(isPrimaryPressed = type == PointerEventType.Press), button = PointerButton.Primary) }
+                    frames(2)
+                }
+                frames(8)
+            }
+            fun selected() = nodes().filter { it.config.getOrNull(SemanticsProperties.Selected) == true }.mapNotNull { it.config.getOrNull(org.example.project.ui.RowIdKey) }
+            try {
+                frames(12)
+                press(text("a button"))
+                assertEquals(listOf("button"), pressed, by)
+                press(node("check box") { it.config.getOrNull(SemanticsProperties.ToggleableState) != null })
+                assertEquals(listOf("button", "box"), pressed, by)
+                press(text("a field"))
+                assertEquals(true, text("a field").config.getOrNull(SemanticsProperties.Focused), "$by: the field is written in")
+                press(text("a text"))
+                assertEquals(listOf("button", "box"), pressed, by)
+                assertTrue(selected().singleOrNull()?.endsWith("second") == true, "$by: a press on no control is the row's: ${selected()}")
+            } finally {
+                onEdt { scene.close() }
+            }
         }
     }
 

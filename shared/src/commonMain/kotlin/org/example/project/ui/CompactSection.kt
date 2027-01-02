@@ -410,10 +410,13 @@ private fun <P> ScrollsToTopWhenTyped(
             if (hand) session.value?.handScrolled = true
         }
     }
+    // Where the list stood as the text changed: read here, in composition, before the rows it finds are laid out - too few of
+    // them, and the list stands nowhere it did (anomaly 2027-01-02) - and without following the scroll.
+    val stood = remember(text) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { position() } }
     androidx.compose.runtime.LaunchedEffect(text) {
         if (text == told.value) return@LaunchedEffect
-        val open = session.value ?: TypingSession(told.value, position()).also { session.value = it }
-        if (movesOnlyByHand && put.value != null && position() != put.value) open.handScrolled = true
+        val open = session.value ?: TypingSession(told.value, stood).also { session.value = it }
+        if (movesOnlyByHand && put.value != null && stood != put.value) open.handScrolled = true
         told.value = text
         moving.value = true
         try {

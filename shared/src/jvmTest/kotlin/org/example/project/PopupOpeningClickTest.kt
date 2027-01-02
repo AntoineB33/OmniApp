@@ -9,7 +9,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
@@ -50,9 +49,9 @@ class PopupOpeningClickTest {
 
         fun frames() = repeat(3) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
 
-        fun send(type: PointerEventType, buttons: PointerButtons?, button: PointerButton?, pointer: PointerType = PointerType.Mouse) = onEdt {
+        fun send(type: PointerEventType, buttons: PointerButtons?, button: PointerButton?) = onEdt {
             time += 50L
-            scene.sendPointerEvent(type, at, timeMillis = time, type = pointer, buttons = buttons, button = button)
+            scene.sendPointerEvent(type, at, timeMillis = time, buttons = buttons, button = button)
         }
 
         fun close() = onEdt { scene.close() }
@@ -99,7 +98,7 @@ class PopupOpeningClickTest {
         val popup = Popup()
         try {
             popup.frames()
-            popup.send(PointerEventType.Press, PointerButtons(isPrimaryPressed = true), null, PointerType.Touch)
+            popup.scene.sendFinger(PointerEventType.Press, popup.at, 50L)
             popup.frames()
             assertEquals(1, popup.pressesInside, "the finger's first press reaches the pop-up's inside")
         } finally {

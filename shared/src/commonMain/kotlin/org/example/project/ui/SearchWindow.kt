@@ -116,7 +116,6 @@ import org.example.project.scheduler.state.EditExitNavigation
 import org.example.project.scheduler.ui.formatPriorityPercent
 import org.example.project.scheduler.ui.TaskTreeView
 import org.example.project.scheduler.ui.TaskRow
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.platform.LocalDensity
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.HistoryWindow
@@ -338,15 +337,20 @@ private fun Modifier.pickOnClick(onClick: () -> Unit): Modifier =
         pointerInput(Unit) {
             awaitEachGesture {
                 val press = awaitPointerEvent(PointerEventPass.Initial)
-                if (press.type != PointerEventType.Press || !press.buttons.isPrimaryPressed) return@awaitEachGesture
+                if (press.type != PointerEventType.Press) return@awaitEachGesture
                 val down = press.changes.first()
+                if (down.byFinger) {
+                    if (!down.isConsumed) awaitTap(down, PointerEventPass.Initial)?.let { it.consume(); latest() }
+                    return@awaitEachGesture
+                }
+                if (!press.buttons.isPrimaryPressed) return@awaitEachGesture
                 down.consume()
                 var traveled = 0f
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                     traveled += (change.position - change.previousPosition).getDistance()
-                    // A finger scrolling the list: no click.
+                    // Dragged: no click.
                     if (traveled > viewConfiguration.touchSlop) return@awaitEachGesture
                     if (!change.pressed) {
                         latest()
@@ -767,6 +771,10 @@ fun SearchWindow(
         section.endCells = { if (section.key in currentState.searchSelections) latestOnIntent(SchedulerIntent.EndSearchSelection(section.key)) }
     }
     val listState = rememberLazyListState(splits?.scrolls?.getOrNull(0) ?: 0, splits?.scrolls?.getOrNull(1) ?: 0)
+    androidx.compose.runtime.DisposableEffect(section, listState) {
+        section.list = listState
+        onDispose { if (section.list === listState) section.list = null }
+    }
     // User rule 2026-11-15: narrowed until cut, the list scrolls sideways under Shift+wheel ([shiftWheelScrolls]).
     val listCut = remember { SideCut() }
     // User rule 2026-10-14: typing in the bar brings the result list back to its top.
@@ -1062,12 +1070,13 @@ fun SearchWindow(
             } else row
         } ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
     val count = results.size
+    val resultKeys = remember(results) { results.map(::resultKey) }
     // PRD §5: a frame's selected row lives in the state, by its result key, so `Alt+←` can put it back. A key not among the
     // results (another question, a thing deleted) selects none of them: the keys start at the first row.
     val inState = picker == null && !embedded
     var pickerSelectedKey by section::row
     val selectedKey = if (inState) state.windowSelections[windowSelectionKey(HistoryWindow.Search, instance)] else pickerSelectedKey
-    val selected = results.indexOfFirst { resultKey(it) == selectedKey }.coerceAtLeast(0)
+    val selected = resultKeys.indexOf(selectedKey).coerceAtLeast(0)
     // The rows selected with Ctrl+click and Shift+click (user rule 2026-10-01), by result key — what the row menu's
     // "add" adds. Null: the selection is the selected row alone. Compose-only, like the check boxes; the selected row
     // above (the outline the keys move) stays the state's, so `Alt+←` still walks it.
@@ -1077,11 +1086,15 @@ fun SearchWindow(
     var selectionAnchor by section::anchor
     // The row this window selected itself, last ([select]): the selected row coming back as that one is no history move.
     var ownSelection by section::own
-    // The row a click selected last, null once another way of selecting has: where it was clicked, it was seen.
-    val clickedKey = remember { arrayOfNulls<String>(1) }
     // Whether the selected row is one the user selected (a click, the keys), not the row the window starts a new question
     // at ([select]'s `record` false).
     var userSelected by section::byUser
+    // The last move of the selection - a click's, the keys', the history's - which the list follows ([RowMove]). Drawn again
+    // with no scroll kept, it starts at the row selected in it.
+    var moved by remember {
+        val from = selectedKey.takeIf { userSelected && !deselected && splits?.scrolls.isNullOrEmpty() }
+        mutableStateOf(from?.let { RowMove(it, clicked = false) })
+    }
     /**
      * Select the row at [index] — alone: the keys and every other way of selecting one row drop a multi-selection
      * ([clickRow] puts its own back). [record] false is the window's own reset, not a position the user took.
@@ -1094,7 +1107,7 @@ fun SearchWindow(
         val shouldRecord = record && !closeToCurrent
         multiSelection = null
         deselected = false
-        clickedKey[0] = null
+        if (record && key != null) moved = RowMove(key, clicked = false)
         childSelection.clear()
         // The section's one selection: no cell of a tree drawn in it holds it any more.
         if (record) section.endCells()
@@ -1142,6 +1155,7 @@ fun SearchWindow(
         deselected = selectedKey == null
         userSelected = selectedKey != null
         selectionAnchor = selectedKey
+        if (selectedKey != null) moved = RowMove(selectedKey, clicked = false)
     }
     // A list read at its top stays at its top when rows arrive above it. The rows are keyed, and a keyed lazy
     // list anchors its scroll on the first VISIBLE row: a new history unit sorted first (a move of the focus,
@@ -1152,7 +1166,6 @@ fun SearchWindow(
         derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
     }
     val stayAtTop = atTop
-    LaunchedEffect(results.firstOrNull()?.let(::resultKey)) { if (stayAtTop) listState.scrollToItem(0) }
     LaunchedEffect(selected) { minTimeEditTaskId = null }
     // User rule 2026-11-01: the actions section STARTS at the group asked for ([ActionSearchRows.reveal]).
     // User rule 2026-11-21 (*"scrolled up at maximum where the parent of the 'Calendar' row doesn't appear. It must be this
@@ -1196,31 +1209,57 @@ fun SearchWindow(
             .distinctUntilChanged()
             .collect { near -> if (near) latestOnNearEnd?.invoke() }
     }
-    // The task tree's rule: the list scrolls only when the selection would leave what is on screen — by just
-    // enough to bring it to the nearer edge. Scrolling the selected row to the top on every move made the list
-    // jump under a selection that was already in view. A row clicked that is taller than the list (the calendar's) stays
-    // under the pointer: no scroll shows it whole (user 2026-12-31).
-    val rowHeightPx = with(LocalDensity.current) { RESULT_ROW_HEIGHT.toPx() }
-    LaunchedEffect(selected, count) {
-        if (count == 0) return@LaunchedEffect
-        val index = selected.coerceIn(0, count - 1)
-        val info = listState.layoutInfo
-        val top = info.viewportStartOffset
-        val bottom = info.viewportEndOffset
-        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
-        when {
-            item == null ->
-                if (index < (info.visibleItemsInfo.firstOrNull()?.index ?: 0)) {
-                    listState.scrollToItem(index)
-                } else {
-                    // Below what is shown: land it on the bottom edge, as a step down would.
-                    listState.scrollToItem(index)
-                    listState.scrollBy(-((bottom - top) - rowHeightPx).coerceAtLeast(0f))
-                }
-            item.size > bottom - top && results.getOrNull(index)?.let(::resultKey) == clickedKey[0] -> Unit
-            item.offset < top -> listState.animateScrollBy((item.offset - top).toFloat())
-            item.offset + item.size > bottom -> listState.animateScrollBy((item.offset + item.size - bottom).toFloat())
+    // **The list scrolls when its selection moves, and holds still otherwise** (the task tree's rule, `task-tree.md` § *A list
+    // holds still*). Anomaly 2027-01-02: it scrolled back to the selected row, or to its top, each time a row was opened,
+    // closed or came - on a phone, far from what was just touched.
+    val bandPx = with(LocalDensity.current) { RESULT_ROW_HEIGHT.roundToPx() }
+    /** How deep the row at [index] hangs under others of the list: an action under its group, a menu item in its folder. */
+    fun depthOf(index: Int): Int? {
+        val id = (results.getOrNull(index) as? SearchDomain.ItemResult)?.id
+        return actionRows?.byKey?.get(id)?.depth ?: menuList?.byKey?.get(id)?.depth
+    }
+    /** What the row at [index] opens is drawn under its own line, in the same item of the list. */
+    fun holdsRows(index: Int): Boolean =
+        when (val row = results.getOrNull(index)) {
+            is SearchDomain.TaskResult -> taskTreesShown && row.taskId in expandedTasks
+            // An element opened by its arrow, its children under it (anomaly 2026-11-16, the same rule).
+            is SearchDomain.ItemResult -> actionRows == null && RESULT_SURFACE + resultKey(row) in visibleExpandedElements
+            else -> false
         }
+    /** What stands over the list's top once the row at [index] is there: the title of the one it hangs under ([pinnedListRow]). */
+    fun titleOver(index: Int): Int = if ((depthOf(index) ?: 0) > 0) bandPx else 0
+    suspend fun showRow(index: Int, clicked: Boolean) =
+        listState.showRow(
+            resultKeys, index, before = if (picker?.leading != null) 1 else 0, above = titleOver(index),
+            clicked = clicked, line = bandPx.takeIf { holdsRows(index) },
+        )
+    // Each move is followed once, as soon as its row is listed: one that leaves the list and comes back is no move.
+    val movedAt = remember(moved, resultKeys) { moved?.let { resultKeys.indexOf(it.key) } ?: -1 }
+    LaunchedEffect(moved, movedAt >= 0) {
+        val move = moved
+        if (move == null || movedAt < 0 || move.followed) return@LaunchedEffect
+        move.followed = true
+        showRow(movedAt, move.clicked)
+    }
+    // **Another list starts at its top**, or at the row the user selected in it: asked anew by its configuration, or with none
+    // of the rows there were (another element's actions). What is typed has its own rule ([ScrollsToTopWhenTyped]), and a
+    // row taken off by its own button ([SearchDomain.Filters.excludedElements]) asks nothing anew.
+    val listRead = remember { arrayOfNulls<ListRead>(1) }
+    LaunchedEffect(kinds, query, filters, sorts, resultKeys) {
+        val asked = listOf(
+            kinds, filters.copy(excludedElements = emptySet()), sorts,
+            config.treeRoot, config.navigationTree, config.categoryTree, config.categoryOrder, config.extraQueries, config.queryFormula,
+        )
+        val before = listRead[0]
+        listRead[0] = ListRead(query, asked, resultKeys)
+        if (before == null || before.query != query || before.keys.isEmpty() || before.keys == resultKeys) return@LaunchedEffect
+        val were = before.keys.toHashSet()
+        if (before.asked == asked && resultKeys.any { it in were }) {
+            if (stayAtTop && before.keys.first() != resultKeys.first()) listState.scrollToItem(0)
+            return@LaunchedEffect
+        }
+        val at = if (userSelected && !deselected) resultKeys.indexOf(selectedKey) else -1
+        if (at >= 0) showRow(at, clicked = false) else listState.scrollToItem(0)
     }
 
     val latestConfig by rememberUpdatedState(config)
@@ -1330,7 +1369,6 @@ fun SearchWindow(
     // Ctrl and Shift as held on the last press in the list, for the rows whose own gesture does not say (a tree cell's
     // does: [TaskRow] passes them).
     val pressModifiers = remember { PressModifiers() }
-    val resultKeys = remember(results) { results.map(::resultKey) }
     // Anomaly 2026-11-15 (*""root" is selected in the search section of the focused window, and "Task: root" is selected
     // in the action section"*, neither selected by the user): a Search window shows no row selected until the user selects
     // one in it. The row a new question starts at is where its keys start, not a selection. The lists a key picks from
@@ -1440,7 +1478,7 @@ fun SearchWindow(
         val kept = multiSelection
         val anchor = selectionAnchor
         selectRow(index)
-        clickedKey[0] = key
+        moved = RowMove(key, clicked = true)
         if (keepIfSelected && !ctrl && !shift && key in current) {
             multiSelection = kept
             selectionAnchor = anchor
@@ -1928,6 +1966,7 @@ fun SearchWindow(
                 .callerList(searchList)
                 // A section squeezed to an edge shows nothing: cut, never spilled over its neighbour.
                 .clipToBounds()
+                .scrollsFromAround(listState)
                 .padding(horizontal = if (marginsRemoved) 0.dp else 10.dp, vertical = if (marginsRemoved) 0.dp else 6.dp),
             verticalArrangement = Arrangement.spacedBy(if (infoBubble || options?.rowsAlone == true) 0.dp else 4.dp),
         ) { ProvideCallerList(searchList) {
@@ -2134,7 +2173,6 @@ fun SearchWindow(
                     val rowSelected = { index: Int -> index == selected && isSelected(index) }
                     // A row of the multi-selection other than the selected one: the tree's lighter selection grey.
                     val rowInSelection = { index: Int -> index != selected && isSelected(index) }
-                    val bandPx = with(LocalDensity.current) { RESULT_ROW_HEIGHT.toPx() }
                     // The pinned parent row ([pinnedListRow], the task tree's one rule): which item, and the sub-tree that
                     // pins a deeper one. ONE row (anomaly 2026-11-19: "Calendar: Calendar" and "Calendar" were stacked —
                     // a chain of every open row above, a second rule beside the tree's): the direct parent of what shows
@@ -2143,27 +2181,23 @@ fun SearchWindow(
                         derivedStateOf {
                             val info = listState.layoutInfo
                             listOfNotNull(pinnedListRow(
-                                info.visibleItemsInfo.map { PinItem(it.index, it.offset, it.size) }, info.viewportStartOffset, bandPx,
+                                info.visibleItemsInfo.map { PinItem(it.index, it.offset, it.size) }, info.viewportStartOffset, bandPx.toFloat(),
                                 // An action under its group, a menu item in its folder (anomaly 2026-11-19: folders were never pinned).
-                                depthOf = { i ->
-                                    val id = (results.getOrNull(i) as? SearchDomain.ItemResult)?.id
-                                    actionRows?.byKey?.get(id)?.depth ?: menuList?.byKey?.get(id)?.depth
-                                },
+                                depthOf = ::depthOf,
                                 // docs/general/window_row.md: rows shown beneath an expanded row count as rows; an open action's
                                 // controls are a row one level under it ([SearchDomain.SubRow.body]), pinned by depth.
-                                holdsRows = { i ->
-                                    when (val row = results.getOrNull(i)) {
-                                        is SearchDomain.TaskResult -> taskTreesShown && row.taskId in expandedTasks && row.taskId != resultNestedPin
-                                        is SearchDomain.ItemResult ->
-                                            // An element opened by its arrow, its children under it (anomaly 2026-11-16, the same rule).
-                                            actionRows == null && RESULT_SURFACE + resultKey(row) in visibleExpandedElements
-                                        else -> false
-                                    }
-                                },
+                                holdsRows = { i -> holdsRows(i) && (results.getOrNull(i) as? SearchDomain.TaskResult)?.let { it.taskId == resultNestedPin } != true },
                             ))
                         }
                     }
                     val pinScope = rememberCoroutineScope()
+                    /** A press on the title kept over the list: one on its row, which the list scrolls back to. */
+                    fun clickPinned(index: Int, ctrl: Boolean, shift: Boolean, keep: Boolean = false) {
+                        clickRow(index, ctrl, shift, keepIfSelected = keep)
+                        moved = resultKeys.getOrNull(index)?.let { RowMove(it, clicked = false) }
+                    }
+                    /** That title's row closed: what it hid goes, and the row stands under the title of what it hangs from itself. */
+                    fun backToPinned(index: Int) { pinScope.launch { listState.scrollToItem(index, -titleOver(index)) } }
                     val resultKindWidth = rememberKindSectionWidth(results)
                     // User rule 2026-11-22, "Row layout": the task rows show the parts it lists, a title whole, and scroll
                     // sideways TOGETHER (one scroll state) where one is wider than the list — every row as wide as the
@@ -2202,9 +2236,8 @@ fun SearchWindow(
                             onSelect = { selectRow(index) },
                             onAlone = { leaveAlone(index) },
                             onClickRow = { ctrl, shift, keep ->
-                                clickRow(index, ctrl, shift, keep)
                                 // Selecting the pinned copy brings its real row into view, as the tree's does.
-                                if (headOnly) pinScope.launch { listState.animateScrollToItem(index) }
+                                if (headOnly) clickPinned(index, ctrl, shift, keep) else clickRow(index, ctrl, shift, keep)
                             },
                             onBeginEdit = { beginEdit(result, result.title) },
                             onDraftChange = { editDraft = it },
@@ -2702,10 +2735,7 @@ fun SearchWindow(
                                     .background(MaterialTheme.colorScheme.surface)
                                     .rowOfSection(isSelected(index)) { leaveAlone(index) }
                                     .then(selectionLook(rowSelected(index), rowInSelection(index)))
-                                    .modifiedPressSelects(resultKeys.getOrNull(index) ?: "") { ctrl, shift ->
-                                        clickRow(index, ctrl, shift, keepIfSelected = false)
-                                        pinScope.launch { listState.animateScrollToItem(index) }
-                                    },
+                                    .modifiedPressSelects(resultKeys.getOrNull(index) ?: "") { ctrl, shift -> clickPinned(index, ctrl, shift) },
                                 contentAlignment = Alignment.CenterStart,
                             ) { menuList.row(folder.key, false) }
                             continue
@@ -2733,20 +2763,17 @@ fun SearchWindow(
                                     expanded = true,
                                     onToggleExpand = {
                                         actionRows.onToggle(action.id)
-                                        pinScope.launch { listState.scrollToItem(index) }
+                                        backToPinned(index)
                                     },
                                     query = query,
                                     selected = rowSelected(index),
                                     inSelection = rowInSelection(index),
-                                    onSelect = {
-                                        clickRow(index, pressModifiers.ctrl, pressModifiers.shift, keepIfSelected = false)
-                                        pinScope.launch { listState.animateScrollToItem(index) }
-                                    },
+                                    onSelect = { clickPinned(index, pressModifiers.ctrl, pressModifiers.shift) },
                                     onAlone = { leaveAlone(index) },
                                     onOpen = {},
                                     onDoubleClick = {
                                         actionRows.onToggle(action.id)
-                                        pinScope.launch { listState.scrollToItem(index) }
+                                        backToPinned(index)
                                     },
                                     onAdd = {},
                                     onAddReplacing = {},
@@ -2762,20 +2789,17 @@ fun SearchWindow(
                                     expanded = true,
                                     onToggleExpand = {
                                         toggleElement(elementKey)
-                                        pinScope.launch { listState.scrollToItem(index) }
+                                        backToPinned(index)
                                     },
                                     query = query,
                                     selected = rowSelected(index),
                                     inSelection = rowInSelection(index),
-                                    onSelect = {
-                                        clickRow(index, pressModifiers.ctrl, pressModifiers.shift, keepIfSelected = false)
-                                        pinScope.launch { listState.animateScrollToItem(index) }
-                                    },
+                                    onSelect = { clickPinned(index, pressModifiers.ctrl, pressModifiers.shift) },
                                     onAlone = { leaveAlone(index) },
                                     onOpen = { openers.open(state, openElement) },
                                     onDoubleClick = {
                                         toggleElement(elementKey)
-                                        pinScope.launch { listState.scrollToItem(index) }
+                                        backToPinned(index)
                                     },
                                     onAdd = {},
                                     onAddReplacing = {},
@@ -2890,7 +2914,8 @@ fun SearchWindow(
                 modifier = Modifier
                     .layoutId(SectionPlace.TopRight)
                     .clipToBounds()
-                    .sectionArea(section.actions),
+                    .sectionArea(section.actions)
+                    .scrollsFromAround(section.actions.listAround),
                 // Inside the section, so a scroll over that gap scrolls it too (user rule 2026-11-12).
                 contentPadding = if (marginsRemoved) androidx.compose.foundation.layout.PaddingValues() else androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
             )
@@ -2908,6 +2933,7 @@ fun SearchWindow(
                     .layoutId(SectionPlace.BottomRight)
                     .clipToBounds()
                     .sectionArea(section.added)
+                    .scrollsFromAround(section.added.listAround)
                     .padding(horizontal = if (marginsRemoved) 0.dp else 14.dp, vertical = if (marginsRemoved) 0.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -4660,6 +4686,14 @@ internal fun kindsLabel(kinds: Set<SearchDomain.Kind>, options: List<SearchDomai
 
 private fun resultKey(result: SearchDomain.Result): String = SearchDomain.keyOf(result)
 
+/** One move of a list's selection, to the row [key]; [clicked]: on the row itself, where it was seen. The list follows it once. */
+private class RowMove(val key: String, val clicked: Boolean) {
+    var followed = false
+}
+
+/** What a list was asked and the rows it answered with, as last drawn: another list starts at its top. */
+private class ListRead(val query: String, val asked: List<Any?>, val keys: List<String>)
+
 /** When a row was last pressed, by the event's own clock, outliving a restart of the row's gesture. */
 private class LastPress {
     var atMillis: Long? = null
@@ -4671,6 +4705,9 @@ private class LastPress {
  * read off the two presses' own times** (anomaly 2026-11-01: *"it doesn't work only when there is already something in the
  * added elements list"*): the press that follows a right-click menu, or another application, gives the window back the
  * focus, and a detector that keeps its first tap inside its gesture could lose it there.
+ *
+ * **A finger selects as it lifts from a tap** ([awaitTap]), and opens as it lifts from a second: on the press, every scroll of
+ * the list selected the row it started on (`docs/PLATFORMS.md`).
  */
 private fun Modifier.resultRowGestures(
     key: Any,
@@ -4684,15 +4721,16 @@ private fun Modifier.resultRowGestures(
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()
+                val tap = if (down.byFinger) awaitTap(down) ?: return@awaitEachGesture else null
                 // On the press rather than a tap: a tap waits out the double-click window before it fires, and a
                 // row that selects a third of a second after the click reads as a row that missed it.
                 onSelect()
                 val before = last.atMillis
-                val second = currentEvent.buttons.isPrimaryPressed && before != null &&
+                val second = (tap != null || currentEvent.buttons.isPrimaryPressed) && before != null &&
                     down.uptimeMillis - before <= viewConfiguration.doubleTapTimeoutMillis
-                last.atMillis = down.uptimeMillis.takeUnless { second }
+                last.atMillis = (tap ?: down).uptimeMillis.takeUnless { second }
                 if (second) onOpen()
-                waitForUpOrCancellation()?.consume()
+                (tap ?: waitForUpOrCancellation())?.consume()
             }
         }
         // Innermost, so it sees the press first and consumes a right-click before the tap detector does.
@@ -4709,14 +4747,17 @@ private fun Modifier.resultRowGestures(
  * disappears"*): that day's fix took the RIGHT button alone, and a click on a menu entry still acted on the press — the
  * rest of it reached the "add a parent" pop-up under the menu, whose row picked a parent and closed it. One rule for
  * both buttons: [onPrimary] on a click's release, [onSecondary] on a right-click's.
+ *
+ * A finger picks by a tap ([awaitTap]), its lift alone consumed: its drag scrolls the list, and held it opens the row's menu.
  */
 private fun Modifier.pickOnRelease(
     key: Any,
     onPrimary: (() -> Unit)?,
     onSecondary: (() -> Unit)?,
     /**
-     * Anomaly 2026-11-26 (*"Clicking on the input field shouldn't activate collapse"*): where a press is the row's control's
-     * own (its [ItemResultRow] trailing field), in this modifier's space — left to the control, never a pick.
+     * Anomaly 2026-11-26 (*"Clicking on the input field shouldn't activate collapse"*): where a press is the row's controls'
+     * own ([ItemResultRow]'s trailing field, its fix buttons, what it holds under its line), in this modifier's space — left to
+     * them, never a pick. Anomaly 2027-01-02: what a window's row held was missing, and no click reached a button of an alarm.
      */
     skip: (androidx.compose.ui.geometry.Offset) -> Boolean = { false },
 ): Modifier =
@@ -4730,6 +4771,15 @@ private fun Modifier.pickOnRelease(
                     val press = awaitPointerEvent(PointerEventPass.Initial)
                     if (press.type != PointerEventType.Press) continue
                     if (press.changes.any { skipped(it.position) }) continue
+                    val finger = press.changes.first().takeIf { it.byFinger }
+                    if (finger != null) {
+                        // One that stops a list still scrolling is that list's: it picks nothing.
+                        if (primary == null || finger.isConsumed) continue
+                        val tap = awaitTap(finger, PointerEventPass.Initial) ?: continue
+                        tap.consume()
+                        primary?.invoke()
+                        continue
+                    }
                     val act = when {
                         // Shift + right-click is the row's menu, whatever the right-click alone does.
                         press.buttons.isSecondaryPressed && press.keyboardModifiers.isShiftPressed -> null
@@ -5605,6 +5655,8 @@ internal fun ItemResultRow(
     val trailingCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     // User 2026-12-16: a red row's fix buttons are pressed as a control is, never as the row.
     val problemCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    // So is what it holds under its line, a window's fields and buttons ([WindowRows]): what none of them takes is the row's.
+    val underCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val workplaceRuns = LocalWorkplaceRuns.current
     // The gestures are keyed by the row and started once: they call the handlers of the LATEST composition.
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -5631,12 +5683,9 @@ internal fun ItemResultRow(
                 if (onPrimaryRelease == null && onSecondaryRelease == null) Modifier
                 else Modifier.onPlaced { rowCoords[0] = it }.pickOnRelease(item.id, onPrimaryRelease, onSecondaryRelease) { at ->
                     val row = rowCoords[0]
-                    val control = trailingCoords[0]
                     val fixes = problemCoords[0]?.takeIf { problem?.fixes?.isNotEmpty() == true }
-                    row != null && row.isAttached && (
-                        (control != null && control.isAttached && row.localBoundingBoxOf(control).contains(at)) ||
-                            (fixes != null && fixes.isAttached && row.localBoundingBoxOf(fixes).contains(at))
-                        )
+                    row != null && row.isAttached &&
+                        listOfNotNull(trailingCoords[0], fixes, underCoords[0]).any { it.isAttached && row.localBoundingBoxOf(it).contains(at) }
                 },
             )
             .resultRowGestures(
@@ -5774,7 +5823,7 @@ internal fun ItemResultRow(
             }
         }
         // A tree it holds is a level under it ([LocalRowsLevel]).
-        if (under != null) Box(Modifier.fillMaxWidth().padding(start = if (showLine) NESTING_STEP else 0.dp, bottom = 4.dp)) {
+        if (under != null) Box(Modifier.fillMaxWidth().padding(start = if (showLine) NESTING_STEP else 0.dp, bottom = 4.dp).onPlaced { underCoords[0] = it }) {
             androidx.compose.runtime.CompositionLocalProvider(LocalRowsLevel provides LocalRowsLevel.current + depth + 1, content = under)
         }
         }

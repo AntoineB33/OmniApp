@@ -8,6 +8,18 @@ Newest first within each section.
 
 ---
 
+### A list stays where it is; rows answer a finger, and the mouse — 2027-01-02
+
+User: *"The jumping list"*, the first rough spot of adding an audio on a phone. (`docs/invariants/task-tree.md` § *A list holds still*, `docs/PLATFORMS.md`)
+- **A list scrolls when its selection moves, or as another list takes its place.** Before, opening, closing or taking off a row brought it back to the selected row, or to its top.
+- On the same lists: the arrow keys no longer leave the selected row out of view, a window opens again scrolled where it was, and deleting what was typed puts the list back.
+- **A swipe or the wheel scrolls a list from anywhere around it**: its bar, its sides, the title kept at its top. The wheel did so in the actions section from 2026-11-12 to
+  2026-11-13. In the task tree, a swipe made before the last one had ended was lost.
+- **A finger on a phone**: a double-tap adds or opens a row, a tap picks a menu's entry or a task in a picker, a swipe scrolls. Before, the double-tap and the tap did nothing, and
+  a swipe selected the row it started on.
+- **A mouse in a window**: the buttons and fields in its rows (an alarm's, the sleep schedule's) answer a click again. Since 2026-12-10 the row took it.
+- Nothing new is persisted. `ListHoldsStillTest`, `ScrollsFromAroundTest`, `FingerOnRowsTest`, `WindowsAreRowsTest`. Client rebuild; no Supabase deploy.
+
 ### Quick add: a child's direct parent — 2027-01-02
 
 User: *"Quick add: adding a child C to P gives C the formula "direct parent is P""*. (`docs/invariants/task-tree.md` § *The formula of an element*)

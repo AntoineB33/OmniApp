@@ -562,6 +562,10 @@ Both debug scripts share one app install and wipe local data on deploy by **unin
       sign-in's own reconcile pulls the account's data (no Sync press needed).
 - [ ] `scripts\account2-deploy-android.bat` — same for account 2 → confirms the wipe + re-sign-in swaps
       accounts cleanly (no account-1 data bleed).
+- [ ] **Rows under a finger** (`docs/PLATFORMS.md`), in Search: a swipe over the results scrolls them and selects none; a
+      double-tap on one adds it; held, its menu opens, and a tap on "add" there acts; a tap on an option of a ▾ picks it. The
+      actions scrolled far down, one opened stays where it was; a swipe from the title kept over them scrolls them too, and
+      quick swipes in a row each count, in the task tree as well. (Checked by a drawn finger alone, no phone: 2027-01-02.)
 - [ ] If a signature clash with the account-3 release build occurs → uninstall + clean install (debug is
       debug-signed, release is release-signed).
 
