@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### Quick add: a child's direct parent — 2027-01-02
+
+User: *"Quick add: adding a child C to P gives C the formula "direct parent is P""*. (`docs/invariants/task-tree.md` § *The formula of an element*)
+- **"Direct children"** in the actions of any element: an element added there has the formula "direct parent P", or "P or Q" where it had one; taken out, it no longer has it.
+- "With its siblings", ticked by default where P's children are in a sub-list: the child joins it.
+- "Categories, parents & notes" has a group "Place in the graph" for an element that is no task: its direct children, formula, categories, sub-list and members.
+- The arrow of a row opens on what a formula alone puts under it; it showed nothing before.
+- Nothing new is persisted. `GraphFormulasTest`, `ActionContextsTest`. Client rebuild; no Supabase deploy.
+
 ### Formulas: impossible circles, deletions, and any parent for a task — 2027-01-02
 
 User: *"If formulas say E1 must be under E2 and E2 must be under E1, it is impossible. When the user creates such formula, it isn't applied and an error message appears."*; on

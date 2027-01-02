@@ -363,7 +363,7 @@ class ActionContextsTest {
         val window = SearchDomain.Config(kinds = setOf(Kind.Chrono), added = listOf(key("a")), actionsExpanded = true)
         val asked = setOf(
             AddedAction.ElementCallers, AddedAction.ElementInCategory, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn,
-            AddedAction.ElementTitledLists, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementNever,
+            AddedAction.ElementTitledLists, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementNever, AddedAction.ElementQuickAdd,
         )
         val all = actionRows(rows("a"), window)
         val found = all.filter { it.action in asked }
@@ -377,6 +377,7 @@ class ActionContextsTest {
                 AddedAction.ElementCallers -> org.example.project.scheduler.domain.CallerWindows.of(emptyList(), key("a")).map { it.label.replaceFirstChar { c -> c.uppercase() } }
                 AddedAction.ElementTimers -> listOf("Add a new timer")
                 AddedAction.ElementTitledLists -> listOf("Add a list")
+                AddedAction.ElementQuickAdd -> listOf("One added here has the formula \"my direct parent is\" this element: it stands under it wherever it is. With another direct parent, it is under both.")
                 AddedAction.ElementNever -> listOf("Never above, among the categories:", "Never below, among what is in this category:")
                 AddedAction.ElementPriority -> listOf(" (by default)")
                 else -> listOf(row.action!!.label)

@@ -329,6 +329,72 @@ class GraphFormulasTest {
         assertEquals(drawn(linked), drawn(linked.then(SchedulerIntent.Undo, SchedulerIntent.Redo)))
     }
 
+    // ----- Quick add ----------------------------------------------------------------------------------
+
+    private fun SchedulerState.add(child: String, parent: String, withSiblings: Boolean = true) =
+        then(SchedulerIntent.QuickAddChild(child, parent, withSiblings)).also { assertNull(it.editRefusal, "$child to $parent: ${it.editRefusal}") }
+
+    /** User 2027-01-02: quick add says *"my direct parent is P"*, and a second one *"my direct parent is P or Q"*. */
+    @Test
+    fun a_child_quickly_added_has_the_formula_of_its_direct_parent() {
+        val s = created("P", "Q", "C").under("main", "P", "Q").then(SchedulerIntent.CreateCategory("Home")).copy(mdElements = listOf("N", "M").map { MdElement(it, "# Note $it") })
+        val home = ElementTree.categoryKey(s.categories.first { it.title == "Home" }.id)
+        val one = s.add(s.key("C"), s.key("P"))
+        assertEquals("direct parent \"P\"", one.text("C"))
+        val two = one.add(s.key("C"), s.key("Q"))
+        assertEquals("direct parent (\"P\" or \"Q\")", two.text("C"))
+        assertEquals(listOf(s.key("C")), GraphFormulas.directChildren(two, s.key("Q")))
+        // One Ctrl+Z each; added once more, nothing changes.
+        assertEquals(one.text("C"), two.then(SchedulerIntent.Undo).text("C"))
+        assertEquals(two.text("C"), two.then(SchedulerIntent.Undo, SchedulerIntent.Redo).text("C"))
+        assertEquals(two.cells, two.add(s.key("C"), s.key("P")).cells)
+        // Any element under any other, and each opens on it.
+        for ((child, parent) in listOf("Md/N" to "Md/M", "Md/N" to s.key("P"), s.key("C") to "Md/M", s.key("C") to home, "Md/N" to home)) {
+            val to = s.add(child, parent)
+            assertEquals(listOf(parent), GraphFormulas.parentsOf(to, child), "$child to $parent")
+            assertEquals(listOf(child), GraphFormulas.directChildren(to, parent), "$child to $parent")
+            assertEquals(listOf(child), org.example.project.scheduler.domain.ElementGraph.rows(to, parent, listOf(parent)).map(SearchDomain::keyOf), "$child to $parent")
+            assertEquals(emptyList(), GraphFormulas.parentsOf(to.then(SchedulerIntent.Undo), child), "$child to $parent")
+        }
+        // The rest of its formula stays, and is listened to.
+        val never = s.accepted("C", "no ascendants \"P\"")
+        assertEquals("direct parent \"Q\" and no ascendants \"P\"", never.add(s.key("C"), s.key("Q")).text("C"))
+        assertNotNull(never.then(SchedulerIntent.QuickAddChild(s.key("C"), s.key("P"))).editRefusal)
+        // Under all P is under, wherever P goes, with no error.
+        val moved = one.then(SchedulerIntent.AddTaskPath(s.id("P"), s.id("Q")))
+        assertNull(moved.editRefusal)
+        assertEquals("direct parent \"P\"", moved.text("C"))
+    }
+
+    /** User 2027-01-02: where the children of P are in a sibling formula, one quickly added is put in it by default, and need not be. */
+    @Test
+    fun a_child_quickly_added_joins_its_siblings_unless_told_not_to() {
+        fun list(s: SchedulerState, key: String) = ElementCategories.subListIndex(s)[key]
+        // Tasks of the tree, whose siblings make a sub-list of themselves, and a sub-list the user made.
+        val tree = created("P", "A", "B", "C", "D").under("main", "P").under("P", "A", "B")
+        val made = tree.then(SchedulerIntent.SetCategorySubList(listOf(tree.key("A")), listOf(tree.key("A"), tree.key("B"))))
+        for (s in listOf(tree, made)) {
+            val a = assertNotNull(list(s, s.key("A")))
+            assertEquals(a, GraphFormulas.siblingsList(s, s.key("P")))
+            assertEquals(a, list(s.add(s.key("C"), s.key("P")), s.key("C")))
+            val apart = s.add(s.key("C"), s.key("P"), withSiblings = false)
+            assertEquals(listOf(s.key("P")), GraphFormulas.parentsOf(apart, s.key("C")))
+            assertTrue(list(apart, s.key("C")) != a)
+            assertEquals(listOf(a, a), listOf("A", "B").map { list(apart, s.key(it)) })
+            // Kept so by what comes after, and by what is stored.
+            val later = apart.add(s.key("D"), s.key("P"))
+            val stored = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(later)))
+            for (of in listOf(later, stored)) assertTrue(list(of, s.key("C")).let { it == null || it != list(of, s.key("A")) })
+        }
+        // Notes.
+        val notes = SchedulerState.empty().copy(mdElements = listOf("P", "A", "B", "C").map { MdElement(it, "# $it") }).add("Md/A", "Md/P").add("Md/B", "Md/P")
+        assertNull(GraphFormulas.siblingsList(notes, "Md/P"))
+        val s = notes.then(SchedulerIntent.SetCategorySubList(listOf("Md/A"), listOf("Md/A", "Md/B")))
+        assertEquals(list(s, "Md/A"), list(s.add("Md/C", "Md/P"), "Md/C"))
+        assertEquals(null, list(s.add("Md/C", "Md/P").then(SchedulerIntent.Undo), "Md/C"))
+        assertEquals(null, list(s.add("Md/C", "Md/P", withSiblings = false), "Md/C"))
+    }
+
     // ----- Stored -------------------------------------------------------------------------------------
 
     @Test

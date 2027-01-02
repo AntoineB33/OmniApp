@@ -7893,6 +7893,8 @@ object SearchDomain {
         ElementSubList(null, "Category sub-list"),
         /** `docs/general/directed graph.md`: **the formula of the element** ([GraphFormulas]), and its parts that say what must not be above or below it ([GraphRules]). */
         ElementNever(null, "Formula"),
+        /** User 2027-01-02: **the direct children of the element**; one added has the formula "my direct parent is" it ([GraphFormulas.withParent]). */
+        ElementQuickAdd(null, "Direct children"),
         /**
          * User rule 2026-11-26 (*"each element has in the action section the behavior of when [it] is clicked, when it is
          * double-clicked etc…"*): **what each press does on a row of the added elements' kinds, in each context**
@@ -8467,6 +8469,7 @@ object SearchDomain {
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row))
             AddedAction.ElementAllCategories -> ElementCategories.of(state, keyOf(row)).toSet()
             AddedAction.ElementSubList -> ElementCategories.besides(state, keyOf(row)).toSet()
+            AddedAction.ElementQuickAdd -> GraphFormulas.directChildren(state, keyOf(row)).toSet()
             AddedAction.ElementNever -> GraphRules.listsOf(keyOf(row)).map { (of, kind) -> GraphRules.of(state, of, kind).toSet() }
             AddedAction.ElementInCategory -> ElementCategories.membersOf(state, keyOf(row)).toSet()
             AddedAction.ElementPriority -> ElementPriorities.of(state, keyOf(row))
@@ -8605,7 +8608,7 @@ object SearchDomain {
      * notes. Their pairs gather every element of the account ([CONTEXT_KINDS]), never a kind's, and have no "no state" pair:
      * every element holds one.
      */
-    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementNever, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers) }
+    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementQuickAdd, AddedAction.ElementNever, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers) }
 
     /** The timers associated with the element [key], by key: what its "Timers" row holds ([AddedAction.ElementTimers]). */
     fun timersOf(state: SchedulerState, key: String): List<String> = Associations.either(state, key).filter { it.startsWith(Kind.Timer.name + "/") }
@@ -8644,6 +8647,7 @@ object SearchDomain {
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row)).label
             AddedAction.ElementAllCategories -> names(ElementCategories.of(state, keyOf(row)))
             AddedAction.ElementSubList -> names(ElementCategories.besides(state, keyOf(row)))
+            AddedAction.ElementQuickAdd -> names(GraphFormulas.directChildren(state, keyOf(row)))
             AddedAction.ElementNever -> if (GraphFormulas.rest(state, keyOf(row)).isNotEmpty()) GraphFormulas.Names(state).write(GraphFormulas.of(state, keyOf(row))) else
                 "never above: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory)) + "; never below: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub)) +
                     (if (GraphRules.listsOf(keyOf(row)).any { (of, kind) -> of != keyOf(row) && GraphRules.of(state, of, kind).isNotEmpty() }) "; and those described" else "") +
@@ -9042,6 +9046,7 @@ object SearchDomain {
             }
             AddedAction.ElementSubList ->
                 one(AddedCommand.Raw(SchedulerIntent.SetCategorySubList(listOf(keyOf(from)), ElementCategories.besides(state, keyOf(from)) + keyOf(from) + to.map(::keyOf))))
+            AddedAction.ElementQuickAdd -> to.flatMap { t -> GraphFormulas.directChildren(state, keyOf(from)).filter { it != keyOf(t) }.map { StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.QuickAddChild(it, keyOf(t)))) } }
             AddedAction.ElementNever -> GraphRules.listsOf(keyOf(from)).flatMapIndexed { i, (list, kind) ->
                 val of = GraphRules.of(state, list, kind)
                 to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetGraphRules(GraphRules.listsOf(keyOf(t))[i].first, kind, of - keyOf(t)))) }
@@ -9340,7 +9345,7 @@ object SearchDomain {
 
     /** The added elements' parents and categories: nothing a list without an element offers ([actionsFor]). */
     val ELEMENT_CATEGORY_ACTIONS: Set<AddedAction> = setOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory)
-    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementNever, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementCallers)
+    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementQuickAdd, AddedAction.ElementNever, AddedAction.ElementInCategory, AddedAction.ElementPriority, AddedAction.ElementTimers, AddedAction.ElementCallers)
 
     /**
      * User rule 2026-11-12: **the Search window "Add a parent" opens**, *"with the search configuration of only tasks"*: the
@@ -9994,11 +9999,14 @@ object SearchDomain {
                 val taken = category.actions.filter { it in actions }
                 // ...and the default configuration where the category names it (a task's "Copy, create & delete", user 2026-12-01).
                 val held = if (DEFAULTS_GROUP in category.groups) inner.filter(::isDefaultsGroup) else emptyList()
-                val groups = made.filter { it.tag in category.groups } + held
+                val within = category.inner.mapNotNull { sub ->
+                    sub.actions.filter { it in actions }.takeIf { it.size > 1 }?.let { ActionGroup(group.kind, group.members, it, heading = sub.title, tag = sub.tag) }
+                }
+                val groups = within + made.filter { it.tag in category.groups } + held
                 // A category of one row is a click for nothing: the row stays where it was.
                 if (taken.size + groups.size < 2) continue
                 categories += ActionGroup(group.kind, group.members, taken, inner = groups, heading = category.title, tag = category.tag)
-                actions = actions.filterNot { it in taken }
+                actions = actions.filterNot { it in taken || within.any { g -> it in g.actions } }
                 made.removeAll(groups)
                 inner = inner - held.toSet()
             }
@@ -10074,13 +10082,20 @@ object SearchDomain {
             ),
             ActionCategory(
                 "filed", "Categories, parents & notes",
-                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementCallers, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementTimers, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementNever, AddedAction.ElementInCategory, AddedAction.ElementPriority),
+                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementCallers, AddedAction.ElementAssociations, AddedAction.ElementAssociatedIn, AddedAction.ElementTitledLists, AddedAction.ElementTimers, AddedAction.ElementPriority),
+                // (`docs/general/directed graph.md`: where it stands, and what stands under it)
+                inner = listOf(
+                    ActionCategory(
+                        "graph", "Place in the graph",
+                        listOf(AddedAction.ElementQuickAdd, AddedAction.ElementNever, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementInCategory),
+                    ),
+                ),
             ),
         )
     }
 
-    /** One category of an element's actions ([actionCategoriesOf]): its tag, its title, its rows, and the tagged groups it holds. */
-    class ActionCategory(val tag: String, val title: String, val actions: List<AddedAction>, val groups: Set<String> = emptySet())
+    /** One category of an element's actions ([actionCategoriesOf]): its tag, its title, its rows, the tagged groups it holds, and the categories in it. */
+    class ActionCategory(val tag: String, val title: String, val actions: List<AddedAction>, val groups: Set<String> = emptySet(), val inner: List<ActionCategory> = emptyList())
 
     /**
      * User 2026-11-28 (*"proper tree architectures … a new user … They don't know in advance where to look, and they don't
@@ -10123,7 +10138,7 @@ object SearchDomain {
             // off; the occurrences' own categories ("Task cell categories") last.
             listOf(
                 AddedAction.TaskAddCategory, AddedAction.TaskAddCategoryUnder, AddedAction.TaskRemoveCategory,
-                AddedAction.TaskRemoveCategoryUnder, AddedAction.TaskCellCategories, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementNever, AddedAction.ElementInCategory,
+                AddedAction.TaskRemoveCategoryUnder, AddedAction.TaskCellCategories, AddedAction.ElementAllCategories, AddedAction.ElementSubList, AddedAction.ElementQuickAdd, AddedAction.ElementNever, AddedAction.ElementInCategory,
             ),
         ),
         // User 2026-12-01: what a NEW task starts with (its name's system, its categories) stands with making one.
@@ -10489,6 +10504,7 @@ object SearchDomain {
             AddedAction.ElementTitledLists -> "list lists of elements title titled own named collection group add new"
             AddedAction.ElementAllCategories -> "categories category add remove task element dag tree"
             AddedAction.ElementSubList -> "category sub-list siblings group dag tree associated node forbidden mid-node between"
+            AddedAction.ElementQuickAdd -> "quick add a child children direct parent under below formula graph tree"
             AddedAction.ElementNever -> "formula never above below direct parent or and no anti-category anti-sub anti category categories sub forbidden not ascendants descendants graph tree allow allows other others option characteristics match only"
             AddedAction.ElementInCategory -> "members elements in category contains holds list add remove dag tree"
             AddedAction.ElementPriority -> "priority value percentage share importance"

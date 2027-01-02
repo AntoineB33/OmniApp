@@ -1906,6 +1906,7 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.ElementTitledLists -> ElementListsEditor(state, added, run, rowId)
         SearchDomain.AddedAction.ElementAllCategories -> CategoriesField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementSubList -> SubListField(state, added, run, rowId)
+        SearchDomain.AddedAction.ElementQuickAdd -> QuickAddField(state, added.map(SearchDomain::keyOf), run, rowId)
         SearchDomain.AddedAction.ElementNever -> GraphRulesFields(state, added, run, rowId)
         SearchDomain.AddedAction.ElementInCategory -> CategoryMembersField(state, added, run, rowId)
         SearchDomain.AddedAction.ElementPriority -> ElementPriorityEditor(state, added, run)

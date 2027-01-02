@@ -687,6 +687,44 @@ internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result
 }
 
 /**
+ * User 2027-01-02: **the direct children of the added elements**, a child added being given the formula "my direct parent is" each of them ([GraphFormulas.withParent]), and
+ * one taken out no longer having it. Where the children are in a sub-list, it joins it unless the box is unticked.
+ */
+@androidx.compose.runtime.Composable
+internal fun QuickAddField(state: SchedulerState, parents: List<String>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
+    val children = androidx.compose.runtime.remember(parents, state.cells, state.lists, state.tasks, state.elementLinks, state.graphRules, state.mdElements, state.categories) {
+        parents.map { GraphFormulas.directChildren(state, it) }.reduceOrNull { a, b -> a.filter(b::contains) }.orEmpty()
+    }
+    var together by androidx.compose.runtime.remember(parents) { androidx.compose.runtime.mutableStateOf(true) }
+    var wrong by androidx.compose.runtime.remember(parents, state.cells, state.elementLinks, state.graphRules) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth()) {
+        ElementSelectorField(state, null, children, { chosen ->
+            // (each tried first: what is refused says why here)
+            var tried = state
+            wrong = null
+            fun give(made: (SchedulerState) -> org.example.project.scheduler.state.SchedulerIntent) {
+                val intent = made(tried)
+                val next = org.example.project.scheduler.state.SchedulerReducer.reduce(tried, intent)
+                val refusal = next.editRefusal?.takeIf { it !== tried.editRefusal }
+                if (refusal != null) wrong = refusal.why.replaceFirstChar { it.uppercase() } else { tried = next; run(SearchDomain.AddedCommand.Raw(intent)) }
+            }
+            for (parent in parents) {
+                for (child in chosen - children.toSet()) give { org.example.project.scheduler.state.SchedulerIntent.QuickAddChild(child, parent, together) }
+                for (child in children - chosen.toSet()) give { s ->
+                    org.example.project.scheduler.state.SchedulerIntent.SetElementFormula(child, org.example.project.scheduler.domain.GraphFormulaText.encode(GraphFormulas.withParent(s, child, parent, on = false)))
+                }
+            }
+        }, "$rowId/quick-add")
+        wrong?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (parents.any { GraphFormulas.siblingsList(state, it) != null }) Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(together, { together = it })
+            Text("With its siblings: never at the same time as them, as they are among themselves", Modifier.weight(1f))
+        }
+        NoteText("One added here has the formula \"my direct parent is\" this element: it stands under it wherever it is. With another direct parent, it is under both.")
+    }
+}
+
+/**
  * `docs/general/directed graph.md`: **the formula of the added elements** ([org.example.project.scheduler.domain.GraphFormulas]), as text: written once the
  * typing ends, what is wrong with it under it, the text left as typed until it is mended.
  */

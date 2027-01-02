@@ -208,7 +208,7 @@ object ElementGraph {
         }
         val linked = if (atNode) emptyList() else ElementTree.childrenOf(state, parent, claudeLogs)
         if (!atNode && (kind == null || kind in COMPUTED)) return named(linked + othersUnder(state, parent))
-        if (!atNode && linked.isEmpty() && state.elementCategories.none { it.parent == parent }) return emptyList()
+        if (!atNode && linked.isEmpty() && state.elementCategories.none { it.parent == parent } && GraphFormulas.graphOf(state)?.placed.orEmpty().values.none { parent in it }) return emptyList()
         val graph = treeOf(state)
         val at = if (atNode) graph.value.rowsOf[parent].orEmpty() else SearchDomain.underElement(state, graph.value, graph.rows, parent)
         // One row an element: where it stands at several places under this one, it opens on what it holds at any.

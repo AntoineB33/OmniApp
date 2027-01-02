@@ -1016,6 +1016,12 @@ sealed interface SchedulerIntent {
     /** `docs/general/directed graph.md`: [formula], as [org.example.project.scheduler.domain.GraphFormulaText.encode] writes it, is the whole formula of [element] ([org.example.project.scheduler.domain.GraphFormulas]). */
     data class SetElementFormula(val element: String, val formula: String) : SchedulerIntent
 
+    /**
+     * User 2027-01-02: [child] quickly added to [parent]: its formula says its direct parent is [parent], or one of those it had
+     * ([org.example.project.scheduler.domain.GraphFormulas.withParent]). [withSiblings]: in the sub-list the children of [parent] are in, where they are in one.
+     */
+    data class QuickAddChild(val child: String, val parent: String, val withSiblings: Boolean = true) : SchedulerIntent
+
     /** `docs/general/directed graph.md`: the list [kind] of [element] (of a sub-list, by its id) is exactly [others] ([org.example.project.scheduler.domain.GraphRules]). */
     data class SetGraphRules(val element: String, val kind: org.example.project.scheduler.domain.GraphRule.Kind, val others: List<String>) : SchedulerIntent
 

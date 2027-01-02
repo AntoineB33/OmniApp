@@ -270,11 +270,18 @@ object SchedulerReducer {
     private fun reduced(state: SchedulerState, intent: SchedulerIntent): SchedulerState =
         org.example.project.scheduler.domain.GraphRules.settle(state, settled(state, intent))
 
+    /** A child quickly added without its siblings is not in the sub-list a task that arrives beside them joins. */
+    private fun keptApart(state: SchedulerState, intent: SchedulerIntent, next: SchedulerState): SchedulerState {
+        if (intent !is SchedulerIntent.QuickAddChild || intent.withSiblings) return next
+        fun listIn(of: SchedulerState) = of.categorySubLists.firstOrNull { it.element == intent.child }
+        return if (listIn(next).let { it == null || it == listIn(state) }) next else next.copy(categorySubLists = next.categorySubLists.filterNot { it.element == intent.child })
+    }
+
     private fun settled(state: SchedulerState, intent: SchedulerIntent): SchedulerState =
         SearchDomain.withLastTreePathsStamped(
             state,
             // User 2026-12-16: a new element given its kind's relations ([org.example.project.scheduler.domain.ElementDefaults.settleNew]).
-            org.example.project.scheduler.domain.ElementDefaults.settleNew(state, CategoryRules.settle(state, settleDefaultSubtree(org.example.project.scheduler.domain.SiblingsAsSubLists.afterEdit(state, reduceIntent(state, intent))))) { s, intents -> intents.fold(s) { acc, i -> reduceIntent(acc, i) } },
+            org.example.project.scheduler.domain.ElementDefaults.settleNew(state, CategoryRules.settle(state, settleDefaultSubtree(keptApart(state, intent, org.example.project.scheduler.domain.SiblingsAsSubLists.afterEdit(state, reduceIntent(state, intent)))))) { s, intents -> intents.fold(s) { acc, i -> reduceIntent(acc, i) } },
         )
 
     /** Whether [intent] is a step along the history: its unit's delta is the whole of what it changes. */
@@ -1120,6 +1127,13 @@ object SchedulerReducer {
             is SchedulerIntent.SetGraphRules ->
                 settingsUnit(state, "Graph rules") { org.example.project.scheduler.domain.GraphRules.with(it, intent.element, intent.kind, intent.others) }
             is SchedulerIntent.SetElementFormula -> reduceSetElementFormula(state, intent)
+            is SchedulerIntent.QuickAddChild -> {
+                val formulas = org.example.project.scheduler.domain.GraphFormulas
+                val formula = org.example.project.scheduler.domain.GraphFormulaText.encode(formulas.withParent(state, intent.child, intent.parent, on = true))
+                val list = if (intent.withSiblings) formulas.siblingsList(state, intent.parent) else null
+                if (intent.parent in formulas.parentsOf(state, intent.child)) state
+                else reduceSetElementFormula(state, SchedulerIntent.SetElementFormula(intent.child, formula), "Add a child") { formulas.besideSiblings(it, intent.child, intent.parent, list) }
+            }
             is SchedulerIntent.SetSubListNodes ->
                 elementsUnit(state, "Nodes of a sub-list") { org.example.project.scheduler.domain.ElementCategories.withSubListNodes(it, intent.list, intent.nodes) }
             is SchedulerIntent.ClearCategoryPriority ->
@@ -2202,7 +2216,9 @@ object SchedulerReducer {
     }
 
     /** The formula of an element ([org.example.project.scheduler.domain.GraphFormulas]): every list it writes — the tree, the links, the notes, the rules — in one History Unit. */
-    private fun reduceSetElementFormula(state: SchedulerState, intent: SchedulerIntent.SetElementFormula): SchedulerState {
+    private fun reduceSetElementFormula(
+        state: SchedulerState, intent: SchedulerIntent.SetElementFormula, label: String = "Formula", more: (SchedulerState) -> SchedulerState = { it },
+    ): SchedulerState {
         fun refused(why: String) = org.example.project.scheduler.domain.EditRefusal.refused(state, null, "Refused: this cannot be its formula", why)
         val formula = org.example.project.scheduler.domain.GraphFormulaText.decode(intent.formula) ?: return refused("It is not a formula")
         val steps = org.example.project.scheduler.domain.GraphFormulas.intents(state, intent.element, formula).getOrElse { return refused(it.message.orEmpty()) }
@@ -2212,13 +2228,14 @@ object SchedulerReducer {
             next.editRefusal?.let { if (it !== after.editRefusal) return refused(it.why) }
             after = next
         }
+        after = more(after)
         org.example.project.scheduler.domain.GraphFormulas.impossible(state, after)?.let { return refused(it) }
         val parts = listOfNotNull(
             MdElementsDelta(state.mdElements, after.mdElements).takeIf { state.mdElements != after.mdElements },
             ElementLinksDelta(state.elementLinks, after.elementLinks).takeIf { state.elementLinks != after.elementLinks },
-            SettingsDelta.of(state, after, "Formula").takeIf { !it.isEmpty() },
+            SettingsDelta.of(state, after, label).takeIf { !it.isEmpty() },
         )
-        return if (parts.isEmpty()) state else commitDelta(state, CompositeDelta(parts, "Formula"), committed = after.copy(histories = state.histories))
+        return if (parts.isEmpty()) state else commitDelta(state, CompositeDelta(parts, label), committed = after.copy(histories = state.histories))
     }
 
     /** A change of what elements have in their lists ([org.example.project.scheduler.domain.Associations], [org.example.project.scheduler.domain.ElementCategories]): what the md elements hold of it and the rows, one History Unit. */

@@ -226,6 +226,46 @@ object GraphFormulas {
         return Result.success(out)
     }
 
+    // ----- Quick add ----------------------------------------------------------------------------------
+
+    /**
+     * User 2027-01-02: **a child quickly added to a parent has the formula "my direct parent is" it**, so stands right under it wherever it is; added to another, *"my
+     * direct parent is P or Q"*. The formula of [element] with [parent] among its direct parents ([on]) or no longer.
+     */
+    fun withParent(state: SchedulerState, element: String, parent: String, on: Boolean): GraphFormula {
+        val (right, rest) = GraphFormula.partsOf(of(state, element)).partition { directParentsIn(it) != null }
+        val parents = right.flatMap { directParentsIn(it).orEmpty() }.let { if (on) it + parent else it - parent }.distinct()
+        return GraphFormula.and(listOfNotNull(parents.takeIf { it.isNotEmpty() }?.let { of -> GraphFormula.or(of.map { GraphFormula.Has(Where.DirectParent, it) }) }) + rest)
+    }
+
+    /** The elements [parent] is a direct parent of, by their formulas ([parentsOf]). */
+    fun directChildren(state: SchedulerState, parent: String): List<String> {
+        val task = TaskLanes.taskOf(parent)
+        val inTree = if (task == null) emptyList() else state.cells.values.filter { it.taskId != null && SchedulerDomain.parentTaskIdOfList(state, it.parentListId) == task }.map { SearchDomain.taskKey(it.taskId!!) }
+        val linked = if (ElementTree.kindOf(parent) == SearchDomain.Kind.Category) emptyList() else state.elementLinks.filter { it.parent == parent }.map { it.child }
+        val right = state.graphRules.filter { it.kind == GraphRule.Kind.Formula }.map { it.element }.distinct().filter { parent in rightUnder(state, it) }
+        return (inTree + linked + right).distinct().filter { !ElementDefaults.isCreationKey(it) && !isGone(state, it) && parent in parentsOf(state, it) }
+    }
+
+    /** The sub-list most of the children of [parent] are in, which a child quickly added joins unless told not to; null: they are in none. */
+    fun siblingsList(state: SchedulerState, parent: String): String? {
+        val index = ElementCategories.subListIndex(state)
+        return (directChildren(state, parent) + ElementCategories.membersOf(state, parent)).distinct().mapNotNull { index[it] }
+            .groupingBy { it }.eachCount().entries.sortedWith(compareBy({ -it.value }, { it.key })).firstOrNull()?.key
+    }
+
+    /** [state], where [child] is now under [parent], with it in the sub-list [list]. One in another the user made stays in that one. */
+    fun besideSiblings(state: SchedulerState, child: String, parent: String, list: String?): SchedulerState {
+        // (the one the siblings of the task tree make of themselves is theirs to join: [SiblingsAsSubLists])
+        if (list == null || list.startsWith(SiblingsAsSubLists.PREFIX)) return state
+        if (ElementCategories.subListIndex(state)[child]?.startsWith(SiblingsAsSubLists.PREFIX) == false) return state
+        val members = state.categorySubLists.filter { it.list == list }.map { it.element }
+        // Under a task a task has what the sub-list is associated to by its place.
+        if (TaskLanes.taskOf(child) != null && TaskLanes.taskOf(parent) != null)
+            return state.copy(categorySubLists = state.categorySubLists.filterNot { it.element == child } + CategorySubListMember(child, list))
+        return ElementCategories.withSubList(state, members.take(1), members + child)
+    }
+
     // ----- Where they put the elements ----------------------------------------------------------------
 
     private class Memo(val on: List<Any>, val value: Graph?)

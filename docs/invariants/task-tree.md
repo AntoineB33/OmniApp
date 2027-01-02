@@ -2438,6 +2438,11 @@ suggestions before it was ever entered.
   - **The direct parent of a task is any element** (user 2027-01-02). A task is a place in the tree, a category object a `Formula` row, anything else a link as "Parents" makes it. They are
     its places side by side: a link to a note was read as a category before, above it everywhere. What is right under no task has no time of the root of all trees.
   - **Agent reading**, for the user to overrule: a place has one direct parent, so "P and Q" is refused there.
+  - **Quick add: "Direct children"** in an element's actions (user 2027-01-02: *"only when the direct parent is P, which adds it to all the occurrences of P as well"*;
+    `SchedulerIntent.QuickAddChild`, `GraphFormulas.withParent`). A child added to P has "direct parent P" in its formula, the rest of it kept; added to Q too, "P or Q"; taken out
+    there, it no longer has it. One unit. What is above P can change with no error. **Where P's children are in a sub-list, it joins it unless the box is unticked**
+    (`siblingsList`: the one most of them are in); one already in another sub-list the user made stays in that one. Adding a row in the task tree says the same of a task.
+    **Known limit**: a task added without its siblings, undone and redone, joins them (`SiblingsAsSubLists.afterEdit` reads a redo as an arrival).
   - **Not covered**: what the ascendants *start with*; an "or" one side of which needs two unrelated elements above at once; where an ancestor has several
     ways up, what is above it is read from all of them. The priority of an element that is no task does not read these places (`ElementPriorities`).
 - **CATEGORY SUB-LISTS SHAPE THAT TREE** (user 2026-12-28, `docs/general/directed graph.md`; `CategoryLayout`, `ElementCategories`,
