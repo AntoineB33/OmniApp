@@ -338,10 +338,10 @@ object ElementTree {
     /**
      * `docs/general/directed graph.md`: **the "direct parents" list of each element** that has one, by key: the elements it must stand right
      * under ([CategoryLayout]) — those "Parents" adds, but the category objects, which are its categories. One the account no longer
-     * holds is none. A task's are its places in the tree, and not here.
+     * holds is none. Of a task, those that are no task: under the others it is in the tree (user 2027-01-02: a task's direct parent need be no task).
      */
     fun linkedParents(state: SchedulerState): Map<String, List<String>> {
-        val links = state.elementLinks.filter { it.child != it.parent && kindOf(it.parent) != Kind.Category && kindOf(it.child) != Kind.Task }
+        val links = state.elementLinks.filter { it.child != it.parent && kindOf(it.parent) != Kind.Category }
         if (links.isEmpty()) return emptyMap()
         val held = SearchDomain.resolve(state, links.map { it.parent }.distinct(), { emptyMap() }).mapTo(HashSet(), SearchDomain::keyOf)
         return links.filter { it.parent in held }.groupBy({ it.child }, { it.parent })
@@ -350,8 +350,11 @@ object ElementTree {
     /** [linkedParents], and what each element, a task too, is right under by its formula ([GraphFormulas.Graph.placesOf]). */
     fun directParents(state: SchedulerState): Map<String, List<String>> {
         val linked = linkedParents(state)
-        val placed = GraphFormulas.graphOf(state)?.placed ?: return linked
-        return linked + placed.mapValues { (key, of) -> (linked[key].orEmpty() + of).distinct() }
+        val placed = GraphFormulas.graphOf(state)?.placed.orEmpty()
+        val all = if (placed.isEmpty()) linked else linked + placed.mapValues { (key, of) -> (linked[key].orEmpty() + of).distinct() }
+        // (a task right under an element that is no task has its places in the tree beside it)
+        return if (all.keys.none { kindOf(it) == Kind.Task }) all
+        else all.mapValues { (key, of) -> if (kindOf(key) == Kind.Task) (GraphFormulas.parentsOf(state, key) + of).distinct() else of }
     }
 
     /** **Every element above another in the graph**, by key: its categories and its direct parents, and what is above those. */
@@ -383,9 +386,11 @@ object ElementTree {
         for (task in state.tasks.values) task.categoryIds.forEach { add(SearchDomain.taskKey(task.id), categoryKey(it)) }
         for (panel in state.panels) panel.categoryIds.forEach { add(blockKey(panel.id), categoryKey(it)) }
         // (any other link is a direct parent: [directParents])
-        for (link in state.elementLinks) if (kindOf(link.parent) == Kind.Category || kindOf(link.child) == Kind.Task) add(link.child, link.parent)
+        for (link in state.elementLinks) if (kindOf(link.parent) == Kind.Category) add(link.child, link.parent)
         for (link in state.elementCategories) add(link.child, link.parent)
-        for ((task, parents) in inTree) parents.forEach { add(SearchDomain.taskKey(task), it) }
+        // (of a task right under another element too, the one it is under in the tree is one of its places, and not above it in the others)
+        val right = directParents(state)
+        for ((task, parents) in inTree) if (SearchDomain.taskKey(task) !in right) parents.forEach { add(SearchDomain.taskKey(task), it) }
         // (a child link names an md element there is: held)
         for ((md, parents) in MdDomain.parentIndex(state.mdElements)) direct.getOrPut(md, ::ArrayList) += parents
         return { key ->

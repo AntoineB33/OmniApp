@@ -2212,6 +2212,7 @@ object SchedulerReducer {
             next.editRefusal?.let { if (it !== after.editRefusal) return refused(it.why) }
             after = next
         }
+        org.example.project.scheduler.domain.GraphFormulas.impossible(state, after)?.let { return refused(it) }
         val parts = listOfNotNull(
             MdElementsDelta(state.mdElements, after.mdElements).takeIf { state.mdElements != after.mdElements },
             ElementLinksDelta(state.elementLinks, after.elementLinks).takeIf { state.elementLinks != after.elementLinks },

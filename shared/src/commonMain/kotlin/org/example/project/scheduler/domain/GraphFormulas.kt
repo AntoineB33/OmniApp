@@ -16,7 +16,8 @@ import org.example.project.scheduler.state.SchedulerState
  *   one about descendants — is a [GraphRule.Kind.Formula] row, as written.
  * - **Such a part places the element** ([Graph.placesOf]): right under each element it names, above, where the whole formula is true, the
  *   highest first; not again under one it is under already. An element the task tree or "Parents" puts somewhere stays there.
- * - **It is true wherever the element stands**: an edit that would make one false is refused ([broken], [GraphRules.settle]).
+ * - **It is true wherever the element stands**: an edit that would make one false is refused ([broken], [GraphRules.settle]). So is one after which two
+ *   elements would each have to be under the other ([impossible]; user 2027-01-02: *"it is impossible … it isn't applied and an error message appears"*).
  */
 object GraphFormulas {
     private val OF_NODES = setOf(Where.Ascendant, Where.Descendant)
@@ -111,8 +112,9 @@ object GraphFormulas {
 
     /** What [element] is right under where the task tree or "Parents" says it, a task created as no one's child aside, and itself, in a loop. */
     fun parentsOf(state: SchedulerState, element: String): List<String> {
-        val task = TaskLanes.taskOf(element) ?: return ElementTree.linkedParents(state)[element].orEmpty() - element
-        return state.cells.values.filter { it.taskId == task && SchedulerDomain.isPopulatedCell(state, it.id) && !TaskLanes.isTimelessRow(state, it) }.sortedBy { it.id.value }
+        val linked = ElementTree.linkedParents(state)[element].orEmpty() + rightUnder(state, element).filterNot { isGone(state, it) }
+        val task = TaskLanes.taskOf(element) ?: return linked.distinct() - element
+        return linked + state.cells.values.filter { it.taskId == task && SchedulerDomain.isPopulatedCell(state, it.id) && !TaskLanes.isTimelessRow(state, it) }.sortedBy { it.id.value }
             .mapNotNull { SchedulerDomain.parentTaskIdOfList(state, it.parentListId) }.map(SearchDomain::taskKey).distinct() - element
     }
 
@@ -130,12 +132,40 @@ object GraphFormulas {
         for (where in OF_NODES) described(state, GraphRules.described(listFor(where), element))?.let { out += GraphFormula.Not(GraphFormula.HasAny(where, it)) }
         if (GraphRules.allowsOthers(state, element)) out += GraphFormula.Others(described(state, element))
         siblingsOf(state, element).takeIf { it.isNotEmpty() }?.let { out += GraphFormula.OnlySiblings(it) }
-        return GraphFormula.and(out)
+        val gone = HashMap<String, Boolean>()
+        return GraphFormula.without(GraphFormula.and(out)) { key -> gone.getOrPut(key) { isGone(state, key) } } ?: GraphFormula.NOTHING
     }
 
-    /** The parts of the formula of [element] that are rows of their own. */
-    fun rest(state: SchedulerState, element: String): List<GraphFormula> =
+    /** The parts of the formula of [element] that are rows of their own, [rightUnder] aside. */
+    fun rest(state: SchedulerState, element: String): List<GraphFormula> = rowsOf(state, element).filter { directParentsIn(it) == null }
+
+    private fun rowsOf(state: SchedulerState, element: String): List<GraphFormula> =
         state.graphRules.filter { it.kind == GraphRule.Kind.Formula && it.element == element }.mapNotNull { GraphFormulaText.decode(it.other) }
+
+    /** The direct parents of [element] neither the tree nor "Parents" can hold: the category objects, which are links as categories. */
+    private fun rightUnder(state: SchedulerState, element: String): List<String> = rowsOf(state, element).flatMap { directParentsIn(it).orEmpty() }
+
+    /** The elements [formula] says one of is the direct parent, where it says nothing else. */
+    private fun directParentsIn(formula: GraphFormula): List<String>? =
+        (if (formula is GraphFormula.Or) formula.of else listOf(formula)).map { (it as? GraphFormula.Has)?.takeIf { h -> h.where == Where.DirectParent }?.key ?: return null }
+
+    /** Whether [key] names an element the account no longer holds: nothing is said of it (user 2027-01-02). Of a kind that comes and goes on its own, no. */
+    fun isGone(state: SchedulerState, key: String): Boolean {
+        val id = key.substringAfter('/')
+        return when (ElementTree.kindOf(key)) {
+            SearchDomain.Kind.Task -> org.example.project.scheduler.model.TaskId(id) !in state.tasks
+            SearchDomain.Kind.Category -> state.categories.none { it.id.value == id }
+            SearchDomain.Kind.Md -> state.mdElements.none { it.id == id }
+            SearchDomain.Kind.Alarm -> state.alarms.none { it.id == id }
+            SearchDomain.Kind.Timer -> state.timers.none { it.id == id }
+            SearchDomain.Kind.Chrono -> state.chronos.none { it.id == id }
+            SearchDomain.Kind.Quota -> state.quotas.none { it.id == id }
+            SearchDomain.Kind.WorkplaceSetup -> state.workplaceSetups.none { it.id == id }
+            SearchDomain.Kind.Audio -> state.audios.none { it.id == id }
+            SearchDomain.Kind.Playlist -> state.playlists.none { it.id == id }
+            else -> false
+        }
+    }
 
     private fun siblingsOf(state: SchedulerState, element: String): List<String> =
         if (ElementCategories.inCategoryTree(state)[element] == null) emptyList() else ElementCategories.besides(state, element)
@@ -162,15 +192,15 @@ object GraphFormulas {
         val out = ArrayList<(SchedulerState) -> List<SchedulerIntent>>()
         val (parents, wanted) = parentsOf(state, element) to to.parents.orEmpty()
         val task = TaskLanes.taskOf(element)
+        fun isCategory(key: String): Boolean = ElementTree.kindOf(key) == SearchDomain.Kind.Category
         for (parent in wanted - parents.toSet()) {
-            if (task != null && TaskLanes.taskOf(parent) == null) return refused("The direct parent of a task is a task: write \"ascendants\" for anything else")
-            if (ElementTree.kindOf(parent) == SearchDomain.Kind.Category) return refused("A category is above what is in it, not its direct parent: write \"ascendants\"")
+            if (isCategory(parent)) continue
             if (!ElementTree.canLink(state, parent, element)) return refused("It cannot be put right under one of these")
             out += { s -> ElementTree.parentIntents(s, listOf(element), parent, on = true) }
         }
-        val leaving = parents.filter { it !in wanted }
+        val leaving = parents.filter { it !in wanted && !isCategory(it) }
         // A task keeps a row somewhere: with no parent left, the one under the root of all trees that holds none of its time.
-        if (task != null && leaving.isNotEmpty() && wanted.isEmpty()) {
+        if (task != null && leaving.any { TaskLanes.taskOf(it) != null } && wanted.none { TaskLanes.taskOf(it) != null }) {
             val root = SearchDomain.taskKey(WellKnownIds.ROOT_TASK)
             if (root !in parents && state.cells.values.none { it.taskId == task && it.parentListId == state.rootListId }) out += { listOf(SchedulerIntent.AddTaskPath(task, WellKnownIds.ROOT_TASK)) }
             out += { s -> s.cells.values.filter { it.taskId == task && it.parentListId == s.rootListId }.flatMap { cell -> cell.priorityWeights.indices.filter { cell.priorityWeights[it] > 0.0 }.map { SchedulerIntent.SetPriorityWeight(cell.id, it, 0.0) } } }
@@ -190,7 +220,7 @@ object GraphFormulas {
             out += { listOf(SchedulerIntent.SetCategorySubList(listOf(element), if (with.isEmpty()) beside.toList() else listOf(element) + with)) }
         }
         for ((of, kind) in GraphRules.listsOf(element)) {
-            val others = if (kind == GraphRule.Kind.Formula) to.rest.map(GraphFormulaText::encode) else to.rules[of to kind].orEmpty().toList()
+            val others = if (kind == GraphRule.Kind.Formula) (to.rest + listOfNotNull(wanted.filter(::isCategory).takeIf { it.isNotEmpty() }?.let { of -> GraphFormula.or(of.map { GraphFormula.Has(Where.DirectParent, it) }) })).map(GraphFormulaText::encode) else to.rules[of to kind].orEmpty().toList()
             if (others.toSet() != GraphRules.of(state, of, kind).toSet()) out += { listOf(SchedulerIntent.SetGraphRules(of, kind, others)) }
         }
         return Result.success(out)
@@ -212,16 +242,21 @@ object GraphFormulas {
     }
 
     class Graph internal constructor(private val state: SchedulerState) {
-        private val held: Set<String> by lazy { state.tasks.keys.mapTo(HashSet(), SearchDomain::taskKey) + state.categories.map { ElementTree.categoryKey(it.id) } + state.mdElements.map { SearchDomain.Kind.Md.name + "/" + it.id } }
-        private val read = setOf(SearchDomain.Kind.Task, SearchDomain.Kind.Category, SearchDomain.Kind.Md)
-        private fun gone(key: String): Boolean = ElementTree.kindOf(key) in read && key !in held
+        private val known = HashMap<String, Boolean>()
+        private fun gone(key: String): Boolean = known.getOrPut(key) { isGone(state, key) }
 
         /** The parts of each element that are rows of their own, what they say of elements that are gone left out. */
-        private val parts: Map<String, List<GraphFormula>> = state.graphRules.filter { it.kind == GraphRule.Kind.Formula && !gone(it.element) }.groupBy { it.element }
+        private val rows: Map<String, List<GraphFormula>> = state.graphRules.filter { it.kind == GraphRule.Kind.Formula && !gone(it.element) }.groupBy { it.element }
             .mapValues { (_, rows) -> rows.sortedBy { it.id }.mapNotNull { row -> GraphFormulaText.decode(row.other)?.let { GraphFormula.without(it, ::gone) } } }.filterValues { it.isNotEmpty() }
 
-        /** What each is right under, where the tree and "Parents" put it. */
+        private val parts: Map<String, List<GraphFormula>> = rows.mapValues { (_, of) -> of.filter { directParentsIn(it) == null } }.filterValues { it.isNotEmpty() }
+        /** [rightUnder], of each that has some. */
+        private val right: Map<String, List<String>> = rows.mapValues { (_, of) -> of.flatMap { directParentsIn(it).orEmpty() }.distinct() }.filterValues { it.isNotEmpty() }
+
+        /** What each is right under, where the tree, "Parents" and its formula put it. */
         private val direct = HashMap<String, LinkedHashSet<String>>()
+        /** The same, the places that close a loop ([TaskLoops]) with them. */
+        private val said = HashMap<String, LinkedHashSet<String>>()
         /** Its categories, those its parents in the tree are to it aside. */
         private val categories = HashMap<String, Set<String>>()
 
@@ -229,11 +264,66 @@ object GraphFormulas {
             val closing = TaskLoops.of(state)
             for (cell in state.cells.values.sortedBy { it.id.value }) {
                 val task = cell.taskId ?: continue
-                if (!SchedulerDomain.isPopulatedCell(state, cell.id) || SchedulerDomain.isRootTask(task) || cell.id in closing.cells || TaskLanes.isTimelessRow(state, cell)) continue
-                direct.getOrPut(SearchDomain.taskKey(task), ::LinkedHashSet) += SearchDomain.taskKey(SchedulerDomain.parentTaskIdOfList(state, cell.parentListId) ?: continue)
+                if (!SchedulerDomain.isPopulatedCell(state, cell.id) || SchedulerDomain.isRootTask(task) || TaskLanes.isTimelessRow(state, cell)) continue
+                val parent = SearchDomain.taskKey(SchedulerDomain.parentTaskIdOfList(state, cell.parentListId) ?: continue)
+                said.getOrPut(SearchDomain.taskKey(task), ::LinkedHashSet) += parent
+                if (cell.id !in closing.cells) direct.getOrPut(SearchDomain.taskKey(task), ::LinkedHashSet) += parent
             }
-            for ((child, over) in ElementTree.linkedParents(state)) direct.getOrPut(child, ::LinkedHashSet) += over
-            for ((child, over) in ElementCategories.directIndex(state)) (over - direct[child].orEmpty() - child).let { if (it.isNotEmpty()) categories[child] = it }
+            for (of in listOf(ElementTree.linkedParents(state), right)) for ((child, over) in of) for (on in listOf(said, direct)) on.getOrPut(child, ::LinkedHashSet) += over
+            for ((child, over) in ElementCategories.directIndex(state)) (over - said[child].orEmpty() - child).let { if (it.isNotEmpty()) categories[child] = it }
+        }
+
+        // ----- Which can stand somewhere, each after what it must be under -----------------------------
+
+        /** What each must be under, each to be true at once. */
+        private fun asked(key: String): List<GraphFormula> {
+            val each = lists[key]?.let { nodes[it] }.orEmpty()
+            val out = ArrayList<GraphFormula>()
+            said[key]?.let { of -> out += GraphFormula.or(of.map { GraphFormula.Has(Where.DirectParent, it) }) }
+            categories[key]?.filter { it !in each }?.mapTo(out) { GraphFormula.Has(Where.Ascendant, it) }
+            if (each.isNotEmpty()) out += GraphFormula.or(each.map { GraphFormula.Has(Where.Ascendant, it) })
+            return out + parts[key].orEmpty()
+        }
+
+        /** The nodes of the sub-lists that have several: one of them is above each of its elements. */
+        private val nodes: Map<String, Set<String>> =
+            state.graphRules.filter { it.kind == GraphRule.Kind.EachNode && !gone(it.other) }.groupBy({ it.element }, { it.other }).mapValues { it.value.toSet() }.filterValues { it.size > 1 }
+
+        private val lists: Map<String, String> = if (nodes.isEmpty()) emptyMap() else ElementCategories.inCategoryTree(state)
+
+        private fun canBe(formula: GraphFormula, on: (String) -> Boolean): Boolean = when (formula) {
+            is GraphFormula.Has -> (formula.where != Where.Ascendant && formula.where != Where.DirectParent) || on(formula.key)
+            is GraphFormula.And -> formula.of.all { canBe(it, on) }
+            is GraphFormula.Or -> formula.of.any { canBe(it, on) }
+            else -> true
+        }
+
+        /** The elements in the order they can be put in the graph, each after enough of what it asks for. */
+        private val rank = HashMap<String, Int>()
+
+        /** **Those nothing can place**: each must be under one that must be under it, in some way. With what they ask. */
+        private val stuck: Map<String, List<GraphFormula>>
+
+        init {
+            val waiting = (said.keys + categories.keys + parts.keys).sorted().associateWithTo(LinkedHashMap()) { asked(it) }
+            do {
+                val ready = waiting.filterValues { of -> of.all { f -> canBe(f) { it !in waiting } } }.keys
+                for (key in ready) { rank[key] = rank.size; waiting -= key }
+            } while (ready.isNotEmpty())
+            stuck = waiting
+        }
+
+        /** Some elements each of which must be under the next, the last under the first; none of [but]. Null: there are none. */
+        fun circle(but: Graph?): List<String>? {
+            val from = stuck.keys.firstOrNull { it !in but?.stuck.orEmpty() } ?: return null
+            val way = ArrayList<String>()
+            var key = from
+            while (key !in way) {
+                way += key
+                // (one is missing for every one there is: it is stuck for that)
+                key = stuck.getValue(key).first { f -> !canBe(f) { it !in stuck } }.let { f -> GraphFormula.askedAbove(f).first { it in stuck } }
+            }
+            return way.subList(way.indexOf(key), way.size)
         }
 
         private val places = HashMap<String, List<String>>()
@@ -244,7 +334,9 @@ object GraphFormulas {
         private var settled = false
 
         init {
-            val keys = parts.keys.sorted()
+            val keys = parts.keys.sortedWith(compareBy({ rank[it] ?: Int.MAX_VALUE }, { it }))
+            // First under what needs none of those after it, so that each has a place; then wherever else it can be.
+            for (key in keys) places[key] = placesFor(key) { (rank[it] ?: -1) < (rank[key] ?: -1) }
             for (key in keys) places[key] = placesFor(key)
             // Where they stand says what is below each, which a formula can ask about: read once more with it.
             if (parts.values.any { of -> of.any { GraphFormula.asks(it, FROM_BELOW) } }) {
@@ -288,10 +380,10 @@ object GraphFormulas {
                 over.any { o -> key in GraphRules.of(state, o, GraphRule.Kind.AntiSub) || those(o, GraphRule.Kind.AntiSub)?.let { GraphFormula.holds(it, at) } == true }
         }
 
-        private fun placesFor(key: String): List<String> {
+        private fun placesFor(key: String, among: (String) -> Boolean = { true }): List<String> {
             val formulas = parts.getValue(key)
             if (!direct[key].isNullOrEmpty()) return emptyList()
-            val of = formulas.flatMapTo(LinkedHashSet(), GraphFormula::askedAbove)
+            val of = formulas.flatMapTo(LinkedHashSet(), GraphFormula::askedAbove).filter(among)
             if (of.isEmpty()) return emptyList()
             val categories = categories[key].orEmpty()
             // (nothing is under itself: of two that would each be under the other, the first read is above)
@@ -325,7 +417,7 @@ object GraphFormulas {
         fun placesOf(key: String): List<String> = places[key].orEmpty()
 
         /** Every element a formula places, with what it is under. */
-        val placed: Map<String, List<String>> get() = places.filterValues { it.isNotEmpty() }
+        val placed: Map<String, List<String>> = (places.keys + right.keys).associateWith { (right[it].orEmpty() + places[it].orEmpty()).distinct() }.filterValues { it.isNotEmpty() }
 
         /** Whether the formula of [key] is true right under [parent], [up] being above it there. */
         fun holdsAt(key: String, parent: String, up: Set<String>): Boolean = parts[key]?.let { of -> At(key, parent, up + parent).let { at -> of.all { GraphFormula.holds(it, at) } } } ?: true
@@ -355,6 +447,19 @@ object GraphFormulas {
             }
             return out
         }
+    }
+
+    /**
+     * Why [after], an edit of [before], cannot be: elements that each would have to be under another of them, which no graph can satisfy. Null: it can, or could
+     * not before either (two devices merged).
+     */
+    fun impossible(before: SchedulerState, after: SchedulerState): String? {
+        fun of(state: SchedulerState) = graphOf(state) ?: Graph(state)
+        val graph = of(after)
+        graph.circle(null) ?: return null
+        val circle = graph.circle(of(before)) ?: return null
+        val names = Names(after)
+        return "it is impossible: " + circle.indices.joinToString(", and ") { i -> "\"" + names.of(circle[i]) + "\" would have to be under \"" + names.of(circle[(i + 1) % circle.size]) + "\"" }
     }
 
     /** What is false of the formulas of [state]. */

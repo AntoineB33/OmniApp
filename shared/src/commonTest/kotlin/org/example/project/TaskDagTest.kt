@@ -418,10 +418,12 @@ class TaskDagTest {
         assertEquals(listOf(0.75, 1.0, 0.5, 1.0, 0.0), listOf("main", "P", "X", "Y", "Q").map { kotlin.math.round(of(it) * 1e9) / 1e9 })
     }
 
-    /** No DAG has two tasks each above the other: the link that closes the loop counts for nothing, whichever was given first. */
+    /** No DAG has two tasks each above the other: refused (user 2027-01-02); where two devices made it, the link that closes the loop counts for nothing. */
     @Test
     fun two_tasks_that_are_each_a_category_of_the_other() {
-        for (s in listOf(created("A", "B").categories("A", "main", "B").categories("B", "A"), created("A", "B").categories("B", "A").categories("A", "main", "B"))) {
+        val (a, b) = created("A", "B").let { it.categories("A", "main", "B") to it.categories("B", "A") }
+        for (refused in listOf(a.categories("B", "A"), b.categories("A", "main", "B"))) assertTrue("impossible" in refused.editRefusal!!.why)
+        for (s in listOf(a.copy(elementCategories = a.elementCategories + b.elementCategories), a.copy(elementCategories = b.elementCategories + a.elementCategories))) {
             assertEquals(1.0, s.of("A"), 1e-9)
             assertEquals(1.0, s.of("B"), 1e-9)
             assertEquals(setOf(s.id("B")), SchedulerDomain.schedulableLeaves(s).toSet())

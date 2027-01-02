@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### Formulas: impossible circles, deletions, and any parent for a task — 2027-01-02
+
+User: *"If formulas say E1 must be under E2 and E2 must be under E1, it is impossible. When the user creates such formula, it isn't applied and an error message appears."*; on
+"a task's direct parent must be a task": *"No"*. (`docs/invariants/task-tree.md` § *The formula of an element*)
+- Such a circle is refused, through any number of elements, in a formula or in the list of categories. Before, one of them went above.
+- A refused formula stays as typed, with the reason under the field.
+- A task's direct parent can be a note, a category or anything else. A task already linked to one by "Parents" stands there beside its place in the tree; the tree had it under both at once.
+- A deleted note, alarm, audio… is no longer named by a formula; it was true of tasks alone.
+- `GraphFormulasTest`, `TaskDagTest`. Client rebuild; no Supabase deploy.
+
 ### Formulas: where an element stands in the graph — 2027-01-02
 
 User: *"Start the formulas"*, of `docs/general/directed graph.md`: *"Any element can have formulas to define how to be placed in the graph."* (`docs/invariants/task-tree.md`)

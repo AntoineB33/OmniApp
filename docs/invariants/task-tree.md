@@ -2404,7 +2404,7 @@ suggestions before it was ever entered.
   `ElementTree.categoriesAbove`): each element once in it, what is above it being its categories and what those are in. **A
   category stands under its own categories wherever it is** (`CategoryDag`'s `over`, 2026-12-30: *"Every element in the DAG must have
   all the elements in its "category" list to be in its ascendants"*), and may stand under others; of two that are each in the other,
-  which no DAG can satisfy, the first is above. That costs seldom a node more than there could be (`CategoryDagTest`). A node is its
+  which no DAG can satisfy (refused as an edit since 2027-01-02, but two devices can make it), the first is above. That costs seldom a node more than there could be (`CategoryDagTest`). A node is its
   category's own row, drawn under each node right above it ("also in …" names the others) with how many elements it holds;
   what has no category stays at the root. **No other row opens on anything**, a task's sub-tree included, and wears no arrow.
   Typed into, every row flat. It is a `NavigationTree` like "Tree to navigate", over which it wins, and is left out of the
@@ -2429,8 +2429,14 @@ suggestions before it was ever entered.
     under one it is under already. `TaskLanes.Under.eachOf` gives these places to the scheduler and the priorities, `ElementTree.directParents` to the category tree. What the
     tree or "Parents" places stays there, and its formula is only checked.
   - **It is true wherever the element stands**: an edit that makes a part false is refused (`GraphRules.settle`); one already false (a merge of two devices) is let be.
-  - **Agent readings**, for the user to overrule: of two elements that would each be under the other, the first by key is above; what a formula says of an element that
-    is deleted is dropped from it; the direct parent of a task is a task; a place has one direct parent, so "P and Q" is refused there.
+  - **Elements that would each have to be under the other are refused** (user 2027-01-02: *"it is impossible. When the user creates such formula, it isn't applied and an error
+    message appears"*; `GraphFormulas.impossible`), through any number of others and by the old lists too. An "or" with a way out is no circle: it is found by what can be placed
+    after what (`Graph.rank`). A loop of the task tree alone is drawn as before (`TaskLoops`), and one that two devices merged is let be.
+  - **A deleted element is no longer in any formula** (user 2027-01-02: *"Only if the user deleted it without using default rules that would modify the formulas"*; `isGone`). No default
+    rule modifies formulas yet: one that does goes before this.
+  - **The direct parent of a task is any element** (user 2027-01-02). A task is a place in the tree, a category object a `Formula` row, anything else a link as "Parents" makes it. They are
+    its places side by side: a link to a note was read as a category before, above it everywhere. What is right under no task has no time of the root of all trees.
+  - **Agent reading**, for the user to overrule: a place has one direct parent, so "P and Q" is refused there.
   - **Not covered**: what the ascendants *start with*; an "or" one side of which needs two unrelated elements above at once; where an ancestor has several
     ways up, what is above it is read from all of them. The priority of an element that is no task does not read these places (`ElementPriorities`).
 - **CATEGORY SUB-LISTS SHAPE THAT TREE** (user 2026-12-28, `docs/general/directed graph.md`; `CategoryLayout`, `ElementCategories`,

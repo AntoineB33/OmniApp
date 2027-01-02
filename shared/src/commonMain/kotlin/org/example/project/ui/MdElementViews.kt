@@ -704,10 +704,16 @@ internal fun FormulaField(state: SchedulerState, keys: List<String>, run: (Searc
         val typed = draft ?: return
         if (typed == written) { draft = null; wrong = null; return }
         val read = names.read(typed)
-        wrong = read.error ?: keys.firstNotNullOfOrNull { GraphFormulas.intents(state, it, read.formula!!).exceptionOrNull()?.message }
+        val intents = read.formula?.let { f -> keys.map { org.example.project.scheduler.state.SchedulerIntent.SetElementFormula(it, org.example.project.scheduler.domain.GraphFormulaText.encode(f)) } }.orEmpty()
+        // (tried first: what is refused stays as typed, with the reason)
+        var tried = state
+        wrong = read.error ?: intents.firstNotNullOfOrNull { intent ->
+            val next = org.example.project.scheduler.state.SchedulerReducer.reduce(tried, intent)
+            next.editRefusal?.takeIf { it !== tried.editRefusal }?.why.also { tried = next }
+        }?.replaceFirstChar { it.uppercase() }
         if (wrong == null) {
             draft = null
-            for (key in keys) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetElementFormula(key, org.example.project.scheduler.domain.GraphFormulaText.encode(read.formula!!))))
+            for (intent in intents) run(SearchDomain.AddedCommand.Raw(intent))
         }
     }
     OutlinedTextField(

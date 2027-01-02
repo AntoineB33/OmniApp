@@ -238,7 +238,75 @@ class GraphFormulasTest {
         assertTrue(s.of("A") > 0.0 && s.of("B") > 0.0)
     }
 
+    /** User 2027-01-02: *"If formulas say E1 must be under E2 and E2 must be under E1, it is impossible … it isn't applied and an error message appears."* */
+    @Test
+    fun two_elements_that_must_each_be_under_the_other_are_refused() {
+        fun refusedAs(before: SchedulerState, after: SchedulerState, what: String) {
+            assertTrue("impossible" in assertNotNull(after.editRefusal, what).why, what + ": " + after.editRefusal)
+            assertEquals(listOf(before.graphRules, before.elementCategories, before.cells), listOf(after.graphRules, after.elementCategories, after.cells), what)
+        }
+        val s = created("A", "B", "C", "X").under("main", "X")
+        val one = s.accepted("A", "ascendants \"B\"")
+        refusedAs(one, one.formula("B", "ascendants \"A\""), "right away")
+        refusedAs(one, one.formula("B", "direct parent \"A\""), "by the tree")
+        refusedAs(one, one.formula("B", "ascendants (\"A\" or \"C\") and ascendants \"A\""), "in an or")
+        refusedAs(one, one.then(SchedulerIntent.SetElementCategories(one.key("B"), listOf(one.key("A")))), "by the list of categories")
+        // By a third, and by every side of an "or".
+        val two = one.accepted("B", "ascendants \"C\"")
+        refusedAs(two, two.formula("C", "ascendants (\"A\" or \"B\")"), "by a third")
+        val tree = s.accepted("A", "direct parent \"B\"")
+        refusedAs(tree, tree.formula("B", "direct parent \"A\""), "both in the tree")
+        // With a way out it is possible, whatever the order of the names: each stands where it can.
+        val out = two.accepted("C", "ascendants (\"A\" or \"X\")")
+        assertEquals(setOf("X"), out.places("C"))
+        val first = s.accepted("A", "ascendants (\"B\" or \"X\")").accepted("B", "ascendants \"A\"")
+        assertEquals(setOf("X"), first.places("A"))
+        assertTrue(GraphFormulas.broken(first).isEmpty())
+    }
+
+    /** Two devices can each have accepted one half: what they made together is kept, and what comes after is not refused for it. */
+    @Test
+    fun what_two_devices_made_impossible_does_not_stop_the_rest() {
+        val s = created("A", "B", "C")
+        val merged = s.copy(elementCategories = s.accepted("A", "ascendants \"B\"").elementCategories + s.accepted("B", "ascendants \"A\"").elementCategories)
+        assertEquals(listOf(s.key("C")), ElementCategories.of(merged.accepted("A", "ascendants \"B\" and \"C\""), s.key("A")).filter { it == s.key("C") })
+        assertNull(merged.accepted("A", "").editRefusal)
+    }
+
     // ----- Of any element -----------------------------------------------------------------------------
+
+    /** User 2027-01-02: *"A task's direct parent must be a task"* — *"No"*. */
+    @Test
+    fun a_task_can_be_right_under_any_element() {
+        val s0 = created("P", "T").under("main", "P").then(SchedulerIntent.CreateCategory("Home"))
+        val s = s0.copy(mdElements = listOf(MdElement("N", "# Note")))
+        fun drawn(of: SchedulerState): Set<String> {
+            val tree = SearchDomain.categoryTreeOf(of, SearchDomain.resolve(of, of.tasks.values.filter { it.title.isNotBlank() }.map { SearchDomain.taskKey(it.id) } + of.mdElements.map { "Md/" + it.id } + of.categories.map { ElementTree.categoryKey(it.id) }))
+            fun lines(row: SearchDomain.Result, on: String): List<String> = (on + "/" + row.name).let { at -> listOf(at) + tree.rowsOf[SearchDomain.nodeKeyOf(row)].orEmpty().flatMap { lines(it, at) } }
+            return tree.roots.flatMap { lines(it, "") }.filterTo(HashSet()) { it.endsWith("/T") }
+        }
+        val note = s.accepted("T", "direct parent \"Note\"")
+        assertEquals("direct parent \"Note\"", note.text("T"))
+        assertEquals(setOf("/Note/T"), drawn(note))
+        val home = s.accepted("T", "direct parent \"Home\"")
+        assertEquals("direct parent \"Home\"", home.text("T"))
+        assertEquals(setOf("/Home/T"), drawn(home))
+        // Out of the tree for it, back in it, and under all three at once; each one Ctrl+Z.
+        val task = note.accepted("T", "direct parent \"P\"")
+        assertEquals(listOf(s.key("P")), GraphFormulas.parentsOf(task, s.key("T")))
+        val again = task.accepted("T", "direct parent \"Note\"")
+        assertEquals(listOf("Md/N"), GraphFormulas.parentsOf(again, s.key("T")))
+        assertEquals(task.text("T"), again.then(SchedulerIntent.Undo).text("T"))
+        val all = task.accepted("T", "direct parent (\"P\" or \"Note\" or \"Home\")")
+        assertEquals(setOf("/Task trees/main/P/T", "/Note/T", "/Home/T"), drawn(all))
+        assertTrue(all.of("T") > 0.0)
+        val back = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(all)))
+        assertEquals(drawn(all), drawn(back))
+        // An element deleted, whatever it is, is no longer in a formula.
+        val gone = all.copy(mdElements = emptyList(), categories = emptyList())
+        assertEquals("direct parent \"P\"", gone.text("T"))
+    }
+
 
     @Test
     fun a_note_stands_under_each_note_its_formula_names() {
