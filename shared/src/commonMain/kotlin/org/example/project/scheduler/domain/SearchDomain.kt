@@ -7891,8 +7891,8 @@ object SearchDomain {
         ElementCallers(null, "Windows its row opens"),
         /** `docs/general/directed graph.md`: **the category sub-list the element is in**: the others it stands with in the category tree, and only them. */
         ElementSubList(null, "Category sub-list"),
-        /** `docs/general/directed graph.md`: **the elements that must not be above the element, and those that must not be below** ([GraphRules]). */
-        ElementNever(null, "Never above or below"),
+        /** `docs/general/directed graph.md`: **the formula of the element** ([GraphFormulas]), and its parts that say what must not be above or below it ([GraphRules]). */
+        ElementNever(null, "Formula"),
         /**
          * User rule 2026-11-26 (*"each element has in the action section the behavior of when [it] is clicked, when it is
          * double-clicked etc…"*): **what each press does on a row of the added elements' kinds, in each context**
@@ -8644,8 +8644,8 @@ object SearchDomain {
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row)).label
             AddedAction.ElementAllCategories -> names(ElementCategories.of(state, keyOf(row)))
             AddedAction.ElementSubList -> names(ElementCategories.besides(state, keyOf(row)))
-            AddedAction.ElementNever ->
-                "above: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory)) + "; below: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub)) +
+            AddedAction.ElementNever -> if (GraphFormulas.rest(state, keyOf(row)).isNotEmpty()) GraphFormulas.Names(state).write(GraphFormulas.of(state, keyOf(row))) else
+                "never above: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiCategory)) + "; never below: " + names(GraphRules.of(state, keyOf(row), GraphRule.Kind.AntiSub)) +
                     (if (GraphRules.listsOf(keyOf(row)).any { (of, kind) -> of != keyOf(row) && GraphRules.of(state, of, kind).isNotEmpty() }) "; and those described" else "") +
                     if (GraphRules.allowsOthers(state, keyOf(row))) "; others allowed below" +
                         (if (GraphRules.CHARACTERISTICS.any { GraphRules.of(state, keyOf(row), it).isNotEmpty() }) " that match its characteristics" else "") else ""
@@ -10489,7 +10489,7 @@ object SearchDomain {
             AddedAction.ElementTitledLists -> "list lists of elements title titled own named collection group add new"
             AddedAction.ElementAllCategories -> "categories category add remove task element dag tree"
             AddedAction.ElementSubList -> "category sub-list siblings group dag tree associated node forbidden mid-node between"
-            AddedAction.ElementNever -> "anti-category anti-sub anti category categories sub forbidden not ascendants descendants graph tree allow allows other others option characteristics match only"
+            AddedAction.ElementNever -> "formula never above below direct parent or and no anti-category anti-sub anti category categories sub forbidden not ascendants descendants graph tree allow allows other others option characteristics match only"
             AddedAction.ElementInCategory -> "members elements in category contains holds list add remove dag tree"
             AddedAction.ElementPriority -> "priority value percentage share importance"
             AddedAction.ElementTimers -> "timers timer countdown add new run start"

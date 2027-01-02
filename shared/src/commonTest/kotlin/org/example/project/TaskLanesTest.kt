@@ -187,6 +187,23 @@ class TaskLanesTest {
         assertApart(s, panels, "X", "R")
     }
 
+    /** So is a task whose formula says "or" ([org.example.project.scheduler.domain.GraphFormulas]): during either, never during the third. */
+    @Test
+    fun a_task_with_an_or_in_its_formula_is_laid_over_either() {
+        var s = created("main tree", "P", "Q", "R", "X")
+        for (t in listOf("P", "Q", "R")) s = s.categories(t, "main tree")
+        s = s.subList("P", "Q", "R")
+        s = s.then(SchedulerIntent.SetElementFormula(s.key("X"), "ascendants (\"" + s.key("P") + "\" or \"" + s.key("Q") + "\")"))
+        assertEquals(null, s.editRefusal)
+        s = s.priority("X", 0.2)
+        val panels = fill(s)
+        val at = where(panels, s.id("X"))
+        assertTrue(at.length() > 8 * HOUR, "X: " + at.length() / HOUR + " h of 96")
+        assertEquals(0L, SchedulerDomain.subtractRegions(at, SchedulerDomain.mergeOccupied(where(panels, s.id("P")) + where(panels, s.id("Q")))).length())
+        for (n in listOf("P", "Q")) assertTrue(SchedulerDomain.intersectRegions(at, where(panels, s.id(n))).length() > HOUR, n)
+        assertApart(s, panels, "X", "R")
+    }
+
     @Test
     fun who_keeps_whom_out() {
         val s = example()

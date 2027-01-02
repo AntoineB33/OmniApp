@@ -25,6 +25,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,6 +48,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import org.example.project.scheduler.domain.GraphFormulas
 import org.example.project.scheduler.domain.MdDomain
 import org.example.project.scheduler.domain.MdElement
 import org.example.project.scheduler.domain.ContextDomain
@@ -680,11 +686,54 @@ internal fun SubListField(state: SchedulerState, added: List<SearchDomain.Result
     }
 }
 
+/**
+ * `docs/general/directed graph.md`: **the formula of the added elements** ([org.example.project.scheduler.domain.GraphFormulas]), as text: written once the
+ * typing ends, what is wrong with it under it, the text left as typed until it is mended.
+ */
+@androidx.compose.runtime.Composable
+internal fun FormulaField(state: SchedulerState, keys: List<String>, run: (SearchDomain.AddedCommand) -> Unit) {
+    val names = androidx.compose.runtime.remember(
+        state.tasks, state.categories, state.mdElements, state.alarms, state.timers, state.chronos, state.quotas, state.chores, state.workplaceSetups,
+    ) { GraphFormulas.Names(state) }
+    val shared = keys.map { GraphFormulas.of(state, it) }.distinct().singleOrNull()
+    val written = shared?.let(names::write).orEmpty()
+    var draft by androidx.compose.runtime.remember(keys, written) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var wrong by androidx.compose.runtime.remember(keys, written) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    fun commit() {
+        val typed = draft ?: return
+        if (typed == written) { draft = null; wrong = null; return }
+        val read = names.read(typed)
+        wrong = read.error ?: keys.firstNotNullOfOrNull { GraphFormulas.intents(state, it, read.formula!!).exceptionOrNull()?.message }
+        if (wrong == null) {
+            draft = null
+            for (key in keys) run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetElementFormula(key, org.example.project.scheduler.domain.GraphFormulaText.encode(read.formula!!))))
+        }
+    }
+    OutlinedTextField(
+        value = draft ?: written, onValueChange = { draft = it }, enabled = keys.isNotEmpty(), isError = wrong != null,
+        placeholder = { androidx.compose.material3.Text(if (shared == null && keys.size > 1) "They have different formulas" else "ascendants (\"A\" or \"B\") and no ascendants \"C\"") },
+        modifier = Modifier.fillMaxWidth().leaveFocusOnOutsidePress().onFocusChanged { if (!it.isFocused) commit() }.onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (event.key) {
+                Key.Enter, Key.NumPadEnter -> { focus.clearFocus(); true }
+                Key.Escape -> if (draft != null) { draft = null; wrong = null; true } else false
+                else -> false
+            }
+        },
+    )
+    wrong?.let { androidx.compose.material3.Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+    NoteText("Words: ascendants, descendants, direct parent, children, siblings; no, and, or. What the lists of this element hold is part of it.")
+    val placed = keys.flatMap { GraphFormulas.graphOf(state)?.placesOf(it).orEmpty() }.distinct()
+    if (placed.isNotEmpty()) NoteText("It stands under: " + placed.joinToString(", ", transform = names::of))
+}
+
 /** `docs/general/directed graph.md`: the "anti-category" and "anti-sub" lists of the added elements ([org.example.project.scheduler.domain.GraphRules]). */
 @androidx.compose.runtime.Composable
 internal fun GraphRulesFields(state: SchedulerState, added: List<SearchDomain.Result>, run: (SearchDomain.AddedCommand) -> Unit, rowId: String) {
     val keys = added.map(SearchDomain::keyOf)
     Column(Modifier.fillMaxWidth()) {
+        FormulaField(state, keys, run)
         NoteText("Never above, among the categories:")
         GraphRulesField(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiCategory, run, rowId)
         DescribedFields(state, keys, org.example.project.scheduler.domain.GraphRule.Kind.AntiCategory, run, rowId)

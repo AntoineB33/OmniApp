@@ -2418,6 +2418,21 @@ suggestions before it was ever entered.
   "no other row opens on anything" above. `ElementTree.ascendants` (categories and direct parents) is what an "anti-category" list reads;
   `categoriesAbove` is the categories alone. **Agent readings**: a child link stays a category; a sub-list stands whole under each direct
   parent one of its members has; parents in a circle are gone into by the first listed.
+- **THE FORMULA OF AN ELEMENT SAYS WHERE IT STANDS** (user 2027-01-02, `docs/general/directed graph.md`: *"Any element can have formulas to define how
+  to be placed in the graph"*; `GraphFormula` is what it says and its text, `GraphFormulas` what it does; `GraphFormulasTest`, `FormulaFieldTest`). "Formula" in an
+  element's actions shows and takes the whole of it. Words: ascendants, descendants, direct parent, children, siblings, each `any (…)`; "siblings only"; "other
+  descendants"; no > and > or.
+  - **The old lists are parts of it, each kept where it was**: a formula is cut at its "and"s (`GraphFormulas.stated`). A category, a direct parent, a "never above / below",
+    the others a task takes in and the sub-list are read from and written to their own rows, so no account was converted and two devices that change two parts are both
+    heard. Only a part none of them holds (an "or", what must be below) is a `GraphRule.Kind.Formula` row, keys for names. Never keep a part twice.
+  - **Such a part places the element** right under each element it names, above, where the whole is true (`Graph.placesOf`), the "no" lists included; not again
+    under one it is under already. `TaskLanes.Under.eachOf` gives these places to the scheduler and the priorities, `ElementTree.directParents` to the category tree. What the
+    tree or "Parents" places stays there, and its formula is only checked.
+  - **It is true wherever the element stands**: an edit that makes a part false is refused (`GraphRules.settle`); one already false (a merge of two devices) is let be.
+  - **Agent readings**, for the user to overrule: of two elements that would each be under the other, the first by key is above; what a formula says of an element that
+    is deleted is dropped from it; the direct parent of a task is a task; a place has one direct parent, so "P and Q" is refused there.
+  - **Not covered**: what the ascendants *start with*; an "or" one side of which needs two unrelated elements above at once; where an ancestor has several
+    ways up, what is above it is read from all of them. The priority of an element that is no task does not read these places (`ElementPriorities`).
 - **CATEGORY SUB-LISTS SHAPE THAT TREE** (user 2026-12-28, `docs/general/directed graph.md`; `CategoryLayout`, `ElementCategories`,
   `CategorySubListTest`). `CategoryLayout` is the one layout; the notes' lists are read off the tree it makes
   (`MdDomain.relations`). With no sub-list it is `CategoryDag`'s, node for node. A sub-list is laid as one element, whose categories

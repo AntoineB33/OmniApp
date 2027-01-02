@@ -103,17 +103,18 @@ object TaskLanes {
 
     internal fun taskOf(key: String): TaskId? = key.substringAfter('/', "").takeIf { it.isNotEmpty() && key == SearchDomain.taskKey(TaskId(it)) }?.let(::TaskId)
 
-    private class Asked(val categories: Any, val subLists: Any, val value: Boolean)
+    private class Asked(val categories: Any, val subLists: Any, val rules: Any, val value: Boolean)
 
     @kotlin.concurrent.Volatile
     private var asked: Asked? = null
 
     /** Whether a task of [state] has a task as a category, or is in a sub-list. */
     fun any(state: SchedulerState): Boolean {
-        if (state.elementCategories.isEmpty() && state.categorySubLists.isEmpty()) return false
-        asked?.let { if (it.categories === state.elementCategories && it.subLists === state.categorySubLists) return it.value }
-        val value = state.categorySubLists.any { taskOf(it.element) != null } || state.elementCategories.any { taskOf(it.parent) != null && taskOf(it.child) != null }
-        return value.also { asked = Asked(state.elementCategories, state.categorySubLists, it) }
+        if (state.elementCategories.isEmpty() && state.categorySubLists.isEmpty() && state.graphRules.isEmpty()) return false
+        asked?.let { if (it.categories === state.elementCategories && it.subLists === state.categorySubLists && it.rules === state.graphRules) return it.value }
+        val value = state.categorySubLists.any { taskOf(it.element) != null } || state.elementCategories.any { taskOf(it.parent) != null && taskOf(it.child) != null } ||
+            state.graphRules.any { it.kind == GraphRule.Kind.Formula && taskOf(it.element) != null }
+        return value.also { asked = Asked(state.elementCategories, state.categorySubLists, state.graphRules, it) }
     }
 
     /** The cells of [cells], of one list, that share its time with [cell]: those of its sub-list, or those of none. */
@@ -146,6 +147,13 @@ object TaskLanes {
         val categories = HashMap<TaskId, LinkedHashSet<TaskId>>()
         val kids = HashMap<TaskId, LinkedHashSet<TaskId>>()
 
+        /** What the formulas that are no list say, and the tasks each puts a task right under. */
+        internal val formulas: GraphFormulas.Graph? = GraphFormulas.graphOf(state)
+        private val byFormula = HashMap<TaskId, List<TaskId>>()
+
+        /** Whether the formula of [task] says what it is under. */
+        fun isByFormula(task: TaskId): Boolean = task in byFormula
+
         /** Planned by where they are: from the root of all trees down, by either. */
         val reached = LinkedHashSet<TaskId>()
         val pins: Map<TaskId, List<CategoryPriority>> = state.categoryPriorities.groupBy { it.task }
@@ -168,6 +176,12 @@ object TaskLanes {
                 val (parent, child) = TaskLoops.tasksOf(state, link) ?: continue
                 categories.getOrPut(child) { LinkedHashSet() } += parent
                 kids.getOrPut(parent) { LinkedHashSet() } += child
+            }
+            for ((key, of) in formulas?.placed.orEmpty().entries.sortedBy { it.key }) {
+                val child = taskOf(key)?.takeIf { state.tasks[it]?.title?.isNotBlank() == true } ?: continue
+                val on = of.mapNotNull(::taskOf).filter { it in state.tasks }.ifEmpty { continue }
+                byFormula[child] = on
+                for (parent in on) { categories.getOrPut(child) { LinkedHashSet() } += parent; kids.getOrPut(parent) { LinkedHashSet() } += child }
             }
             val open = ArrayDeque(listOf(WellKnownIds.ROOT_TASK))
             while (open.isNotEmpty()) for (kid in kids[open.removeLast()].orEmpty()) if (reached.add(kid)) open.addLast(kid)
@@ -239,7 +253,7 @@ object TaskLanes {
         private val nodes: Map<String, Set<TaskId>> =
             state.graphRules.filter { it.kind == GraphRule.Kind.EachNode }.groupBy({ it.element }, { taskOf(it.other) }).mapValues { it.value.filterNotNull().toSet() }.filterValues { it.size > 1 }
 
-        val hasEach: Boolean get() = nodes.isNotEmpty()
+        val hasEach: Boolean get() = nodes.isNotEmpty() || byFormula.values.any { it.size > 1 }
 
         private val each = HashMap<TaskId, List<TaskId>>()
 
@@ -247,8 +261,10 @@ object TaskLanes {
          * `docs/general/directed graph.md`: *"A "sub-list" associated to nodes P means that any branch from a node P has at one point this exact
          * sub-list"*: the nodes P [task] is under by its sub-list, where they are several — under each of them, and there with ONE of them. Its other
          * categories are above it all the same, so a node they are not above is none. Empty: it is there with all of its categories.
+         * So is a task its formula puts under several ([GraphFormulas.Graph.placesOf], which reads the rest of what it asks).
          */
         fun eachOf(task: TaskId): List<TaskId> {
+            byFormula[task]?.let { if (it.size > 1) return it }
             if (nodes.isEmpty()) return emptyList()
             return each.getOrPut(task) {
                 val of = categories[task].orEmpty()
@@ -350,6 +366,7 @@ object TaskLanes {
                     if (t in there || p in up(t, guests = true) || t in up(p, guests = true) || p in up(t, guests = false)) continue
                     if (!categories[t].orEmpty().all { it in there } || inTree[t].let { it != null && it.none { home -> home in there } }) continue
                     if (!matches(t, rules.only[p].orEmpty())) continue
+                    if (isByFormula(t) || formulas?.holdsUnder(SearchDomain.taskKey(t), SearchDomain.taskKey(p)) == false) continue
                     val under = subtree(t)
                     if (under.any { group[it] in lists || it in there || rules.notAbove[it]?.any { no -> no in there } == true }) continue
                     taken.getOrPut(p, ::ArrayList) += t

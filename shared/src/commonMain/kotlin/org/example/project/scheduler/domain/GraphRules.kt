@@ -27,6 +27,8 @@ data class GraphRule(val element: String, val kind: Kind, val other: String) {
         OnlyOver,
         /** Those alone that have not [other] below them. */
         OnlyNotOver,
+        /** [other] is a part of the formula of [element] no other list holds, as [GraphFormulaText.encode] writes it ([GraphFormulas]). */
+        Formula,
     }
 
     val id: String get() = kind.name + "|" + element + "|" + other
@@ -57,12 +59,13 @@ object GraphRules {
 
     /** Whether [rule] names one of [keys], elements the account no longer holds: the id of a sub-list is none, though it is written as its first one was. */
     fun names(rule: GraphRule, keys: Set<String>): Boolean {
+        if (rule.kind == GraphRule.Kind.Formula) return rule.element in keys
         val (kind, element) = describedOf(rule.element) ?: (rule.kind to rule.element)
         return rule.other in keys || (kind !in OF_LISTS && element in keys)
     }
 
     /** The lists an element has, those of a sub-list aside. */
-    val OF_ELEMENTS: List<GraphRule.Kind> = listOf(GraphRule.Kind.AntiCategory, GraphRule.Kind.AntiSub, GraphRule.Kind.AllowsOthers) + CHARACTERISTICS
+    val OF_ELEMENTS: List<GraphRule.Kind> = listOf(GraphRule.Kind.AntiCategory, GraphRule.Kind.AntiSub, GraphRule.Kind.AllowsOthers, GraphRule.Kind.Formula) + CHARACTERISTICS
 
     /** Every list of a characteristic, with what it says of [those] it is of. */
     fun characteristicLabel(kind: GraphRule.Kind, those: String = "Only those"): String = when (kind) {
@@ -119,6 +122,7 @@ object GraphRules {
         val wanted = others.filterTo(LinkedHashSet()) {
             when (kind) {
                 GraphRule.Kind.AllowsOthers -> it == GraphRule.ANY
+                GraphRule.Kind.Formula -> GraphFormulaText.decode(it)?.let { f -> element !in GraphFormula.keysOf(f) } == true
                 GraphRule.Kind.MidNode, GraphRule.Kind.EachNode -> ElementCategories.isElement(it)
                 else -> if (describes) ElementCategories.isElement(it) else ElementCategories.canBe(element, it)
             }
@@ -157,7 +161,7 @@ object GraphRules {
             for (rule in rules) {
                 if (rule.kind == GraphRule.Kind.AllowsOthers) { TaskLanes.taskOf(rule.element)?.let(open::add); continue }
                 if (rule.kind in CHARACTERISTICS) { TaskLanes.taskOf(rule.element)?.let { only.getOrPut(it, ::ArrayList) += rule }; continue }
-                if (rule.kind == GraphRule.Kind.EachNode) continue
+                if (rule.kind == GraphRule.Kind.EachNode || rule.kind == GraphRule.Kind.Formula) continue
                 refuse(rule.kind, rule.element, TaskLanes.taskOf(rule.other) ?: continue)
             }
             for ((list, of) in descriptions(rules)) for (task in matching(of)) refuse(list.first, list.second, task)
@@ -217,6 +221,14 @@ object GraphRules {
         if (after.graphRules !== before.graphRules && (after.graphRules.toSet() - before.graphRules.toSet()).let { new -> new.isNotEmpty() && new.all { describedOf(it.element) != null } }) return after
         // (one taken out leaves a description that says more)
         if (after.graphRules !== before.graphRules && (before.graphRules.toSet() - after.graphRules.toSet()).any { describedOf(it.element) != null }) return after
+        val said = GraphFormulas.broken(after)
+        if (said.isNotEmpty()) (said - GraphFormulas.broken(before)).firstOrNull()?.let { (element, formula) ->
+            val names = GraphFormulas.Names(after)
+            return EditRefusal.refused(
+                before, after, "Refused: a formula would be false",
+                "the formula of \"" + names.of(element) + "\" asks for " + names.write(formula) + ", which would not be true of each place it has",
+            )
+        }
         val now = broken(after)
         if (now.isEmpty()) return after
         val (below, above) = (now - broken(before)).firstOrNull() ?: return after

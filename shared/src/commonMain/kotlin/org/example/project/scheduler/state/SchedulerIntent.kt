@@ -1013,6 +1013,9 @@ sealed interface SchedulerIntent {
     /** `docs/general/directed graph.md`: the category sub-list [anchors] are in (a new one, in none) is [members]; refused where one is in another. */
     data class SetCategorySubList(val anchors: List<String>, val members: List<String>) : SchedulerIntent
 
+    /** `docs/general/directed graph.md`: [formula], as [org.example.project.scheduler.domain.GraphFormulaText.encode] writes it, is the whole formula of [element] ([org.example.project.scheduler.domain.GraphFormulas]). */
+    data class SetElementFormula(val element: String, val formula: String) : SchedulerIntent
+
     /** `docs/general/directed graph.md`: the list [kind] of [element] (of a sub-list, by its id) is exactly [others] ([org.example.project.scheduler.domain.GraphRules]). */
     data class SetGraphRules(val element: String, val kind: org.example.project.scheduler.domain.GraphRule.Kind, val others: List<String>) : SchedulerIntent
 

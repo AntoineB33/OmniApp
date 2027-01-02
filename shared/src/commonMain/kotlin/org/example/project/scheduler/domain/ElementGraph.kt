@@ -98,7 +98,8 @@ object ElementGraph {
             val of = extra[parent] ?: return emptyList()
             // (what is above the first row drawn is not known: it may be anything that task is under)
             val over = path.toHashSet().also { it += aboveOf(path.firstOrNull() ?: parent) }
-            return of.filter { needs[it to parent].orEmpty().all(over::contains) }.sortedBy { state.tasks[it]?.title.orEmpty().lowercase() }
+            val keys by lazy { over.mapTo(HashSet(), SearchDomain::taskKey) }
+            return of.filter { needs[it to parent].orEmpty().all(over::contains) && under.formulas?.holdsAbove(SearchDomain.taskKey(it), SearchDomain.taskKey(parent), keys) != false }.sortedBy { state.tasks[it]?.title.orEmpty().lowercase() }
         }
 
         fun anyExtraUnder(parent: TaskId): Boolean = !extra[parent].isNullOrEmpty()

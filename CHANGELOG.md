@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### Formulas: where an element stands in the graph — 2027-01-02
+
+User: *"Start the formulas"*, of `docs/general/directed graph.md`: *"Any element can have formulas to define how to be placed in the graph."* (`docs/invariants/task-tree.md`)
+- **"Formula"** in an element's actions (it was "Never above or below"): "and", "or" and "no" on the ascendants, descendants, direct parent, children and siblings, such as
+  `direct parent ("P" or "Q") and no ascendants "E"`. It shows what the element's lists already say, and writes them; one Ctrl+Z undoes it.
+- **An "or" puts the element under each thing that makes it true**, and a task is planned during either.
+- An edit that would make a formula false is refused, with the part it breaks.
+- Persisted: a new kind of `graphRules` row, for the parts no list holds. No existing row changes. `GraphFormulasTest`, `FormulaFieldTest`, `TaskLanesTest`.
+- Client rebuild (every device: an older build drops the new rows it is sent); no Supabase deploy.
+
 ### Audios and sleep time on as many devices as can be — 2027-01-01
 
 User: *"yes. I want it all to work on as much devices and contexts as possible (except if you think it is not advisable)."* — the "yes" to the youtubedl-android library in the

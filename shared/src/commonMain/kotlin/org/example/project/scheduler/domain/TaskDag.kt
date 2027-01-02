@@ -60,7 +60,7 @@ object TaskDag {
             if (members.all { subLists[it] == group.list }) members.forEach { out[it] = hosts.map(SearchDomain::taskKey) }
         }
         // (a sub-list of several nodes is under each of them, or under what holds it there)
-        if (under.hasEach) for (t in under.reached) if (under.byCategories(t) && under.eachOf(t).isNotEmpty() && subLists[SearchDomain.taskKey(t)] == under.group[t]) {
+        if (under.hasEach) for (t in under.reached) if (under.byCategories(t) && !under.isByFormula(t) && under.eachOf(t).isNotEmpty() && subLists[SearchDomain.taskKey(t)] == under.group[t]) {
             out[SearchDomain.taskKey(t)] = under.homesOf(t).flatMap { under.placement.hosts[Group(it, under.group[t])] ?: listOf(it) }.distinct().map(SearchDomain::taskKey)
         }
         return out
@@ -225,12 +225,13 @@ object TaskDag {
 
         /** Whether [g] may stand under [host], by the lists of the graph. */
         private fun mayStand(g: Group, host: TaskId, hosts: Map<Group, List<TaskId>>): Boolean {
-            if (under.rules.isEmpty && !under.hasEach) return true
+            if (under.rules.isEmpty && !under.hasEach && under.formulas == null) return true
             val path = between(host, hosts)
             // (what holds a sub-list on each of its branches never stands under it)
             if (under.hasEach && upFrom(host, hosts).let { up -> under.groupOf(g.parent, g.list).any { it in up } }) return false
             if (under.rules.notBetween[g.list]?.any { it in path } == true) return false
-            return members(g).flatMapTo(HashSet()) { under.subtree(it) }.none { t -> under.rules.notAbove[t]?.any { it in path } == true }
+            val more by lazy { path.mapTo(HashSet(), SearchDomain::taskKey) }
+            return members(g).flatMapTo(HashSet()) { under.subtree(it) }.none { t -> under.rules.notAbove[t]?.any { it in path } == true || under.formulas?.refusesAbove(SearchDomain.taskKey(t), more) == true }
         }
 
         private fun hostsFor(g: Group, all: List<TaskId>, usable: List<TaskId>, times: Map<TaskId, Int>, hosts: Map<Group, List<TaskId>>, priority: (TaskId) -> Double): List<List<TaskId>> {

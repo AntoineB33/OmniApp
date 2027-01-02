@@ -340,11 +340,18 @@ object ElementTree {
      * under ([CategoryLayout]) — those "Parents" adds, but the category objects, which are its categories. One the account no longer
      * holds is none. A task's are its places in the tree, and not here.
      */
-    fun directParents(state: SchedulerState): Map<String, List<String>> {
+    fun linkedParents(state: SchedulerState): Map<String, List<String>> {
         val links = state.elementLinks.filter { it.child != it.parent && kindOf(it.parent) != Kind.Category && kindOf(it.child) != Kind.Task }
         if (links.isEmpty()) return emptyMap()
         val held = SearchDomain.resolve(state, links.map { it.parent }.distinct(), { emptyMap() }).mapTo(HashSet(), SearchDomain::keyOf)
         return links.filter { it.parent in held }.groupBy({ it.child }, { it.parent })
+    }
+
+    /** [linkedParents], and what each element, a task too, is right under by its formula ([GraphFormulas.Graph.placesOf]). */
+    fun directParents(state: SchedulerState): Map<String, List<String>> {
+        val linked = linkedParents(state)
+        val placed = GraphFormulas.graphOf(state)?.placed ?: return linked
+        return linked + placed.mapValues { (key, of) -> (linked[key].orEmpty() + of).distinct() }
     }
 
     /** **Every element above another in the graph**, by key: its categories and its direct parents, and what is above those. */

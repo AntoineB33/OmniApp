@@ -1119,6 +1119,7 @@ object SchedulerReducer {
                 settingsUnit(state, "Category sub-list") { org.example.project.scheduler.domain.ElementCategories.withSubList(it, intent.anchors, intent.members) }
             is SchedulerIntent.SetGraphRules ->
                 settingsUnit(state, "Graph rules") { org.example.project.scheduler.domain.GraphRules.with(it, intent.element, intent.kind, intent.others) }
+            is SchedulerIntent.SetElementFormula -> reduceSetElementFormula(state, intent)
             is SchedulerIntent.SetSubListNodes ->
                 elementsUnit(state, "Nodes of a sub-list") { org.example.project.scheduler.domain.ElementCategories.withSubListNodes(it, intent.list, intent.nodes) }
             is SchedulerIntent.ClearCategoryPriority ->
@@ -2200,6 +2201,25 @@ object SchedulerReducer {
         return commitDelta(state, delta, committed = after)
     }
 
+    /** The formula of an element ([org.example.project.scheduler.domain.GraphFormulas]): every list it writes — the tree, the links, the notes, the rules — in one History Unit. */
+    private fun reduceSetElementFormula(state: SchedulerState, intent: SchedulerIntent.SetElementFormula): SchedulerState {
+        fun refused(why: String) = org.example.project.scheduler.domain.EditRefusal.refused(state, null, "Refused: this cannot be its formula", why)
+        val formula = org.example.project.scheduler.domain.GraphFormulaText.decode(intent.formula) ?: return refused("It is not a formula")
+        val steps = org.example.project.scheduler.domain.GraphFormulas.intents(state, intent.element, formula).getOrElse { return refused(it.message.orEmpty()) }
+        var after = state
+        for (step in steps) for (i in step(after)) {
+            val next = reduceIntent(after, i)
+            next.editRefusal?.let { if (it !== after.editRefusal) return refused(it.why) }
+            after = next
+        }
+        val parts = listOfNotNull(
+            MdElementsDelta(state.mdElements, after.mdElements).takeIf { state.mdElements != after.mdElements },
+            ElementLinksDelta(state.elementLinks, after.elementLinks).takeIf { state.elementLinks != after.elementLinks },
+            SettingsDelta.of(state, after, "Formula").takeIf { !it.isEmpty() },
+        )
+        return if (parts.isEmpty()) state else commitDelta(state, CompositeDelta(parts, "Formula"), committed = after.copy(histories = state.histories))
+    }
+
     /** A change of what elements have in their lists ([org.example.project.scheduler.domain.Associations], [org.example.project.scheduler.domain.ElementCategories]): what the md elements hold of it and the rows, one History Unit. */
     private fun elementsUnit(state: SchedulerState, label: String, change: (SchedulerState) -> SchedulerState): SchedulerState {
         val after = change(state)
@@ -3031,7 +3051,7 @@ object SchedulerReducer {
         val bindings = tree.pressBindings.filterNot { it.element in keys }
         val associations = tree.associations.filterNot { it.element in keys || it.other in keys }
         val lists = tree.elementLists.filterNot { it.element in keys }.map { l -> if (l.members.any { it in keys }) l.copy(members = l.members.filterNot { it in keys }) else l }
-        val rules = tree.graphRules.filterNot { org.example.project.scheduler.domain.GraphRules.names(it, keys) }
+        val rules = org.example.project.scheduler.domain.GraphFormulas.without(tree.graphRules.filterNot { org.example.project.scheduler.domain.GraphRules.names(it, keys) }, keys)
         val after = tree.copy(elementLinks = links, pressBindings = bindings, associations = associations, elementLists = lists, graphRules = rules)
         val parts = listOfNotNull(
             PanelDelta(state.panels, panels, label, records = records, hidden = EntryChanges.ofList(state.hiddenPanels, hidden) { it.id })

@@ -440,6 +440,8 @@ User 2026-12-28 (`docs/general/directed graph.md`; `TaskLanes`, `SchedulerDomain
 - **What must not be above, below or between** (`GraphRules`, 2026-12-31): the "anti-category" and "anti-sub" lists of an element and the
   "forbidden mid-node" list of a sub-list, one synced `GraphRule` row each. An edit that puts an element under what a list keeps it from is
   refused (`GraphRules.settle`, the one place, after every edit); the graph chooses no order they refuse (`TaskDag.mayStand`).
+- **A task whose formula says "or" is planned during either** (2027-01-02, `GraphFormulas`; `task-tree.md` § *The formula of an element*): its places are those of `Under.eachOf`, as for
+  a sub-list of several nodes. `TaskLanesTest`.
 - **A task allows no other descendants than those it must have, unless the user says so** (`docs/general/directed graph.md` § *Task trees default values*:
   "checked by default"; `GraphRule.Kind.AllowsOthers`, no row while checked; `Under.guestsFor`, the one place). Unchecked, it takes in every task
   that can stand right under it: its categories are all above it there, and a sub-list, a list of the graph or a loop does not keep it out. Each
